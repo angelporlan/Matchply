@@ -6,6 +6,7 @@ interface LogoProps {
   textSize?: 'sm' | 'md' | 'lg';
   iconOnly?: boolean;
   variant?: 'standard' | 'hero';
+  tone?: 'default' | 'light';
 }
 
 export default function Logo({
@@ -14,7 +15,18 @@ export default function Logo({
   textSize = 'md',
   iconOnly = false,
   variant = 'standard',
+  tone = 'default',
 }: LogoProps) {
+  const isLight = tone === 'light';
+  const pillarColorClass = isLight
+    ? 'text-white transition-colors duration-300'
+    : 'text-[#1E1B4B] dark:text-[#F3F4F6] transition-colors duration-300';
+  const matchWordClass = isLight
+    ? 'font-extrabold text-white transition-colors duration-300'
+    : 'font-extrabold text-text transition-colors duration-300';
+  const plyWordClass = isLight
+    ? 'font-medium text-white/80 ml-[1px] transition-colors duration-300'
+    : 'font-medium text-[#6366F1] dark:text-[#A78BFA] ml-[1px] transition-colors duration-300';
   const iconSizeMap = {
     sm: 'h-6 w-auto aspect-[29/28]',
     md: 'h-8 w-auto aspect-[29/28]',
@@ -47,7 +59,7 @@ export default function Logo({
           strokeWidth="4.5"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="text-[#1E1B4B] dark:text-[#F3F4F6] transition-colors duration-300"
+          className={pillarColorClass}
         />
         {/* Right Pillar */}
         <path
@@ -55,7 +67,7 @@ export default function Logo({
           stroke="currentColor"
           strokeWidth="4.5"
           strokeLinecap="round"
-          className="text-[#1E1B4B] dark:text-[#F3F4F6] transition-colors duration-300"
+          className={pillarColorClass}
         />
         {/* Integrated Emerald Checkmark */}
         <path
@@ -79,10 +91,10 @@ export default function Logo({
                 aria-hidden="true"
                 className={`font-display tracking-tight ${textClassMap[textSize]} flex items-baseline leading-none`}
               >
-                <span className="font-extrabold text-text transition-colors duration-300">
+                <span className={matchWordClass}>
                   atch
                 </span>
-                <span className="font-medium text-[#6366F1] dark:text-[#A78BFA] ml-[1px] transition-colors duration-300">
+                <span className={plyWordClass}>
                   ply
                 </span>
               </span>
@@ -91,10 +103,10 @@ export default function Logo({
             <span
               className={`font-display tracking-tight ${textClassMap[textSize]} flex items-baseline leading-none`}
             >
-              <span className="font-extrabold text-text transition-colors duration-300">
+              <span className={matchWordClass}>
                 match
               </span>
-              <span className="font-medium text-[#6366F1] dark:text-[#A78BFA] ml-[1px] transition-colors duration-300">
+              <span className={plyWordClass}>
                 ply
               </span>
             </span>

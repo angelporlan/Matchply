@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Inter, Outfit } from 'next/font/google';
+import { Instrument_Serif, Inter, JetBrains_Mono, Outfit } from 'next/font/google';
 import { cookies, headers } from 'next/headers';
 import { LanguageProvider } from '@/lib/i18n/LanguageContext';
 import type { Language } from '@/lib/i18n/types';
@@ -16,6 +16,19 @@ const inter = Inter({
 const outfit = Outfit({
   subsets: ['latin'],
   variable: '--font-display',
+});
+
+const instrumentSerif = Instrument_Serif({
+  subsets: ['latin'],
+  weight: '400',
+  style: ['normal', 'italic'],
+  variable: '--font-serif-accent',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-mono',
 });
 
 export const metadata: Metadata = {
@@ -37,7 +50,11 @@ export default async function RootLayout({
   const isDebugEnabled = isAiPromptsDebugEnabled();
 
   return (
-    <html lang={initialLanguage} className={`${inter.variable} ${outfit.variable}`} suppressHydrationWarning>
+    <html
+      lang={initialLanguage}
+      className={`${inter.variable} ${outfit.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <script
           dangerouslySetInnerHTML={{
