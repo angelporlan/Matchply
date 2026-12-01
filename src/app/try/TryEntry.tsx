@@ -16,6 +16,7 @@ import {
 import { createTryBaseCv } from '@/app/dashboard/actions';
 import Logo from '@/components/ui/Logo';
 import { Button } from '@/components/ui/Button';
+import OnboardingStage from '@/components/landing/OnboardingStage';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import OfferUrlImport from '@/components/ai/OfferUrlImport';
 import type { ImportedOffer } from '@/lib/offer-import/types';
@@ -164,14 +165,14 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
   };
 
   return (
-    <div className="relative min-h-screen bg-canvas flex items-center justify-center p-4 py-8">
-      <fieldset disabled={!interactive} aria-busy={!interactive} className="w-full max-w-xl min-w-0 mx-auto border-0 p-0">
+    <OnboardingStage maxWidth="xl">
+      <fieldset disabled={!interactive} aria-busy={!interactive} className="w-full min-w-0 mx-auto border-0 p-0">
         {/* Cabecera superior y Progreso del Asistente */}
         <div className="text-center mb-6">
-          <Link href="/" className="inline-flex items-center gap-2 mb-3">
+          <Link href="/" className="inline-flex items-center gap-2 mb-3 rounded-lg">
             <Logo iconSize="md" textSize="md" />
           </Link>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-text">
+          <h1 className="font-display text-3xl font-bold tracking-tight text-text">
             {t('try.entry.title')}
           </h1>
 
@@ -180,42 +181,42 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
             <button
               type="button"
               onClick={() => setStep(1)}
-              className={`flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
                 step === 1
                   ? 'bg-ai-action text-white shadow-xs'
                   : 'bg-success-surface text-success-text border border-action/40'
               }`}
             >
-              {step === 2 && hasCv ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
+              {step === 2 && hasCv ? <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> : null}
               <span>{t('try.entry.cvStep')}</span>
             </button>
 
-            <div className="w-6 h-0.5 bg-subtle" />
+            <div className="w-6 h-0.5 bg-[#1f3fd6]/20 dark:bg-[#94a3ff]/25" aria-hidden="true" />
 
             <button
               type="button"
               onClick={() => hasCv && setStep(2)}
               disabled={!hasCv}
-              className={`flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
                 step === 2
                   ? 'bg-ai-action text-white shadow-xs'
-                  : 'bg-surface-muted text-text-muted cursor-not-allowed'
+                  : 'bg-white/85 dark:bg-[#182348] text-text-muted border border-[#1f3fd6]/20 dark:border-[#94a3ff]/25 cursor-not-allowed'
               }`}
             >
               <span>{t('try.entry.offerStep')}</span>
-              <span className="text-[10px] opacity-80">{t('try.entry.optional')}</span>
+              <span className="text-[11px] opacity-80">{t('try.entry.optional')}</span>
             </button>
           </div>
         </div>
 
         {/* Paso 1: Selección del CV */}
         {step === 1 && (
-          <div className="bg-surface border border-subtle rounded-2xl p-6 sm:p-8 shadow-dialog">
+          <div className="fl-onboarding-card p-6 sm:p-8">
             <div className="mb-5">
               <h2 className="font-display text-lg font-bold text-text">
                 {t('try.entry.chooseCv')}
               </h2>
-              <p className="text-xs text-text-muted mt-1 leading-relaxed">
+              <p className="text-sm text-text-muted mt-1 leading-relaxed">
                 {t('try.entry.chooseHelp')}
               </p>
             </div>
@@ -241,12 +242,12 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
                 onDrop={handleFileDrop}
                 className={`cursor-pointer border-2 border-dashed rounded-xl p-8 text-center transition-all group ${
                   isDragging
-                    ? 'border-ai-action bg-ai-surface/40 scale-[0.99]'
-                    : 'border-ai-accent/40 hover:border-ai-action bg-ai-surface/20'
+                    ? 'border-ai-action bg-ai-surface/50 scale-[0.99]'
+                    : 'border-ai-accent/45 hover:border-ai-action bg-[#eef2ff]/65 dark:bg-[#1a254d]/55'
                 }`}
               >
                 <div className="w-14 h-14 mx-auto rounded-2xl bg-surface shadow-xs flex items-center justify-center text-ai-action mb-3 group-hover:scale-105 transition-transform">
-                  <UploadCloud className="w-7 h-7" />
+                  <UploadCloud className="w-7 h-7" aria-hidden="true" />
                 </div>
                 <p className="text-sm font-bold text-text">
                   {t('try.entry.upload')}
@@ -330,7 +331,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
                     rows={5}
                     aria-label={t('try.entry.cvLabel')}
                     placeholder={t('try.entry.cvPlaceholder')}
-                    className="w-full bg-canvas border border-border-control/50 rounded-xl p-3 text-xs text-text placeholder-text-muted focus:outline-none focus:border-ai-action resize-none"
+                    className="w-full bg-canvas border border-control rounded-xl p-3 text-base sm:text-sm text-text placeholder-text-muted focus:outline-none focus:border-ai-action focus:ring-2 focus:ring-ai/20 resize-none"
                   />
                   {cvText.trim() && (
                     <div className="space-y-2">
@@ -360,8 +361,8 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
             </div>
 
             {error && (
-              <div className="mt-4 p-3 rounded-xl bg-danger-surface border border-danger-text/30 flex items-center gap-2 text-xs text-danger-text">
-                <AlertCircle className="w-4 h-4 shrink-0" />
+              <div role="alert" className="mt-4 p-3 rounded-xl bg-danger-surface border border-danger-text/30 flex items-center gap-2 text-xs text-danger-text">
+                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{error}</span>
               </div>
             )}
@@ -370,7 +371,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
 
         {/* Paso 2: Descripción de la Oferta (Opcional) */}
         {step === 2 && (
-          <div className="bg-surface border border-subtle rounded-2xl p-6 sm:p-8 shadow-dialog">
+          <div className="fl-onboarding-card p-6 sm:p-8">
             {/* Chip resumen del CV activo */}
             <div className="mb-5 p-3 bg-success-surface border border-action/40 rounded-xl flex items-center justify-between text-xs">
               <div className="flex items-center gap-2 overflow-hidden">
@@ -410,8 +411,8 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
             </div>
 
             {error && (
-              <div className="mb-4 p-3 rounded-xl bg-danger-surface border border-danger-text/30 flex items-center gap-2 text-xs text-danger-text">
-                <AlertCircle className="w-4 h-4 shrink-0" />
+              <div role="alert" className="mb-4 p-3 rounded-xl bg-danger-surface border border-danger-text/30 flex items-center gap-2 text-xs text-danger-text">
+                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{error}</span>
               </div>
             )}
@@ -483,6 +484,6 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
           </Link>
         </p>
       </fieldset>
-    </div>
+    </OnboardingStage>
   );
 }
