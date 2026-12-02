@@ -12,6 +12,8 @@ const config: Config = {
       fontFamily: {
         sans: ['var(--font-sans)', 'Inter', 'system-ui', 'sans-serif'],
         display: ['var(--font-display)', 'Outfit', 'sans-serif'],
+        serif: ['var(--font-serif-accent)', '"Iowan Old Style"', 'Georgia', 'serif'],
+        mono: ['var(--font-mono)', 'ui-monospace', '"SF Mono"', 'Menlo', 'monospace'],
       },
       colors: {
         canvas: 'var(--canvas)',

@@ -1,10 +1,10 @@
 # Matchply — Sistema de diseño
 
-Versión 2.1 · 23 de septiembre de 2026
+Versión 2.2 · 1 de diciembre de 2026
 
-**Fuente única de verdad para el diseño de Matchply.** Consolida la guía anterior, `notes.md`, `desing_notes.md`, el plan visual de `IMPLEMENTATION_PLAN.md` y las pautas visuales de `AGENTS.md`. El nombre canónico es `design.md`; no crear otro `desing.md`.
+**Fuente única de verdad para el diseño de Matchply.** Consolida la guía anterior, `notes.md`, `desing_notes.md`, el plan visual de `IMPLEMENTATION_PLAN.md`, las pautas visuales de `AGENTS.md` y la capa de marketing y onboarding introducida con la nueva landing. El nombre canónico es `design.md`; no crear otro `desing.md`.
 
-Este documento define el diseño objetivo. Los tokens y los botones con relieve ya están en el código; la sección 11 distingue lo aplicado de lo que sigue pendiente. Los hallazgos del código y el inventario heredado se distinguen de las reglas nuevas.
+Este documento define el diseño objetivo en **dos capas complementarias**: una capa **Marketing y Onboarding** (`/`, `/try`, `/login`, `/register`) orientada a claridad de producto, atmósfera de papel y conversión, y una capa **Espacio de trabajo** (`/dashboard`, `/editor`, `/applications`, ajustes, administración) diseñada para lectura densa, control y distinción semántica sin distracciones. La sección 11 distingue lo aplicado de lo pendiente.
 
 ## 1. Dirección del producto
 
@@ -44,17 +44,26 @@ Inspección visual y de estilos calculados de la [home de Clonify](https://www.c
 
 Inspección visual del tema oscuro y del botón de reacción de [Codex Resets](https://codex-resets.com/), realizada el 12/09/2026. Combina fondo oscuro cálido, texto crema, acentos mostaza, rosa y azul, contornos visibles y sombras duras. Los títulos redondeados, controles pill y paneles con esquinas suaves aportan un carácter más lúdico. El botón de reacción inspeccionado usa Baloo 2 de peso 800, radio de 10 px, borde de 2 px y sombra sólida de 2 px. El dato principal destaca por tamaño y una banda de color; la textura de puntos queda en segundo plano.
 
-**Lectura conjunta de las preferencias:** las dos referencias apuntan a superficies con contorno, botones que parecen pulsables y personalidad tipográfica. Para Matchply, adoptar un diseño con relieve moderado y formas amables.
+**Lectura conjunta de las preferencias heredadas:** las dos referencias previas orientaron el acabado táctil del workspace (superficies con contorno, botones pulsables y jerarquía clara). En diciembre de 2026 se incorporó la capa de **Marketing y Onboarding** adaptada del lenguaje visual de Clevershot (cielo cobalto atmosférico, tarjetas de papel doblado, acento editorial puntual con `Instrument Serif` itálica, `JetBrains Mono` en código/etiquetas técnicas, vídeo de demostración integrado y aviones de papel con nubes origami).
+
+### Arquitectura en dos capas
+
+| Capa / rutas | Lenguaje visual | Qué no cruza la frontera |
+|---|---|---|
+| Marketing (`/`) | Cielo cobalto (`--fl-cobalt`), papel limpio (`--fl-paper`), vídeo en hero, `Instrument Serif` puntual y aviones de papel/nubes origami en atmósfera | No trasladar gradientes de cielo, azul de producto ni animaciones ambientales continuas al CRM o al editor A4 |
+| Onboarding (`/try`, `/login`, `/register`) | `OnboardingStage`: papel limpio sobre cielo suave de transición con nube origami y trazo discreto, tarjetas con contorno azul translúcido y etiquetas persistentes | Mantiene botones semánticos (`primary` verde / `ai` violeta / `secondary` Google) y contraste AAA de formulario sin ruido móvil |
+| Espacio de trabajo (`/dashboard`, `/editor`, `/applications`, ajustes, `/admin`) | Paleta semántica estricta (`#FAFAFA`/`#0B0F19`, `#1E1B4B`, `#2ECC71` avance/alta, `#7C3AED`/`#8B5CF6` exclusivo IA, estados rojo/ámbar/azul), `Outfit` + `Inter`, botones `btn-raised` y un único sólido por cabecera | No usar azul cobalto como primario en tablas o botones del CRM (se confundiría con LinkedIn/ATS ni con estados informativos) |
 
 | Aplicación en Matchply | Decisión |
 |---|---|
-| Landing y onboarding | Más personalidad en un CTA y una demostración; textura de puntos opcional y tenue en el marco exterior, nunca sobre texto o la hoja del CV. |
+| Landing (`/`) | Lenguaje cobalto/papel, titular con acento `Instrument Serif`, vídeo hero con controles de reproducción/sonido y aviones de papel con `prefers-reduced-motion` |
+| Onboarding (`/try`, `/login`, `/register`) | Fondo atmosférico compartido (`OnboardingStage`), tarjetas papel limpias y controles semánticos accesibles |
 | Dashboard | Tarjetas claras, títulos reconocibles y dato prioritario por tamaño. Tintes semánticos en estados concretos, evitando colorear cada estadística de forma arbitraria. |
-| Botones | Mantener radio 8 px y relieve 2–4 px de esta guía. Reservar pill para filtros; no mezclar varias geometrías de CTA. |
-| Editor y revisión | Controles compactos y superficies tranquilas; concentrar el carácter visual en la acción dominante. |
-| Tipografía y color | Mantener Outfit/Inter y verde/púrpura. No incorporar una tercera fuente ni acentos mostaza, rosa y azul meramente decorativos. |
+| Botones | Workspace: radio 8 px y relieve 2–4 px (`btn-raised`); reservar pill para filtros. Landing hero: CTA blanco sobre cielo (`fl-btn-white`) y vidrio (`fl-btn-glass`) |
+| Editor y revisión | Controles compactos y superficies tranquilas; concentrar el carácter visual en la acción dominante y mantener la hoja A4 blanca en ambos temas |
+| Tipografía y color | `Outfit`/`Inter` como base universal; `Instrument Serif` y `JetBrains Mono` solo como acento editorial/código puntual en marketing, onboarding o vacíos puntuales |
 
-Estas referencias orientan el acabado visual; no justifican añadir un calendario de actividad, gamificación o nuevas métricas al producto. La paleta semántica y los criterios de accesibilidad siguientes siguen siendo la norma.
+Estas referencias orientan el acabado visual; no justifican añadir un calendario de actividad, gamificación comercial o métricas inventadas dentro del espacio de trabajo. La paleta semántica y los criterios de accesibilidad siguientes siguen siendo la norma.
 
 ## 3. Paleta semántica
 
@@ -76,6 +85,22 @@ Los nombres siguientes son los tokens de `src/app/globals.css` (`:root` claro, `
 | `focus` | `#1E1B4B` | `#F3F4F6` | Foco de teclado con offset |
 
 No usar `border-subtle` como única señal para identificar un campo. Evitar texto funcional con opacidades arbitrarias: el contraste depende del fondo real.
+
+### Superficies de marketing y onboarding (`.fl` y `OnboardingStage`)
+
+Tokens definidos en `src/styles/landing.css` (landing `.fl`) y `src/app/globals.css` (`.fl-onboarding`):
+
+| Token | Claro | Oscuro | Función |
+|---|---|---|---|
+| `--fl-paper` | `#f5f7fd` | `#0a1026` | Lienzo papel en secciones claras y transición de onboarding |
+| `--fl-card` | `#ffffff` | `#121a38` | Tarjetas de landing, planes y paneles elevados de onboarding |
+| `--fl-card-alt` | `#f4f6fd` | `#182348` | Tarjetas secundarias, pilares y detalles contrastados |
+| `--fl-ink` | `#0f1d6e` | `#eef2ff` | Tinta principal de marketing y onboarding sobre papel |
+| `--fl-muted` | `rgba(15, 29, 110, 0.68)` | `rgba(226, 232, 255, 0.74)` | Subtítulos y descripciones en marketing |
+| `--fl-cobalt` | `#1f3fd6` | `#4f72ff` | Acento cobalto de cielo, trazos y anillos de enfoque en marketing |
+| `--fl-border` | `rgba(31, 63, 214, 0.14)` | `rgba(148, 163, 255, 0.22)` | Contornos suaves de tarjetas papel |
+
+Estos tokens no sustituyen la paleta semántica (`action`, `ai-action`, `success`, `warning`, `danger`, `info`) en el CRM, las postulaciones ni el editor de currículums.
 
 ### Acciones y estados
 
@@ -138,7 +163,7 @@ Objetivo AA: texto normal ≥4,5:1; texto grande ≥3:1. El verde necesita borde
 
 ## 4. Tipografía
 
-**Outfit** para títulos y marca; **Inter** para cuerpo, formularios, tablas y botones. Ambas ya se cargan mediante `next/font`. Esta decisión sustituye las alternativas Satoshi/Plus Jakarta Sans y evita incorporar otra fuente sin necesidad.
+**Outfit** (`--font-display`) para títulos y marca; **Inter** (`--font-sans`) para cuerpo, formularios, tablas y botones. Como complemento exclusivo de marketing, onboarding y acentos editoriales puntuales se cargan **Instrument Serif** (`--font-serif-accent`, itálica 400 para énfasis en titulares) y **JetBrains Mono** (`--font-mono`, 400–700 para código y metadatos técnicos), todas mediante `next/font/google` en `src/app/layout.tsx`. No extender acentos serif a botones, tablas densas ni etiquetas de formulario.
 
 | Elemento | Tamaño objetivo (base 16 px) | Peso | Interlineado |
 |---|---|---|---|
@@ -181,7 +206,8 @@ Cuatro roles. No se mezclan en la misma fila. El relieve (borde de 2 px y sombra
 | Postulaciones | Nueva candidatura (verde) | Tabla / Tablero y densidad: control segmentado |
 | Empresas | Nueva empresa (verde) | Ningún segundo sólido en esa barra |
 | Login y registro | Entrar o crear cuenta (verde) | Google en outline |
-| Landing | Empezar (verde) | La cabecera de la landing no repite otro sólido: el hero ya lo tiene |
+| Landing | CTA principal blanco (`fl-btn-white`) sobre cielo cobalto; navbar translúcida con CTA único | La cabecera sólida conserva contraste; no acumular botones sólidos verdes competitivos |
+| Onboarding (`/try`, `/login`, `/register`) | Acción principal (`btn-raised` o `btn-raised--ai` según paso) sobre tarjeta papel en `OnboardingStage` | Google en secundario outline; enlaces auxiliares en texto |
 | Editor, perfil, ficha sin alta | Guardar (tinta) | Cancelar y alternativas en outline o ghost |
 
 «Ver CV optimizado» es navegación y no lleva violeta. «Aplicar cambios» en la revisión puede ser verde porque confirma el avance. Descargar, si es la acción dominante de esa vista y no hay IA ni alta, usa tinta. El borde degradado deja de ser obligatorio: el color y Sparkles ya identifican IA; no acumular gradiente, glow, shimmer y sombra sólida.
@@ -319,9 +345,9 @@ Las tarjetas no interactivas no se elevan en hover. Vidrio translúcido solo en 
 
 ### Landing y autenticación
 
-Promesa concreta, un CTA principal y demostración comprensible de «CV original → oferta → cambios → PDF». Ejemplos legibles y etiquetados como demostración. Priorizar una vista estática clara sobre un carrusel 3D automático. El catálogo muestra las plantillas realmente disponibles, sin fijar el número histórico de cinco.
+**Landing (`/`):** cielo cobalto con titular A/B y acento editorial en `Instrument Serif`, CTA principal y demostración integrada en vídeo (`LandingFilm`, con reproducción, pausa, silencio y póster estático) sobre «CV original → oferta → revisión → PDF Harvard → tablero». Tira continua (`LandingMarquee`), tres pilares + órbita de control y privacidad (`PrivacyOrbitPlane`), rejilla de capacidades (`LandingPillars`), comparativa de planes (`LandingPricing`), FAQ (`LandingFaq`) y cierre interactivo en el cielo (`LandingSkyFooter`), con animaciones de aviones de papel y nubes origami detenidas en `prefers-reduced-motion`. El catálogo muestra las plantillas realmente disponibles, sin fijar un número histórico.
 
-Login/registro: formulario centrado, etiquetas persistentes, autocompletado y errores junto al campo. Google conserva su identidad en un botón secundario. El fondo acompaña sin competir.
+**Onboarding y autenticación (`/try`, `/login`, `/register`):** comparten el escenario atmosférico `OnboardingStage` (transición suave desde el cielo y el papel de la landing, nubes origami discretas y tarjeta limpia con contorno azul translúcido), manteniendo etiquetas persistentes vinculadas (`htmlFor`/`id`), autocompletado y errores accesibles (`role="alert"`) junto al campo. Google conserva su identidad en un botón secundario; las acciones principales respetan `btn-raised` (verde de alta o violeta IA cuando se ejecuta adaptación). El fondo acompaña sin competir ni introducir scroll horizontal en móvil.
 
 ### Dashboard y navegación
 
@@ -425,8 +451,8 @@ Se revisaron también README, integraciones/Stripe y especificaciones de `docs/`
 | `src/app/layout.tsx` | Carga fuentes y sincroniza tema, pero fuerza body oscuro. Preservar sincronización y corregir fondo. |
 | `src/components/ui/Logo.tsx` | Isotipo «Match Checkmark» (SVG vectorial con check integrado #2ECC71) y wordmark unificado Outfit. |
 | `src/components/ui/ThemeToggle.tsx` | Clase y localStorage con preferencia del sistema. Alinear con tokens. |
-| `src/components/landing/LandingPageClient.tsx` | CTA verde/blanco, botones locales y animaciones. Priorizar contraste y variantes compartidas. |
-| `src/components/ui/` | AlertModal, LanguageToggle, Logo y ThemeToggle; no hay Button compartido en esta revisión. Crearlo al implementar. |
+| `src/styles/landing.css` y `src/components/landing/*` | Capa de marketing y onboarding: `LandingHeader`, `LandingFilm`, `LandingMarquee`, `LandingPillars`, `PrivacyOrbitPlane`, `LandingPricing`, `LandingFaq`, `LandingSkyFooter`, `LandingArtwork` y `OnboardingStage`. |
+| `src/components/ui/` | `AlertModal`, `Button` compartido, `LanguageToggle`, `Logo` (incluye variante `tone="light"`) y `ThemeToggle`. |
 
 ### Recursos heredados de las notas
 
@@ -455,7 +481,7 @@ La tabla sigue el plan visual amplio. No interpretarla como una lista de tareas 
 |---|---|---|
 | 1 | Tokens, Tailwind y body del layout | Temas coherentes en página/portales; fuentes y radios alineados. |
 | 2 | Button compartido y controles base | Variantes de la sección 5, un sólido por cabecera, teclado, foco, carga, deshabilitado, contraste y movimiento reducido. |
-| 3 | Landing y autenticación | CTA con relieve moderado, narrativa CV y formularios legibles. |
+| 3 | Landing, onboarding y autenticación | Capa marketing (`/` con vídeo hero y aviones de papel) + `OnboardingStage` compartido en `/try`, `/login`, `/register` con contraste y formularios accesibles (aplicado). |
 | 4 | Dashboard, optimización y editor | CV → oferta → revisión → PDF claro; original conservado y estados reales. |
 | 5 | Postulaciones, ajustes, suscripción, integraciones y admin | Semántica común, alternativa a drag y controles consistentes. |
 | 6 | Retirar estilos heredados y QA | Sin referencias a utilidades retiradas; verificación visual y funcional. |

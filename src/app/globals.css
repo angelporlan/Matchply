@@ -797,3 +797,81 @@ html:not(.dark) .on-ink .btn-raised:not(.btn-raised--on-ink) {
 @media (prefers-reduced-motion: reduce) {
   .cv-generation-sweep { animation: none; transform: none; width: 100%; opacity: .35; }
 }
+
+/* ============================================================
+   Onboarding & Auth Stage (/try, /login, /register)
+   Visual continuity with landing sky/paper layer (design.md §2, §7)
+   ============================================================ */
+.fl-onboarding {
+  --fl-paper: #f5f7fd;
+  --fl-card: #ffffff;
+  --fl-ink: #0f1d6e;
+  --fl-muted: rgba(15, 29, 110, 0.72);
+  --fl-cobalt: #1f3fd6;
+  --fl-border: rgba(31, 63, 214, 0.16);
+  position: relative;
+  min-height: 100vh;
+  overflow-x: clip;
+  background:
+    radial-gradient(960px 420px at 50% -6%, rgba(45, 79, 232, 0.16), transparent 72%),
+    linear-gradient(180deg, #dde6ff 0%, #eef2ff 36%, var(--fl-paper) 74%, var(--canvas) 100%);
+  color: var(--text);
+}
+
+.dark .fl-onboarding {
+  --fl-paper: #0a1026;
+  --fl-card: #121a38;
+  --fl-ink: #eef2ff;
+  --fl-muted: rgba(226, 232, 255, 0.74);
+  --fl-cobalt: #4f72ff;
+  --fl-border: rgba(148, 163, 255, 0.22);
+  background:
+    radial-gradient(960px 440px at 50% -8%, rgba(79, 114, 255, 0.22), transparent 72%),
+    linear-gradient(180deg, #0d163c 0%, #0b1024 44%, var(--canvas) 100%);
+}
+
+.fl-onboarding-card {
+  background: var(--fl-card);
+  border: 1.5px solid var(--fl-border);
+  border-radius: 20px;
+  box-shadow:
+    0 22px 54px -20px rgba(15, 29, 110, 0.16),
+    0 2px 6px rgba(31, 63, 214, 0.06);
+}
+
+.dark .fl-onboarding-card {
+  box-shadow:
+    0 24px 60px -18px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(168, 186, 255, 0.08);
+}
+
+.fl-onboarding-arc {
+  stroke: rgba(31, 63, 214, 0.22);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 8;
+}
+
+.dark .fl-onboarding-arc {
+  stroke: rgba(148, 163, 255, 0.16);
+}
+
+@keyframes fl-onboarding-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-6deg);
+  }
+  50% {
+    transform: translate3d(6px, -7px, 0) rotate(-3deg);
+  }
+}
+
+.fl-onboarding-plane {
+  animation: fl-onboarding-float 7s ease-in-out infinite;
+  filter: drop-shadow(0 8px 16px rgba(15, 29, 110, 0.16));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fl-onboarding-plane {
+    animation: none;
+    transform: rotate(-6deg);
+  }
+}
