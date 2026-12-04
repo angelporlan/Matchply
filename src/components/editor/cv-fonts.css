@@ -97,12 +97,13 @@
 .cv-chrome button { background: #fff; border: 1px solid #d4d4d4; border-radius: 6px; color: #525252; font-size: 11px; font-weight: 600; line-height: 1.2; padding: 0 8px; min-height: 44px; }
 .cv-chrome button:hover { color: #111; }
 .cv-chrome button:disabled { opacity: 0.35; }
-.cv-date-empty { width: 0 !important; max-width: 0 !important; overflow: hidden; opacity: 0; }
-.cv-group:hover > .cv-head .cv-date-empty, .cv-group:focus-within > .cv-head .cv-date-empty { width: 100% !important; max-width: 100% !important; overflow: visible; opacity: 1; }
+/* A hidden date placeholder must not contribute to the header row height. */
+.cv-date-empty { height: 0; overflow: hidden; opacity: 0; }
+.cv-group:hover > .cv-head .cv-date-empty, .cv-group:focus-within > .cv-head .cv-date-empty { height: auto; overflow: visible; opacity: 1; }
 .cv-collapse { height: 0 !important; min-height: 0 !important; margin: 0 !important; overflow: hidden; opacity: 0; }
 .cv-group:hover > .cv-collapse, .cv-group:focus-within > .cv-collapse { height: auto !important; overflow: visible; opacity: 1; }
 @media (hover: none) {
   .cv-chrome { opacity: 1; pointer-events: auto; }
-  .cv-date-empty { width: 100% !important; max-width: 100% !important; overflow: visible; opacity: 1; }
+  .cv-date-empty { height: auto; overflow: visible; opacity: 1; }
   .cv-collapse { height: auto !important; overflow: visible; opacity: 1; }
 }
