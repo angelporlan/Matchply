@@ -7,13 +7,13 @@ export async function lockCvUser(tx: PlanDb, userId: string) { await tx.execute(
 export async function getCvAccess(userId: string, tx: PlanDb = db, resolvedPlan?: UserPlanContext) {
   const context = resolvedPlan ?? await getUserPlan(userId, tx);
   if (context.user.id !== userId) throw new Error('Unauthorized');
-  const { plan, limits } = context;
+  const { plan, limits, unlimitedUsage } = context;
   const rows = await tx.select({ id: cvs.id, title: cvs.title, isBase: cvs.isBase, isPrincipal: cvs.isPrincipal, pendingUsageOperationId: cvs.pendingUsageOperationId }).from(cvs).where(eq(cvs.userId, userId)).orderBy(desc(cvs.updatedAt), desc(cvs.id));
   const [selection] = await tx.select().from(cvPlanSelections).where(eq(cvPlanSelections.userId, userId)).limit(1);
   const bases = rows.filter(cv => cv.isBase);
   const preferredBase = bases.find(cv => cv.id === selection?.baseCvId) ?? bases.find(cv => cv.isPrincipal) ?? bases[0];
   const baseCvId = preferredBase?.id ?? rows[0]?.id ?? null;
-  if (plan === 'pro' && limits.maxCvs === null && limits.maxBaseCvs === null && limits.maxAdaptedCvs === null) return { total: rows.length, max: null, activeIds: rows.map(cv => cv.id), readOnlyIds: [] as string[], baseCvId, cvs: rows };
+  if ((unlimitedUsage || plan === 'pro') && limits.maxCvs === null && limits.maxBaseCvs === null && limits.maxAdaptedCvs === null) return { total: rows.length, max: null, activeIds: rows.map(cv => cv.id), readOnlyIds: [] as string[], baseCvId, cvs: rows };
   const orderedBases = preferredBase ? [preferredBase, ...bases.filter(cv => cv.id !== preferredBase.id)] : bases;
   const baseIds = orderedBases.slice(0, limits.maxBaseCvs ?? bases.length).map(cv => cv.id);
   // Legacy extra base documents remain available in read-only mode, rather than being reclassified.
