@@ -111,9 +111,9 @@ export async function processMatchBatch(
   ]);
   const user = userRows[0];
   if (!user) throw new Error('USER_NOT_FOUND');
-  const { plan, limits } = await getUserPlan(job.userId);
-  if (!job.usageOperationId && payload.offerIds.length > 1 && plan !== 'pro') throw new SubscriptionAccessError('advancedAi');
-  if (!job.usageOperationId && payload.offerIds.length > Math.max(1, limits.matchBatchSize)) throw new Error('MATCH_BATCH_TOO_LARGE');
+  const { plan, limits, unlimitedUsage } = await getUserPlan(job.userId);
+  if (!job.usageOperationId && !unlimitedUsage && payload.offerIds.length > 1 && plan !== 'pro') throw new SubscriptionAccessError('advancedAi');
+  if (!job.usageOperationId && !unlimitedUsage && payload.offerIds.length > Math.max(1, limits.matchBatchSize)) throw new Error('MATCH_BATCH_TOO_LARGE');
 
   // AI micro-batches complete concurrently; serialize saves so progress cannot lose another batch's items.
   let progressTail: Promise<void> = Promise.resolve();

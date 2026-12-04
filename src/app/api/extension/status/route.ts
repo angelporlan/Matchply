@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { extensionJson, extensionOptions } from '@/lib/extension-http';
 import { ExtensionAuthError, resolveExtensionSession } from '@/lib/extension-auth';
 import { hasProAccess } from '@/lib/subscription';
+import { isUnlimitedAdmin } from '@/lib/plan-store';
 
 export async function OPTIONS() {
   return extensionOptions();
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest) {
         lastSeenAt: session.installation.lastSeenAt,
         lastCaptureAt: session.installation.lastCaptureAt,
       },
-      canResearch: hasProAccess(session.user),
+      canResearch: hasProAccess(session.user) || isUnlimitedAdmin(session.user),
     });
   } catch (error) {
     if (error instanceof ExtensionAuthError) return extensionJson({ connected: false, error: error.message }, { status: error.status });

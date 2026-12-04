@@ -72,11 +72,11 @@ export async function enqueueMatchBatchJob(
       return existing;
     }
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`usage:${userId}`}))`);
-    const { plan, limits } = await getUserPlan(userId, tx);
+    const { plan, limits, unlimitedUsage } = await getUserPlan(userId, tx);
     const uniqueIds = Array.from(new Set(payload.offerIds));
     if (!uniqueIds.length) throw new AiUsageHttpError(400, 'EMPTY_MATCH_BATCH', 'Selecciona al menos una oferta.');
-    if (uniqueIds.length > 1 && plan !== 'pro') throw new AiUsageHttpError(403, 'PRO_REQUIRED', 'El matching en lote requiere el plan Pro.');
-    if (uniqueIds.length > Math.max(1, limits.matchBatchSize)) throw new AiUsageHttpError(400, 'MATCH_BATCH_TOO_LARGE', `Selecciona como máximo ${Math.max(1, limits.matchBatchSize)} ofertas por lote.`);
+    if (!unlimitedUsage && uniqueIds.length > 1 && plan !== 'pro') throw new AiUsageHttpError(403, 'PRO_REQUIRED', 'El matching en lote requiere el plan Pro.');
+    if (!unlimitedUsage && uniqueIds.length > Math.max(1, limits.matchBatchSize)) throw new AiUsageHttpError(400, 'MATCH_BATCH_TOO_LARGE', `Selecciona como máximo ${Math.max(1, limits.matchBatchSize)} ofertas por lote.`);
     const id = randomUUID();
     const operation = await reserveUsage(tx, userId, {
       bucket: 'matching', requestId: payload.requestId, action: 'matching', input: payload,

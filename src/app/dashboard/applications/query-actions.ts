@@ -65,11 +65,11 @@ export async function querySelectedApplicationsAction(
   try {
     const ctx = await requireProductContext({ allowGuest: true, feature: 'applications' });
     const ids = crmIds(input);
-    const { plan, limits } = await getUserPlan(ctx.effectiveUser!.id);
-    if (ids.length > 1 && plan !== 'pro') {
+    const { plan, limits, unlimitedUsage } = await getUserPlan(ctx.effectiveUser!.id);
+    if (!unlimitedUsage && ids.length > 1 && plan !== 'pro') {
       return { error: 'El matching en lote requiere el plan Pro.', code: 'PRO_REQUIRED' };
     }
-    if (ids.length > Math.max(1, limits.matchBatchSize)) {
+    if (!unlimitedUsage && ids.length > Math.max(1, limits.matchBatchSize)) {
       return { error: `Selecciona como máximo ${Math.max(1, limits.matchBatchSize)} ofertas por lote.`, code: 'MATCH_BATCH_TOO_LARGE', limit: Math.max(1, limits.matchBatchSize) };
     }
     return { offers: await listSelectedApplications(ctx.effectiveUser!.id, ids) };
