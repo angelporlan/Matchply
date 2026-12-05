@@ -5,12 +5,11 @@ import { db } from '@/db';
 import { cvs, cvVariants, cvOptimizations } from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { isOptimizeModeId } from '@/lib/optimize-modes';
-import { renderPdf } from '@/lib/pdf-render';
 import { createAuditLog } from '@/lib/audit';
 import { getActor } from '@/lib/actor';
 import { getAllowedCvTemplate } from '@/lib/subscription';
-import { consumeRateLimit, RateLimitError } from '@/lib/rate-limit';
-import { pdfCacheKey, renderCachedPdf } from '@/lib/pdf-cache';
+import { RateLimitError } from '@/lib/rate-limit';
+import { consumePdfRateLimit, pdfCvColumns, renderCachedCvPdf, renderStoredCvPdf, type PdfOptions } from '@/lib/cv-pdf';
 import { countPdfPages } from '@/lib/pdf-pages';
 import { formatPdfBreakHeader } from '@/lib/pdf-page-breaks';
 import { log } from '@/lib/logger';
@@ -18,45 +17,6 @@ import { beginGuestPdfDownload, completeGuestPdfDownload, releaseGuestPdfDownloa
 import { UsageError, type UsageOperation } from '@/lib/usage';
 import { pdfDownloadFilename } from '@/lib/user-name';
 import { resolveCvPhoto } from '@/lib/cv-photo';
-
-// Only what the renderer needs; `cv` also stores markdown history-sized content,
-// so we never pull columns we do not use.
-const pdfCvColumns = {
-  id: cvs.id,
-  userId: cvs.userId,
-  title: cvs.title,
-  content: cvs.content,
-  templateName: cvs.templateName,
-  accentColor: cvs.accentColor,
-  fontFamily: cvs.fontFamily,
-  pageMargin: cvs.pageMargin,
-  scale: cvs.scale,
-  showPhoto: cvs.showPhoto,
-};
-
-type PdfOptions = {
-  template: string;
-  accentColor: string | null;
-  fontFamily: string;
-  pageMargin: number;
-  fontSize: number;
-  showIcons: boolean;
-  photo?: { bytes: string; hash: string };
-};
-
-async function renderWithCache(content: string, pdfOptions: PdfOptions) {
-  const cacheKey = pdfCacheKey({
-    content,
-    template: pdfOptions.template,
-    accentColor: pdfOptions.accentColor,
-    fontFamily: pdfOptions.fontFamily,
-    pageMargin: pdfOptions.pageMargin,
-    fontSize: pdfOptions.fontSize,
-    ...(pdfOptions.photo ? { photoHash: pdfOptions.photo.hash } : {}),
-  });
-  const rendered = await renderCachedPdf(cacheKey, () => renderPdf(content, pdfOptions));
-  return { ...rendered, cacheKey };
-}
 
 function pdfResponse(buffer: Buffer, pageBreaks: number[], headers: Record<string, string>) {
   return new Response(new Uint8Array(buffer), {
@@ -79,7 +39,7 @@ export async function GET(req: NextRequest) {
     }
 
     try {
-      consumeRateLimit(`pdf:${actor.userId}`, 60, 60_000);
+      consumePdfRateLimit(actor.userId);
     } catch (error) {
       if (error instanceof RateLimitError) {
         return NextResponse.json(publicErrorBody(error), { status: 429 });
@@ -132,20 +92,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const pdfOptions: PdfOptions = {
-      template: getAllowedCvTemplate(actor.subscriptionStatus, cv.templateName, {
-        isGuest: actor.kind === 'guest',
-      }),
-      accentColor: cv.accentColor || '#1a5f7a',
-      fontFamily: cv.fontFamily || 'helvetica',
-      pageMargin: cv.pageMargin ?? 36,
-      fontSize: (cv.scale ?? 1.0) * 12.5, // back-converting scale to fontSize
-      showIcons: true,
-      ...(cv.showPhoto ? { photo: await resolveCvPhoto(actor.userId, cv.id) ?? undefined } : {}),
-    };
-
-    const { buffer, pageBreaks, cacheKey, cacheHit, shared } = await renderWithCache(cv.content, pdfOptions);
-    if (!buffer.length || buffer.subarray(0, 5).toString('ascii') !== '%PDF-') throw new Error('PDF generation did not produce a usable document');
+    const { buffer, pageBreaks, cacheKey, cacheHit, shared } = await renderStoredCvPdf(cv, actor.subscriptionStatus, actor.kind === 'guest');
     const etag = `"${cacheKey.slice(0, 32)}"`;
 
     // Thumbnails and the editor preview pass `v=<updatedAt>`: the URL changes whenever the CV
@@ -225,7 +172,7 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      consumeRateLimit(`pdf:${actor.userId}`, 60, 60_000);
+      consumePdfRateLimit(actor.userId);
     } catch (error) {
       if (error instanceof RateLimitError) {
         return NextResponse.json(publicErrorBody(error), { status: 429 });
@@ -253,7 +200,7 @@ export async function POST(req: NextRequest) {
       showIcons: true,
       ...(showPhoto === true && typeof cvId === 'string' && /^[\da-f-]{36}$/i.test(cvId) ? { photo: await resolveCvPhoto(actor.userId, cvId) ?? undefined } : {}),
     };
-    const { buffer, pageBreaks, cacheHit, shared } = await renderWithCache(content, pdfOptions);
+    const { buffer, pageBreaks, cacheHit, shared } = await renderCachedCvPdf(content, pdfOptions);
 
     log({
       event: 'pdf_preview',

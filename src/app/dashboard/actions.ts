@@ -4,14 +4,14 @@ import { profileEvidence } from '@/db/schema';
 
 import { db } from "@/db";
 import { cvs, jobOffers, users } from "@/db/schema";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { unstable_update } from "@/auth";
 import { sanitizeDisplayName } from "@/lib/user-name";
 import { revalidatePath } from "next/cache";
 import { createAuditLog } from "@/lib/audit";
 import { canUseCvTemplate } from "@/lib/subscription";
 import { DEFAULT_CV_MARKDOWN } from "@/lib/default-cv";
-import { createCvForUser, createManualCvForUser, requireCvCreation, requireEditableCv, updateCvForUser, lockCvUser } from "@/lib/cv-access";
+import { createCvForUser, createManualCvForUser, deleteCvForUser, requireCvCreation, requireEditableCv, updateCvForUser } from "@/lib/cv-access";
 import { UsageError } from "@/lib/usage";
 import { getActor } from "@/lib/actor";
 import { requireAccountContext, requireProductContext, auditActorFields } from "@/lib/request-context";
@@ -115,37 +115,8 @@ export async function deleteCv(cvId: string): Promise<ActionResult> {
 
     const userId = actor.userId;
 
-    // Comprobar pertenencia
-    const [cv] = await db.select(cvMetaColumns).from(cvs).where(eq(cvs.id, cvId)).limit(1);
-    if (!cv || cv.userId !== userId) {
-      throw new Error("Forbidden or CV not found");
-    }
-
-    await db.transaction(async (tx) => {
-      await lockCvUser(tx, userId);
-      const [current] = await tx.select({ pending: cvs.pendingUsageOperationId, isPrincipal: cvs.isPrincipal }).from(cvs).where(and(eq(cvs.id, cvId), eq(cvs.userId, userId))).limit(1);
-      if (!current) throw new UsageError(404, 'CV_NOT_FOUND', 'Resume not found');
-      if (current.pending) throw new UsageError(409, 'OPERATION_IN_PROGRESS', 'This resume is being generated');
-      // Borrar el CV
-      await tx.delete(cvs).where(and(eq(cvs.id, cvId), eq(cvs.userId, userId)));
-
-      // Si el CV que acabamos de borrar era el principal, elegir otro
-      if (current.isPrincipal) {
-        const [nextBaseCv] = await tx
-          .select({ id: cvs.id })
-          .from(cvs)
-          .where(eq(cvs.userId, userId))
-          .orderBy(desc(cvs.createdAt))
-          .limit(1);
-
-        if (nextBaseCv) {
-          await tx
-            .update(cvs)
-            .set({ isPrincipal: true })
-            .where(eq(cvs.id, nextBaseCv.id));
-        }
-      }
-    });
+    const cv = await deleteCvForUser(userId, cvId);
+    if (!cv) throw new Error('Forbidden or CV not found');
 
     // Log de auditoría para eliminación de CV (solo usuarios reales)
     if (actor.kind === "user") {

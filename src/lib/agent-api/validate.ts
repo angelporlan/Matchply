@@ -297,7 +297,7 @@ function parseExternalIdValue(value: unknown): string | null {
   return id;
 }
 
-function parseFollowupValue(value: unknown): Date | null {
+export function parseFollowupValue(value: unknown): Date | null {
   if (value === null) return null;
   if (typeof value !== 'string') throw new AgentApiError(400, 'invalid_followup', 'La fecha de seguimiento no es válida.');
   const date = new Date(value);
@@ -781,7 +781,7 @@ export type CreateApplicationInput = {
   interviewQuestions?: AgentInterviewQuestion[] | null;
 };
 
-function parseNextAction(value: unknown): string | null {
+export function parseNextAction(value: unknown): string | null {
   if (value === null || value === '') return null;
   if (typeof value !== 'string' || value.length > 1000) throw new AgentApiError(400, 'invalid_next_action', 'La próxima acción no es válida.');
   return value.trim() || null;
@@ -909,6 +909,12 @@ export function parseCreateCvBody(value: unknown): CreateCvInput {
     throw new AgentApiError(400, 'invalid_title', 'El título del currículum no es válido.');
   }
   return input;
+}
+
+export function requestsCvLayout(params: URLSearchParams, body: unknown) {
+  return params.get('includeLayout') === '1' || (
+    body !== null && typeof body === 'object' && 'includeLayout' in body && body.includeLayout === true
+  );
 }
 
 export function parseViewName(value: unknown) {

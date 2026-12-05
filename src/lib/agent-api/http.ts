@@ -151,14 +151,15 @@ export async function readAgentBody(req: NextRequest, maxBytes: number) {
 export async function handleAgent(
   req: NextRequest,
   scope: AgentScope,
-  run: (auth: AgentPrincipal) => Promise<Record<string, unknown>>,
+  run: (auth: AgentPrincipal) => Promise<Record<string, unknown> | Response>,
   options: { read?: boolean } = {},
 ) {
   try {
     const auth = await authenticateAgentRequest(req);
     requireAgentScope(auth, scope);
     if (options.read) recordRead(auth, req);
-    return agentJson(await run(auth));
+    const result = await run(auth);
+    return result instanceof Response ? result : agentJson(result);
   } catch (error) {
     return agentErrorResponse(error);
   }

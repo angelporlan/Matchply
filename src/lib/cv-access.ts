@@ -61,6 +61,31 @@ export async function createManualCvForUser(userId: string, values: Omit<typeof 
     return created;
   });
 }
+
+export async function deleteCvForUser(userId: string, cvId: string, { protectBase = false } = {}) {
+  return db.transaction(async tx => {
+    await lockCvUser(tx, userId);
+    const [current] = await tx.select({
+      id: cvs.id,
+      title: cvs.title,
+      isBase: cvs.isBase,
+      isPrincipal: cvs.isPrincipal,
+      pendingUsageOperationId: cvs.pendingUsageOperationId,
+    }).from(cvs).where(and(eq(cvs.id, cvId), eq(cvs.userId, userId))).limit(1);
+    if (!current) return null;
+    if (current.pendingUsageOperationId) throw new UsageError(409, 'OPERATION_IN_PROGRESS', 'This resume is being generated');
+    if (protectBase && current.isBase) throw new UsageError(409, 'CV_BASE_PROTECTED', 'The base resume is protected');
+
+    await tx.delete(cvs).where(and(eq(cvs.id, current.id), eq(cvs.userId, userId)));
+    if (current.isPrincipal) {
+      const [replacement] = await tx.select({ id: cvs.id }).from(cvs)
+        .where(eq(cvs.userId, userId)).orderBy(desc(cvs.createdAt), desc(cvs.id)).limit(1);
+      if (replacement) await tx.update(cvs).set({ isPrincipal: true }).where(eq(cvs.id, replacement.id));
+    }
+    return { id: current.id, title: current.title };
+  });
+}
+
 export async function updateCvForUser(userId: string, cvId: string, values: Partial<typeof cvs.$inferInsert>) {
   const mutable = new Set(['title', 'content', 'isBase', 'isPrincipal', 'templateName', 'accentColor', 'fontFamily', 'pageMargin', 'scale']);
   if (!values || typeof values !== 'object' || Object.keys(values).some(key => !mutable.has(key))) throw new UsageError(400, 'INVALID_CV_PATCH', 'Invalid resume fields');
