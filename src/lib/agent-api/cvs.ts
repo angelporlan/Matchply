@@ -11,10 +11,11 @@ import {
   parseCvStylePatch,
 } from '@/lib/agent-api/validate';
 import type { AgentPrincipal } from '@/lib/api-key-auth';
-import { createManualCvForUser, requireEditableCv } from '@/lib/cv-access';
+import { createManualCvForUser, deleteCvForUser, requireEditableCv } from '@/lib/cv-access';
 import { DEFAULT_CV_MARKDOWN } from '@/lib/default-cv';
 import { cvListColumns, cvMetaColumns } from '@/lib/job-offer-queries';
 import { canUseCvTemplate } from '@/lib/subscription';
+import { UsageError } from '@/lib/usage';
 
 async function countCvs(userId: string) {
   const [row] = await db
@@ -133,4 +134,24 @@ export async function updateAgentCv(auth: AgentPrincipal, cvId: string, body: un
     isPrincipal: makePrincipal ? true : existing.isPrincipal,
     updatedFields: [...Object.keys(patch), ...(makePrincipal ? ['isPrincipal'] : [])],
   };
+}
+
+export async function deleteAgentCv(userId: string, cvId: string) {
+  const notFound = 'No se ha encontrado el currículum.';
+  assertResourceId(cvId, notFound);
+  try {
+    const cv = await deleteCvForUser(userId, cvId, { protectBase: true });
+    if (!cv) throw new AgentApiError(404, 'not_found', notFound);
+    return { id: cv.id, deleted: true as const };
+  } catch (error) {
+    if (error instanceof UsageError) {
+      if (error.code === 'OPERATION_IN_PROGRESS') {
+        throw new AgentApiError(409, 'operation_in_progress', 'El currículum se está generando.');
+      }
+      if (error.code === 'CV_BASE_PROTECTED') {
+        throw new AgentApiError(409, 'base_cv_protected', 'El currículum base está protegido.');
+      }
+    }
+    throw error;
+  }
 }

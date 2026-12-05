@@ -4,16 +4,19 @@ import { and, eq, sql, desc } from 'drizzle-orm';
 import { db } from '@/db';
 import { applicationEvents, cvExports, jobOffers } from '@/db/schema';
 import { transitionFields } from '@/lib/application-transition';
+import { availablePdfExport } from '@/lib/cv-export';
 export type ContinuityTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export const APPLICATION_COMMAND_ACTIONS = ['complete', 'postpone', 'schedule', 'sent', 'response', 'reviewed'] as const;
+export const APPLICATION_TIMELINE_MAX_PAGE = 10_000;
 export type ApplicationCommand = {
   commandId?: string; status?: string; nextFollowupDate?: Date | null; nextAction?: string | null;
-  action?: 'complete' | 'postpone' | 'schedule' | 'sent' | 'response' | 'reviewed';
+  action?: typeof APPLICATION_COMMAND_ACTIONS[number];
   version?: number; exportId?: string | null; source?: string;
 };
 export function commandHash(input: unknown) { return createHash('sha256').update(JSON.stringify(input)).digest('hex'); }
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 export async function applyApplicationCommand(tx: ContinuityTx, userId: string, offerId: string, input: ApplicationCommand) {
-  if (!input || typeof input !== 'object' || (input.nextAction != null && typeof input.nextAction !== 'string') || (input.action !== undefined && !['complete', 'postpone', 'schedule', 'sent', 'response', 'reviewed'].includes(input.action))) throw new Error('INVALID_COMMAND');
+  if (!input || typeof input !== 'object' || (input.nextAction != null && typeof input.nextAction !== 'string') || (input.action !== undefined && !APPLICATION_COMMAND_ACTIONS.includes(input.action))) throw new Error('INVALID_COMMAND');
   if (!uuid.test(offerId) || (input.commandId && !uuid.test(input.commandId)) || (input.exportId && !uuid.test(input.exportId))) throw new Error('INVALID_ID');
   await lockCvUser(tx, userId);
   const [offer] = await tx.select({ id: jobOffers.id, status: jobOffers.status, nextFollowupDate: jobOffers.nextFollowupDate, nextAction: jobOffers.nextAction, followupVersion: jobOffers.followupVersion })
@@ -31,7 +34,7 @@ export async function applyApplicationCommand(tx: ContinuityTx, userId: string, 
   if (input.action === 'schedule' && !input.nextFollowupDate) throw new Error('DATE_REQUIRED');
   if (input.exportId) {
     if (input.action !== 'sent') throw new Error('INVALID_EXPORT_ACTION');
-    const [document] = await tx.select({ id: cvExports.id }).from(cvExports).where(and(eq(cvExports.id, input.exportId), eq(cvExports.userId, userId), sql`(${cvExports.expiresAt} is null or ${cvExports.expiresAt} > now())`)).for('update');
+    const [document] = await tx.select({ id: cvExports.id }).from(cvExports).where(and(eq(cvExports.id, input.exportId), eq(cvExports.userId, userId), availablePdfExport)).for('update');
     if (!document) throw new Error('EXPORT_NOT_AVAILABLE');
     await tx.update(cvExports).set({ expiresAt: null }).where(eq(cvExports.id, document.id));
   }
@@ -48,7 +51,7 @@ export async function applyApplicationCommand(tx: ContinuityTx, userId: string, 
   return { ...offer, ...fields };
 }
 export async function applicationTimeline(userId: string, offerId: string, page = 0) {
-  const safePage = Number.isSafeInteger(page) ? Math.max(0, Math.min(page, 10000)) : 0;
+  const safePage = Number.isSafeInteger(page) ? Math.max(0, Math.min(page, APPLICATION_TIMELINE_MAX_PAGE)) : 0;
   return db.select({ id: applicationEvents.id, kind: applicationEvents.kind, exportId: applicationEvents.exportId, payload: applicationEvents.payload, createdAt: applicationEvents.createdAt, filename: cvExports.filename })
     .from(applicationEvents).leftJoin(cvExports, and(eq(cvExports.id, applicationEvents.exportId), eq(cvExports.userId, userId)))
     .where(and(eq(applicationEvents.userId, userId), eq(applicationEvents.offerId, offerId), sql`${applicationEvents.kind} <> 'noop'`)).orderBy(desc(applicationEvents.createdAt), desc(applicationEvents.id)).limit(20).offset(safePage * 20);
