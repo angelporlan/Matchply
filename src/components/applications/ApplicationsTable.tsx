@@ -248,6 +248,8 @@ export default function ApplicationsTable({
         return (
           <NextLink
             href={`/editor/${offer.cvId}?offerId=${offer.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
             onClick={(event) => event.stopPropagation()}
             className="text-ai hover:underline truncate max-w-[200px] inline-block align-bottom"
             title={cvTitle || undefined}
