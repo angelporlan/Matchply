@@ -1,3 +1,4 @@
+import RecommendTrial from '@/components/dashboard/RecommendTrial';
 import { chromeExtensionStoreUrl } from '@/lib/chrome-extension-store';
 import { redirect } from 'next/navigation';
 import { db } from '@/db';
@@ -52,6 +53,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: {
         guestCanDownloadPdf={guestCanDownloadPdf}
         availablePrompts={availablePrompts || []}
       />
+      {!isGuest && !viewer.impersonation && userCvs.some(cv => !cv.isBase) && <RecommendTrial />}
     </main>
   );
 }

@@ -1,3 +1,4 @@
+import { CHANNEL_EVENTS } from '@/lib/acquisition';
 import { fetchWithTimeout } from '@/lib/http';
 import { isUmamiAdminEnabled } from '@/lib/flags';
 import { UMAMI_CONVERSION_EVENTS } from '@/lib/umami';
@@ -66,6 +67,7 @@ export async function fetchUmamiSummary(period: UmamiPeriod = '7d') {
     url.searchParams.set('startAt', String(startAt));
     url.searchParams.set('endAt', String(endAt));
     url.searchParams.set('type', type);
+    if (type === 'event') url.searchParams.set('limit', '100');
     return url;
   };
 
@@ -94,6 +96,7 @@ export async function fetchUmamiSummary(period: UmamiPeriod = '7d') {
       referrers: metricList(referrers),
       devices: metricList(devices),
       conversions,
+      channels: metricList(events, 100).filter(item => CHANNEL_EVENTS.has(item.x)),
     };
   } catch (error: any) {
     return { ok: false as const, error: error.message || 'No se pudo consultar Umami.' };

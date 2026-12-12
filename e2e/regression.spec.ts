@@ -340,7 +340,11 @@ for (const width of [390, 1440]) test(`cold anonymous trial entry hydrates clean
   try {
     await page.route('**/__analytics-test.js', route => route.fulfill({ contentType: 'application/javascript', body: '/* synthetic analytics */' }));
     await page.setViewportSize({ width, height: 844 });
-    await page.goto('/try');
+    await page.goto(width === 390 ? '/try?via=capter' : '/try?via=unknown');
+    await expect(page).toHaveURL(width === 390 ? /\/try\?via=capter$/ : /\/try$/);
+    await page.getByText('Ver un ejemplo antes de subir mi CV', { exact: true }).click();
+    await expect(page.getByText('Adaptado', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const paste = page.getByRole('button', { name: '¿No tienes PDF? Pega el texto', exact: true });
     await expect(paste).toBeEnabled(); await paste.click();
     await expect(page.getByRole('textbox', { name: 'Tu CV', exact: true })).toBeVisible();

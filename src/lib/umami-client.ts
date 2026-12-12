@@ -1,3 +1,4 @@
+import { CHANNEL_STAGES, channelEvent, readChannel, type Channel } from '@/lib/acquisition';
 import {
   LANDING_EXPERIMENT_ID,
   landingExperimentEvent,
@@ -44,7 +45,7 @@ function deferredExperimentPath(pathname: string) {
 
 /** One dispatcher keeps deferred events and experiment deduplication independent of React mounts. */
 export function createUmamiClient(input: {
-  page: () => { pathname: string; title: string; referrer: string; doNotTrack: boolean };
+  page: () => { pathname: string; via?: string | null; title: string; referrer: string; doNotTrack: boolean };
   transport: () => UmamiTrack | undefined;
   storage: () => Pick<Storage, 'getItem' | 'setItem'> | null;
 }) {
@@ -60,6 +61,25 @@ export function createUmamiClient(input: {
   const queued = new Set<string>();
   const conversions = new Set<string>();
   let lastPage = '';
+
+  // The only attribution stored is an allowlisted channel for this tab.
+  let channel: Channel | null = null;
+  const channelKey = 'matchply:trial-channel';
+  function channelMilestone(stage: typeof CHANNEL_STAGES[number]) {
+    if (!allowed()) return;
+    if (stage === 'trial_started') {
+      channel = readChannel(input.page().via);
+      try { input.storage()?.setItem(channelKey, channel ?? ''); } catch { /* Keep in memory. */ }
+    } else if (!channel) {
+      try { channel = readChannel(input.storage()?.getItem(channelKey)); } catch { return; }
+    }
+    if (!channel) return;
+    const name = channelEvent(channel, stage);
+    try { if (input.storage()?.getItem(name) === '1') return; } catch { /* Memory only. */ }
+    if (conversions.has(name) || !enqueue({ name })) return;
+    conversions.add(name);
+    try { input.storage()?.setItem(name, '1'); } catch { /* Memory only. */ }
+  }
 
   function allowed() {
     const page = input.page();
@@ -234,6 +254,8 @@ export function createUmamiClient(input: {
         conversions.add(key);
         if (conversions.size > 256) conversions.delete(conversions.values().next().value!);
       }
+      const stage = CHANNEL_STAGES.find(value => value === event);
+      if (accepted && stage) channelMilestone(stage);
       if (accepted && event === 'cv_downloaded') experiment('first_pdf');
       if (accepted && event === 'signup_completed') experiment('signup');
       return accepted;
@@ -245,7 +267,10 @@ export function createUmamiClient(input: {
       if (enqueue({})) {
         lastPage = pathname;
         if (pathname === '/') enqueue({ name: 'landing_viewed' });
-        if (pathname === '/try') enqueue({ name: 'trial_started' });
+        if (pathname === '/try') {
+          enqueue({ name: 'trial_started' });
+          channelMilestone('trial_started');
+        }
       }
     },
   };

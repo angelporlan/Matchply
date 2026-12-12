@@ -58,6 +58,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
     }
     setError(null);
     setFile(selectedFile);
+    if (selectedFile) setShowRawText(false);
   };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -217,10 +218,21 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
                 {t('try.entry.chooseCv')}
               </h2>
               <p className="text-sm text-text-muted mt-1 leading-relaxed">
-                {t('try.entry.chooseHelp')}
+                {language === 'es'
+                  ? 'Añade tu CV y una oferta. Revisa los cambios y descarga un PDF sin crear cuenta.'
+                  : 'Add your resume and a job listing. Review the changes and download one PDF without signing up.'}
               </p>
             </div>
 
+            {!hasCv && <details className="mb-4 rounded-lg border border-subtle bg-surface-muted px-4 text-sm text-text"
+              onToggle={event => { if (event.currentTarget.open) trackUmamiConversion('example_viewed', {}, 'try'); }}>
+              <summary className="cursor-pointer py-3 font-semibold leading-5">{language === 'es' ? 'Ver un ejemplo antes de subir mi CV' : 'See an example before uploading'}</summary>
+              <div className="space-y-2 pb-4 leading-5">
+                <p className="text-text-muted">{language === 'es' ? 'Ejemplo ficticio para una oferta de frontend con React' : 'Illustration for a React frontend role'}</p>
+                <p><strong>{language === 'es' ? 'Antes' : 'Before'}</strong> · {language === 'es' ? 'Proyecto de clase en equipo. Hice los filtros de búsqueda en React para una tienda.' : 'Group coursework. I built search filters in React for a store.'}</p>
+                <p><strong>{language === 'es' ? 'Adaptado' : 'Tailored'}</strong> · {language === 'es' ? 'Desarrollé filtros de búsqueda con React para una tienda en un proyecto académico en equipo.' : 'Built React search filters for an online store as part of a team course project.'}</p>
+              </div>
+            </details>}
             <input
               ref={fileInputRef}
               type="file"
@@ -315,17 +327,26 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
             <div className="mt-5 pt-4 border-t border-subtle">
               <button
                 type="button"
-                onClick={() => setShowRawText(!showRawText)}
-                className="text-xs font-semibold text-text-muted hover:text-text flex items-center gap-1.5 mx-auto transition-colors"
+                aria-expanded={showRawText}
+                onClick={() => {
+                  if (!showRawText && file) {
+                    setFile(null);
+                    if (fileInputRef.current) fileInputRef.current.value = '';
+                  }
+                  setShowRawText(!showRawText);
+                }}
+                className="min-h-11 text-sm font-semibold text-text-muted hover:text-text flex items-center gap-1.5 mx-auto transition-colors"
               >
                 <span>
-                  {t(showRawText ? 'try.entry.hideText' : 'try.entry.showText')}
+                  {file ? (language === 'es' ? 'Quitar el PDF y pegar texto' : 'Remove PDF and paste text') : t(showRawText ? 'try.entry.hideText' : 'try.entry.showText')}
                 </span>
               </button>
 
               {showRawText && (
                 <div className="mt-3 space-y-2.5">
+                  <label htmlFor="trial-cv-text" className="block text-sm font-medium">{t('try.entry.cvLabel')}</label>
                   <textarea
+                    id="trial-cv-text"
                     value={cvText}
                     onChange={(e) => setCvText(e.target.value)}
                     rows={5}

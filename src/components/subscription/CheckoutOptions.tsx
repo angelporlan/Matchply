@@ -1,4 +1,5 @@
 'use client';
+import { trackUmamiConversion } from '@/components/analytics/UmamiTracker';
 
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
@@ -43,6 +44,7 @@ export function CheckoutOptions({ source, authenticated = true }: { source: stri
       if (response.status === 401) { window.location.assign(`/login?next=${encodeURIComponent(subscriptionUrl)}`); return; }
       const result = await response.json();
       if (!response.ok || typeof result.url !== 'string') throw new Error('CHECKOUT_FAILED');
+      trackUmamiConversion('checkout_opened');
       window.location.assign(result.url);
     } catch { setError(t('plans.checkoutError')); }
     finally { setPending(false); }

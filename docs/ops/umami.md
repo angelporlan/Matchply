@@ -50,3 +50,11 @@ Los resultados de optimización se deduplican por petición en memoria (hasta 25
 En `/admin/traffic` aparecen todos estos eventos. En Umami se pueden desglosar sus propiedades por dominio, método, modo o código. Son conteos desde su publicación, no reconstruyen cuántas personas de campañas anteriores probaron el producto. Los bloqueadores del navegador pueden impedir la medición.
 
 Pruebas: `scripts/funnel-events.test.ts`, `scripts/landing-experiment.test.ts` y la regresión de navegador con transporte sintético aislado. En CI los flags se habilitan solo para el servidor de pruebas y el script se intercepta; no se envían eventos al servicio de producción.
+
+## Prueba por canal
+
+Se puede compartir `/try?via=capter` tras una petición de enlace. Los otros valores admitidos son `linkedin`, `community`, `workshop` y `referral`. No incluir identificadores de contacto. La inicialización invitada conserva solo un valor de esa lista y siempre devuelve a /try.
+
+Con medición permitida, se emiten eventos `via_<canal>_<hito>` para trial_started, cv_imported, cv_optimized, cv_downloaded, signup_completed y checkout_opened. Se conserva solo la categoría en sessionStorage y una marca por hito y canal para deduplicar por pestaña. Otra entrada a /try sin canal borra la categoría. El navegador puede perder eventos, especialmente al redirigir a Stripe. Los eventos example_viewed, save_account_clicked y referral_copied describen acciones, no altas.
+
+En /admin/traffic se leen los resultados del periodo. El panel de 30 días usa datos internos de cuentas y facturación de forma separada. No enlaza personas con la campaña. Un checkout no acredita un pago y una prueba de Pro no equivale a una venta. Para comparar mensajes, mantener constantes canal, audiencia y periodo, y esperar a que maduren las pruebas antes de interpretar el pago.

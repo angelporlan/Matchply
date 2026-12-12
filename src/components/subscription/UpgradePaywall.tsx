@@ -69,6 +69,14 @@ export function UpgradePaywall({ source, compact = false, dismissible = false, a
     <div className={compact ? 'space-y-2' : 'relative rounded-[12px] border border-subtle bg-surface p-5 space-y-3'}>
       {dismissible && <button type="button" aria-label={t('plans.dismissUpsell')} className="absolute right-2 top-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-[8px] text-text-muted hover:bg-surface-muted" onClick={() => { setDismissed(true); if (dismissKey) { try { localStorage.setItem(dismissKey, '1'); } catch { /* The card stays dismissed for this visit. */ } } }}><X className="h-4 w-4" aria-hidden="true" /></button>}
       {!compact && copy && <><h3 className={`font-display font-semibold text-text ${dismissible ? 'pr-10' : ''}`}>{render(copy.title)}</h3><p className="text-sm leading-6 text-text-muted">{render(copy.body)}</p></>}
+      {!compact && data?.plan === 'free' && presentation && (
+        <p className="text-sm leading-6 text-text">
+          {language === 'es'
+            ? `Acciones de IA al mes · Gratis ${data.limits.generalAiMonthly} · Pro ${presentation.limits.generalAiMonthly}`
+            : `Monthly AI actions · Free ${data.limits.generalAiMonthly} · Pro ${presentation.limits.generalAiMonthly}`}
+          {prices.monthlyPrice && ` · ${prices.monthlyPrice}${language === 'es' ? '/mes' : '/month'}`}
+        </p>
+      )}
       <ButtonLink href={`/dashboard/subscription?source=${encodeURIComponent(source)}`} variant="strong" onClick={() => { if (presentation?.variant) recordPaywallEvent('paywall_cta', source); }}>
         {copy && prices.trialEligible ? render(copy.cta) : t('plans.upgrade')}
       </ButtonLink>
