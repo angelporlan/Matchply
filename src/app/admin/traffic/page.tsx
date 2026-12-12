@@ -1,3 +1,5 @@
+import AcquisitionChannels from '@/components/admin/AcquisitionChannels';
+import ActivationCohort from '@/components/admin/ActivationCohort';
 import ProductFunnel from '@/components/admin/ProductFunnel';
 import { fetchUmamiSummary, type UmamiPeriod } from '@/lib/admin/umami-api';
 import { requireAdminContext } from '@/lib/request-context';
@@ -24,7 +26,7 @@ export default async function AdminTrafficPage({
 
   return (
     <div className="space-y-5">
-      <ProductFunnel />
+      <ActivationCohort />
       <h2 className="text-xl font-semibold font-display">Tráfico</h2>
       <p className="text-sm text-text-muted">
         Medición agregada. No hay recorridos individuales ni datos personales.
@@ -42,6 +44,7 @@ export default async function AdminTrafficPage({
           </button>
         ))}
       </form>
+      <AcquisitionChannels events={result.ok ? result.channels : null} />
       {!result.ok ? (
         <AdminErrorState title="Tráfico no disponible" description={result.error} />
       ) : (
@@ -69,6 +72,7 @@ export default async function AdminTrafficPage({
           </div>
         </>
       )}
+      <ProductFunnel />
     </div>
   );
 }

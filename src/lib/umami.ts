@@ -86,6 +86,10 @@ export function umamiPagePayload(input: {
 export const UMAMI_CONVERSION_EVENTS = [
   'landing_viewed',
   'trial_started',
+  'example_viewed',
+  'save_account_clicked',
+  'checkout_opened',
+  'referral_copied',
   'signup_completed',
   'cv_imported',
   'cv_import_failed',

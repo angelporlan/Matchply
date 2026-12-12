@@ -32,3 +32,31 @@ test('funnel counts route entry and each optimization outcome once while preserv
   assert.equal(client.conversion('offer_imported', { method: 'url', domain: 'linkedin.com' }), false);
   assert.equal(events.length, 7);
 });
+
+test('trial attribution survives navigation without forwarding arbitrary input or counting a stage twice', () => {
+  const events: UmamiPayload[] = [];
+  const page = { pathname: '/try', via: 'capter', title: '', referrer: '', doNotTrack: false };
+  const saved = new Map<string, string>();
+  const load = () => {
+    const client = createUmamiClient({ page: () => page, transport: () => transform => events.push(transform({})),
+      storage: () => ({ getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) }) });
+    client.configure({ enabled: true, administrator: false, impersonating: false, experiment: { enabled: false, variant: null } });
+    return client;
+  };
+  load().pageview();
+  page.pathname = '/editor/private';
+  page.via = '';
+  load().conversion('cv_optimized');
+  load().conversion('cv_optimized');
+  load().conversion('signup_completed');
+  page.pathname = '/try';
+  page.via = 'private@example.com';
+  load().pageview();
+  load().conversion('cv_downloaded');
+  page.via = 'community';
+  page.doNotTrack = true;
+  load().pageview();
+  assert.deepEqual(events.map(e => e.name).filter(n => String(n).startsWith('via_')),
+    ['via_capter_trial_started', 'via_capter_cv_optimized', 'via_capter_signup_completed']);
+  assert.doesNotMatch(JSON.stringify([events, Array.from(saved)]), /private|community/);
+});

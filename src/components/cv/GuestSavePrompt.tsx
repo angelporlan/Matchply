@@ -1,5 +1,6 @@
 'use client';
 
+import { trackUmamiConversion } from '@/components/analytics/UmamiTracker';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { signIn } from 'next-auth/react';
@@ -30,7 +31,7 @@ export function GuestSavePrompt({
           <Button type="button" variant="ghost" onClick={onClose}>
             {t('editor.pdf.savePrompt.dismiss')}
           </Button>
-          <ButtonLink href={GUEST_POST_DOWNLOAD_REGISTER_HREF} variant="secondary" size="sm">
+          <ButtonLink onClick={() => trackUmamiConversion('save_account_clicked')} href={GUEST_POST_DOWNLOAD_REGISTER_HREF} variant="secondary" size="sm">
             {t('editor.pdf.savePrompt.email')}
           </ButtonLink>
           <Button
@@ -39,6 +40,7 @@ export function GuestSavePrompt({
             size="sm"
             loading={googleLoading}
             onClick={() => {
+              trackUmamiConversion('save_account_clicked');
               setGoogleLoading(true);
               void signIn('google', { callbackUrl: guestPostDownloadClaimPath() });
             }}

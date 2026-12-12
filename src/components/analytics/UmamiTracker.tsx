@@ -24,6 +24,7 @@ function browserClient() {
     client = createUmamiClient({
       page: () => ({
         pathname: window.location.pathname,
+        via: new URLSearchParams(window.location.search).get('via'),
         title: document.title,
         referrer: document.referrer,
         doNotTrack: isUmamiDoNotTrack(navigator.doNotTrack) || isUmamiDoNotTrack(window.doNotTrack)

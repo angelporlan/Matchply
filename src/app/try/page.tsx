@@ -5,9 +5,10 @@ import { db } from '@/db';
 import { cvs, jobOffers } from '@/db/schema';
 import { getDashboardViewer } from '@/lib/session';
 import { resolveTryGate } from '@/lib/try-entry';
+import { readChannel } from '@/lib/acquisition';
 import TryEntry from './TryEntry';
 
-export default async function TryPage() {
+export default async function TryPage({ searchParams }: { searchParams?: { via?: string | string[] } }) {
   const viewer = await getDashboardViewer();
   let cvCount = 0;
   let offerCount = 0;
@@ -22,7 +23,10 @@ export default async function TryPage() {
   }
 
   const gate = resolveTryGate({ hasViewer: Boolean(viewer), cvCount, offerCount });
-  if (gate.kind === 'redirect') redirect(gate.href);
+  if (gate.kind === 'redirect') {
+    const channel = readChannel(searchParams?.via);
+    redirect(!viewer && channel ? `${gate.href}&via=${channel}` : gate.href);
+  }
   return <TryEntry extensionStoreUrl={chromeExtensionStoreUrl(process.env.CHROME_EXTENSION_STORE_URL)} />;
 }
 

@@ -807,7 +807,16 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
         variantBusy={variantBusy || isStreaming}
       />}
 
-      {!isStreaming && planUsage?.firstValueAt && planUsage.plan !== 'pro' && <div className="m-4"><UpgradePaywall source="first-value" dismissible accountId={cv.userId} /></div>}
+      {!isStreaming && isGuest && planUsage?.firstValueAt && guestCanDownload && (
+        <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-subtle bg-surface px-4 py-2 text-sm">
+          <span>{language === 'es' ? 'Guarda el original y la versión adaptada para tu próxima oferta.' : 'Keep your original and tailored resume for your next application.'}</span>
+          <LinkNext href="/register?source=guest-adapted" onClick={() => trackUmamiConversion('save_account_clicked')}
+            className="inline-flex min-h-11 items-center font-semibold text-text underline underline-offset-4">
+            {language === 'es' ? 'Guardar con una cuenta gratis' : 'Save with a free account'}
+          </LinkNext>
+        </div>
+      )}
+      {!isStreaming && !isGuest && planUsage?.firstValueAt && planUsage.plan === 'free' && <div className="m-4"><UpgradePaywall source="first-value" dismissible accountId={cv.userId} /></div>}
       {readOnly && <p role="status" className="m-4 rounded-[8px] bg-warning-surface p-3 text-sm text-warning-text">{t('plans.readOnlyBody')} <LinkNext href="/dashboard" className="underline">{t('plans.chooseActive')}</LinkNext></p>}
 
       {saveError && (

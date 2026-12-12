@@ -1,4 +1,5 @@
 'use client';
+import { trackUmamiConversion } from '@/components/analytics/UmamiTracker';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
@@ -134,6 +135,7 @@ export function useBillingManager(isPremium: boolean, source = 'subscription') {
       if (!response.ok || typeof result.url !== 'string') {
         throw new Error('CHECKOUT_FAILED');
       }
+      trackUmamiConversion('checkout_opened');
       window.location.assign(result.url);
     } catch {
       setCheckoutError(t('plans.checkoutError'));
