@@ -91,8 +91,14 @@ function listedOffer(raw) {
 }
 
 function linkedInJobsSender(sender) {
-  const source = sender?.url || sender?.tab?.url || "";
-  return /^https:\/\/(?:[a-z0-9-]+\.)*linkedin\.com\/jobs\//.test(source);
+  if (!sender?.tab || (sender.frameId != null && sender.frameId !== 0)) return false;
+  try {
+    // LinkedIn can change routes without replacing the sending document.
+    const page = new URL(sender.tab.url || sender.url);
+    const documentUrl = new URL(sender.url || page.href);
+    return page.origin === documentUrl.origin && page.protocol === "https:"
+      && /(^|\.)linkedin\.com$/i.test(page.hostname) && /^\/jobs(?:\/|$)/.test(page.pathname);
+  } catch { return false; }
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -226,8 +232,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (["capture-linkedin-job", "capture-linkedin-people"].includes(message?.type)) {
     (async () => {
       try {
-        const source = sender.url || sender.tab?.url || '';
-        if (!/^https:\/\/(?:[a-z0-9-]+\.)*linkedin\.com\/jobs\//.test(source)) {
+        if (!linkedInJobsSender(sender)) {
           sendResponse({ ok: false, error: 'Captura disponible solo en ofertas de LinkedIn.' });
           return;
         }

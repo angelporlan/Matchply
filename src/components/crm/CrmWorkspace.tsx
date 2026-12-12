@@ -16,6 +16,7 @@ import CrmViewsMenu from './CrmViewsMenu';
 import CrmColumnsMenu from './CrmColumnsMenu';
 import CrmColumnHeaderMenu from './CrmColumnHeaderMenu';
 import CrmTable from './CrmTable';
+import { RecordFeedback, type RecordNotice } from './RecordFeedback';
 import { CrmDialog, CrmPagination } from './CrmControls';
 
 export type CrmWorkspaceProps = {
@@ -29,6 +30,7 @@ export default function CrmWorkspace(props: CrmWorkspaceProps) {
   const tx = (es: string, english: string) => en ? english : es, defs = crmColumns(entity), systems = systemCrmViews(entity);
   const [views, setViews] = useState(initialViews), [active, setActive] = useState(initialViewId), [config, setConfig] = useState(() => normalizeCrmConfig(entity, initialConfig));
   const [data, setData] = useState(initialData), [page, setPage] = useState(initialData.page), [selected, setSelected] = useState<Set<string>>(new Set()), [pending, setPending] = useState<Set<string>>(new Set());
+  const [recordNotice, setRecordNotice] = useState<RecordNotice | null>(null);
   const [busy, setBusy] = useState(false), [saving, setSaving] = useState(false), [message, setMessage] = useState(''), [reload, setReload] = useState(0), [filtersOpen, setFiltersOpen] = useState(false), [exportOpen, setExportOpen] = useState(false), [exportFields, setExportFields] = useState<string[]>(config.columns), [exportBusy, setExportBusy] = useState(false);
   const request = useRef(0), skipFirst = useRef(true), mutationBusy = useRef(false);
   const queryKey = JSON.stringify({ filters: config.filters, sort: config.sort, pageSize: config.pageSize });
@@ -101,25 +103,50 @@ export default function CrmWorkspace(props: CrmWorkspaceProps) {
     setSelected(new Set(result.ids));
     if (result.truncated) setMessage(tx('Se han seleccionado los primeros 10.000 resultados.', 'The first 10,000 results were selected.'));
   }
-  async function favorite(ids: string[], value: boolean) {
+  async function favorite(ids: string[], value: boolean, row?: CrmRow) {
     if (mutationBusy.current || !ids.length) return;
-    mutationBusy.current = true; setPending(new Set(ids));
+    mutationBusy.current = true;
+    setPending(new Set(ids));
+    setRecordNotice(null);
     const previous = new Map(data.items.filter(r => ids.includes(r.id)).map(r => [r.id, r.isFavorite]));
     setData(prev => ({ ...prev, items: prev.items.map(r => ids.includes(r.id) ? { ...r, isFavorite: value } : r) }));
     try {
       const result = await setRowsFavoriteAction(entity, ids, value);
       if ('error' in result) throw new Error(result.error);
-      if (currentConfig.current.filters.favoritesOnly && !value) setSelected(prev => new Set(Array.from(prev).filter(id => !ids.includes(id))));
+      if (currentConfig.current.filters.favoritesOnly && !value) {
+        setSelected(prev => new Set(Array.from(prev).filter(id => !ids.includes(id))));
+      }
+      const label = value ? tx('Añadido a favoritos', 'Added to favorites') : tx('Quitado de favoritos', 'Removed from favorites');
+      setRecordNotice({ id: row?.id, kind: 'success', message: row ? `${row.name} · ${label}` : `${label} (${ids.length})` });
       setReload(n => n + 1);
     } catch {
       setData(prev => ({ ...prev, items: prev.items.map(r => previous.has(r.id) ? { ...r, isFavorite: previous.get(r.id)! } : r) }));
-      setMessage(tx('No se pudo guardar el favorito. Vuelve a intentarlo.', 'Could not save the favorite. Retry.'));
-    } finally { mutationBusy.current = false; setPending(new Set()); }
+      const label = tx('No se pudo guardar el favorito.', 'Could not save the favorite.');
+      setRecordNotice({ id: row?.id, kind: 'error', message: row ? `${row.name} · ${label}` : label, retry: () => void favorite(ids, value, row) });
+    } finally {
+      mutationBusy.current = false;
+      setPending(new Set());
+    }
   }
-  async function status(ids: string[], value: string) {
+
+  async function status(ids: string[], value: string, row?: CrmRow) {
     if (mutationBusy.current || !ids.length) return;
-    mutationBusy.current = true; setPending(new Set(ids));
-    try { const result = await setPeopleStatusAction(ids, value); if ('error' in result) throw new Error(); setReload(n => n + 1); } catch { setMessage(tx('No se pudo cambiar el estado.', 'Could not change the status.')); } finally { mutationBusy.current = false; setPending(new Set()); }
+    mutationBusy.current = true;
+    setPending(new Set(ids));
+    setRecordNotice(null);
+    try {
+      const result = await setPeopleStatusAction(ids, value);
+      if ('error' in result) throw new Error();
+      const label = statusLabel(value, en);
+      setRecordNotice({ id: row?.id, kind: 'success', message: row ? `${row.name} · ${label}` : tx(`${ids.length} estados actualizados`, `${ids.length} statuses updated`) });
+      setReload(n => n + 1);
+    } catch {
+      const label = tx('No se pudo cambiar el estado.', 'Could not change the status.');
+      setRecordNotice({ id: row?.id, kind: 'error', message: row ? `${row.name} · ${label}` : label, retry: () => void status(ids, value, row) });
+    } finally {
+      mutationBusy.current = false;
+      setPending(new Set());
+    }
   }
   async function remove(row?: CrmRow) {
     if (!window.confirm(row ? tx(`¿Eliminar ${row.name}?`, `Delete ${row.name}?`) : tx('¿Quitar las empresas seleccionadas? Las que tengan trabajos se conservarán.', 'Remove selected companies? Companies with jobs will be kept.'))) return;
@@ -133,7 +160,7 @@ export default function CrmWorkspace(props: CrmWorkspaceProps) {
         saving={pending.has(row.id)}
         disabled={pending.size > 0}
         ariaLabel={`${tx('Estado', 'Status')}: ${row.name}`}
-        onChange={(value) => void status([row.id], value)}
+        onChange={(value) => void status([row.id], value, row)}
       />
     ) : (
       renderCell(row, key)
@@ -167,6 +194,8 @@ export default function CrmWorkspace(props: CrmWorkspaceProps) {
       ...(original ? [original] : []),
     ] } });
   }
+  const noticeInRow = recordNotice?.id && !config.grouping
+    && data.items.some(row => row.id === recordNotice.id);
   return <div className="w-full" aria-busy={busy || undefined}>
     <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-5"><div><h1 className="text-2xl font-bold text-text tracking-tight flex items-center gap-2 font-display"><Icon className="w-6 h-6 text-ai stroke-[1.75]" />{title}</h1><p className="text-text-muted text-sm mt-1 font-sans">{entity === 'companies' ? tx('Agrupa tus candidaturas y deja notas de seguimiento por empresa. Los datos de la ficha son compartidos.', 'Group your applications and track company notes. Company profiles are shared.') : tx('Tu red profesional: filtra, ordena, elige columnas y guarda vistas.', 'Your professional network: filter, sort, choose columns and save views.')}</p></div><Button onClick={onCreate}><Plus className="w-4 h-4" />{entity === 'companies' ? tx('Nueva empresa', 'New company') : tx('Nueva persona', 'New person')}</Button></div>
     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4"><CrmViewsMenu views={[...systems.map(v => ({ id: v.id, name: v.name[en ? 1 : 0], isDefault: false, isSystem: true })), ...views.map(v => ({ ...v, isSystem: false }))]} activeViewId={active} isDirty={dirty} saving={saving} onSelect={selectView} onSave={() => void save('update')} onSaveAs={name => void save('create', name)} onRename={name => void save('rename', name)} onDelete={() => void removeView()} onRevert={() => change(base)} onSetDefault={() => { void setDefaultCrmView(entity, active).then(result => { if (result.error) setMessage(t('applications.views.toasts.error')); else setViews(prev => prev.map(v => ({ ...v, isDefault: v.id === active }))); }); }} />
@@ -175,6 +204,7 @@ export default function CrmWorkspace(props: CrmWorkspaceProps) {
       </div></div>
     {filtersOpen && <div className="md:hidden flex flex-wrap gap-3 p-3 mb-3 rounded-[12px] border border-subtle bg-surface"><label className="flex gap-2 items-center text-sm text-text"><input type="checkbox" checked={!!config.filters.favoritesOnly} onChange={e => change({ ...config, filters: { ...config.filters, favoritesOnly: e.target.checked } })} />{tx('Solo favoritos', 'Favorites only')}</label>{entity === 'people' && <label className="flex gap-2 items-center text-sm text-text"><input type="checkbox" checked={!!config.filters.due} onChange={e => change({ ...config, filters: { ...config.filters, due: e.target.checked } })} />{tx('Seguimientos pendientes', 'Follow-ups due')}</label>}{defs.map(def => <CrmColumnHeaderMenu key={def.id} column={def.id} columnDefinitions={defs} optionLabel={optionLabel} label={def.label[en ? 1 : 0]} sortable groupable filterable sort={config.sort} grouping={config.grouping} columnFilter={config.filters.columnFilters?.find(f => f.column === def.id)} width={config.columnWidths[def.id] || 'auto'} canMoveLeft={false} canMoveRight={false} onSetSort={(key, direction) => change({ ...config, sort: { key, direction } })} onSetGrouping={grouping => change({ ...config, grouping })} onSetColumnFilter={filter => change({ ...config, filters: { ...config.filters, columnFilters: [...(config.filters.columnFilters || []).filter(f => f.column !== def.id), ...(filter ? [filter] : [])] } })} onSetWidth={width => change({ ...config, columnWidths: { ...config.columnWidths, [def.id]: width } })} onMove={() => {}} lookupOptions={def.kind === 'relation' ? lookups : undefined} />)}</div>}
     {hasAdditionalFilters && <div className="flex flex-wrap items-center gap-2 mb-3 text-xs text-text-muted">{additionalFavorites && <span>{tx('Solo favoritos', 'Favorites only')}</span>}{additionalDue && <span>{tx('Seguimientos pendientes', 'Follow-ups due')}</span>}{additionalColumnFilters.map(f => <button key={f.column} type="button" onClick={() => clearAdditionalColumn(f.column)} className="inline-flex items-center gap-1 border border-subtle rounded-full px-2 py-1">{defs.find(d => d.id === f.column)?.label[en ? 1 : 0]}<X className="w-3 h-3" /></button>)}<button type="button" onClick={clearAdditionalFilters} className="underline">{tx('Limpiar filtros', 'Clear filters')}</button></div>}
+    {recordNotice && !noticeInRow && <div className="mb-3"><RecordFeedback notice={recordNotice} /></div>}
     {message && <div role="status" className="flex items-center justify-between gap-3 mb-3 rounded-[8px] bg-surface-muted p-3 text-sm text-text"><span>{message}</span><button type="button" aria-label={tx('Cerrar aviso', 'Dismiss message')} onClick={() => setMessage('')}><X className="w-4 h-4" /></button></div>}
     {selected.size > 0 && <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-ai/25 bg-ai/5 px-4 py-3"><div className="text-xs font-bold text-text">{selected.size} {tx('seleccionados', 'selected')} {selected.size < data.total && <button type="button" onClick={() => void selectAll()} className="text-ai ml-2 hover:underline">{tx(`Seleccionar todos los ${data.total}`, `Select all ${data.total}`)}</button>}</div><div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm" disabled={pending.size > 0} onClick={() => void favorite(Array.from(selected), true)}><Star className="w-3.5 h-3.5" />{tx('Marcar favoritos', 'Mark favorites')}</Button><Button variant="ghost" size="sm" disabled={pending.size > 0} onClick={() => void favorite(Array.from(selected), false)}>{tx('Quitar favoritos', 'Remove favorites')}</Button><Button variant="secondary" size="sm" onClick={() => { setExportFields(config.columns); setExportOpen(true); }}><Download className="w-3.5 h-3.5" />{tx('Exportar', 'Export')}</Button>{entity === 'people' && (
   <PersonBulkStatusSelect
@@ -183,7 +213,7 @@ export default function CrmWorkspace(props: CrmWorkspaceProps) {
     onChange={(value) => void status(Array.from(selected), value)}
   />
 )}{onDeleteSelected && <Button variant="ghost" size="sm" onClick={() => void remove()}><Trash2 className="w-3.5 h-3.5" />{tx('Eliminar', 'Delete')}</Button>}<Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>{tx('Limpiar selección', 'Clear selection')}</Button></div></div>}
-    {data.items.length ? <><CrmTable entity={entity} rows={data.items} config={config} selected={selected} pending={pending} onConfig={change} onSelect={select} onFavorite={(ids, value) => void favorite(ids, value)} onOpen={row => router.push(`/dashboard/applications/${entity}/${row.id}`)} onDelete={row => void remove(row)} renderCell={cell} optionLabel={optionLabel} lookups={lookups} /><CrmPagination total={data.total} page={data.page} pageSize={config.pageSize} itemsCount={data.items.length} onPage={setPage} onPageSize={pageSize => change({ ...config, pageSize })} /></> : <div className="rounded-[12px] border border-subtle bg-surface p-12 text-center text-text"><h2 className="font-display font-bold">{config.filters.favoritesOnly ? tx('Todavía no hay favoritos en esta vista', 'No favorites in this view yet') : tx('No hay resultados', 'No results')}</h2><p className="text-sm text-text-muted mt-2">{config.filters.favoritesOnly ? tx('Marca una estrella en otra vista o revisa los filtros.', 'Mark a star in another view or review the filters.') : tx('Añade un registro o revisa los filtros.', 'Add a record or review the filters.')}</p>{hasAdditionalFilters ? <Button variant="secondary" className="mt-4" onClick={clearAdditionalFilters}>{tx('Limpiar filtros', 'Clear filters')}</Button> : <Button className="mt-4" onClick={onCreate}>{entity === 'companies' ? tx('Nueva empresa', 'New company') : tx('Nueva persona', 'New person')}</Button>}</div>}
+    {data.items.length ? <><CrmTable entity={entity} rows={data.items} config={config} selected={selected} pending={pending} onConfig={change} onSelect={select} onFavorite={(ids, value, row) => void favorite(ids, value, row)} onOpen={row => router.push(`/dashboard/applications/${entity}/${row.id}`)} onDelete={row => void remove(row)} renderCell={cell} renderFeedback={row => noticeInRow && recordNotice?.id === row.id ? <RecordFeedback notice={recordNotice} /> : null} optionLabel={optionLabel} lookups={lookups} /><CrmPagination total={data.total} page={data.page} pageSize={config.pageSize} itemsCount={data.items.length} onPage={setPage} onPageSize={pageSize => change({ ...config, pageSize })} /></> : <div className="rounded-[12px] border border-subtle bg-surface p-12 text-center text-text"><h2 className="font-display font-bold">{config.filters.favoritesOnly ? tx('Todavía no hay favoritos en esta vista', 'No favorites in this view yet') : tx('No hay resultados', 'No results')}</h2><p className="text-sm text-text-muted mt-2">{config.filters.favoritesOnly ? tx('Marca una estrella en otra vista o revisa los filtros.', 'Mark a star in another view or review the filters.') : tx('Añade un registro o revisa los filtros.', 'Add a record or review the filters.')}</p>{hasAdditionalFilters ? <Button variant="secondary" className="mt-4" onClick={clearAdditionalFilters}>{tx('Limpiar filtros', 'Clear filters')}</Button> : <Button className="mt-4" onClick={onCreate}>{entity === 'companies' ? tx('Nueva empresa', 'New company') : tx('Nueva persona', 'New person')}</Button>}</div>}
     {exportOpen && <CrmDialog title={tx('Exportar datos', 'Export data')} onClose={() => { if (!exportBusy) setExportOpen(false); }}><p className="text-sm text-text-muted mb-4">{selected.size > 1000 ? tx('El límite de exportación es de 1.000 filas. Reduce la selección.', 'The export limit is 1,000 rows. Reduce your selection.') : tx(`${selected.size} filas seleccionadas`, `${selected.size} selected rows`)}</p><div className="flex gap-3 mb-4"><button type="button" className="text-xs underline text-text" onClick={() => setExportFields(defs.map(d => d.id))}>{tx('Todos los campos', 'All fields')}</button><button type="button" className="text-xs underline text-text" onClick={() => setExportFields(config.columns)}>{tx('Columnas visibles', 'Visible columns')}</button></div><div className="grid grid-cols-2 gap-3">{[...defs, { id: 'isFavorite', label: ['Favorito', 'Favorite'] }].map(d => <label key={d.id} className="flex gap-2 items-center text-sm text-text"><input type="checkbox" checked={exportFields.includes(d.id)} onChange={e => setExportFields(prev => e.target.checked ? [...prev, d.id] : prev.filter(k => k !== d.id))} />{d.label[en ? 1 : 0]}</label>)}</div><div className="flex flex-wrap gap-3 mt-6"><Button variant="secondary" disabled={!exportFields.length || selected.size > 1000} loading={exportBusy} onClick={() => void exportRows(false)}>{tx('Descargar CSV', 'Download CSV')}</Button><Button variant="secondary" disabled={!exportFields.length || selected.size > 1000 || exportBusy} onClick={() => void exportRows(true)}>{tx('Copiar para Excel / Sheets', 'Copy for Excel / Sheets')}</Button></div></CrmDialog>}
     {children}
   </div>;

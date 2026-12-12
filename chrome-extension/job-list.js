@@ -230,16 +230,16 @@
     let truncated = false;
     for (const scope of scopes) {
       for (const card of scope.querySelectorAll(CARD_SELECTOR)) {
-        if (offers.length >= MAX_VISIBLE) {
-          truncated = true;
-          break;
-        }
         if (!shown(card) || card.closest?.("[data-matchply-capture-host]")) continue;
         if (!roots.length && card.closest?.(DETAIL_SELECTOR)) continue;
         const parent = card.parentElement;
         if (parent && typeof parent.closest === "function" && parent.closest(CARD_SELECTOR)) continue;
         const offer = readCard(card);
         if (!offer || seen.has(offer.job_id)) continue;
+        if (offers.length >= MAX_VISIBLE) {
+          truncated = true;
+          break;
+        }
         seen.add(offer.job_id);
         offers.push(offer);
       }
@@ -283,7 +283,36 @@
     });
   }
 
-  const api = { read, summary, withOpenDescription, MAX_VISIBLE };
+  function detailCard(doc, jobId) {
+    if (!/^\d{6,}$/.test(jobId)) return null;
+    return [...doc.querySelectorAll(`[role="button"][componentkey="job-card-component-ref-${jobId}"]`)].find(shown) || null;
+  }
+
+  function detailDescription(doc, jobId) {
+    if (!/^\d{6,}$/.test(jobId)) return "";
+    for (const heading of doc.querySelectorAll("h2, h3")) {
+      if (!/^(acerca del empleo|about the job)$/i.test(text(heading)) || !shown(heading)) continue;
+      const pane = heading.closest('[data-testid="lazy-column"]');
+      if (!pane) continue;
+      const links = pane.querySelectorAll('a[href*="/jobs/view/"]');
+      if (![...links].some(link => jobIdFromHref(link.getAttribute("href")) === jobId)) continue;
+      const detailIds = [...pane.querySelectorAll('[componentkey^="JobDetails"]')]
+        .map(slot => slot.getAttribute("componentkey").match(/_(\d{6,})$/)?.[1]).filter(Boolean);
+      if (!detailIds.includes(jobId) || detailIds.some(id => id !== jobId)) continue;
+      const body = heading.parentElement?.nextElementSibling;
+      const selector = '[data-testid="expandable-text-box"]';
+      const box = body?.matches(selector) ? body : body?.querySelector(selector);
+      if (!box) continue;
+      const copy = box.cloneNode(true);
+      copy.querySelectorAll('button, [role="button"], svg, [aria-hidden="true"], [hidden]').forEach(node => node.remove());
+      copy.querySelectorAll("br, p, li, div").forEach(node => node.after("\n"));
+      const description = copy.textContent.split("\n").map(clean).filter(Boolean).join("\n");
+      if (description.length >= 80) return description;
+    }
+    return "";
+  }
+
+  const api = { read, summary, withOpenDescription, detailCard, detailDescription, MAX_VISIBLE };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.MatchplyJobList = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

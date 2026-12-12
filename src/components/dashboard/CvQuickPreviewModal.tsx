@@ -1,12 +1,11 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { X } from 'lucide-react';
 import { CvListItem } from '@/lib/job-offer-queries';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { A4PageSkeleton } from '@/components/skeletons';
-import { ModalScrim } from '@/components/ui/ModalScrim';
 
 const PdfViewer = dynamic(() => import('@/components/editor/PdfViewer'), {
   ssr: false,
@@ -19,50 +18,51 @@ const PdfViewer = dynamic(() => import('@/components/editor/PdfViewer'), {
 
 interface CvQuickPreviewModalProps {
   cv: CvListItem;
+  trigger: HTMLElement | null;
   onClose: () => void;
 }
 
-export default function CvQuickPreviewModal({ cv, onClose }: CvQuickPreviewModalProps) {
+export default function CvQuickPreviewModal({ cv, trigger, onClose }: CvQuickPreviewModalProps) {
   const { t } = useLanguage();
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
 
   useEffect(() => {
-    closeRef.current?.focus();
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    dialog.showModal();
+    closeRef.current?.focus({ preventScroll: true });
+    return () => {
+      dialog.close();
+      trigger?.focus({ preventScroll: true });
     };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [trigger]);
 
   return (
-    <ModalScrim
-      className="p-3 sm:p-6"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('dashboard.cvs.card.preview')}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      onClick={event => { if (event.target === event.currentTarget) onClose(); }}
+      className="workspace-dialog m-auto w-[calc(100%-1.5rem)] max-w-5xl rounded-2xl border border-subtle bg-surface p-0 text-text shadow-dialog backdrop:bg-black/60 sm:w-[calc(100%-3rem)]"
     >
-      <div className="w-full max-w-5xl h-[90vh] flex flex-col bg-surface border border-subtle rounded-2xl shadow-dialog overflow-hidden">
+      <div className="flex h-[min(90dvh,60rem)] flex-col overflow-hidden">
         <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-subtle shrink-0">
           <div className="min-w-0">
-            <span className="block text-[10px] uppercase tracking-wider font-bold text-text-muted font-sans">
+            <span className="block text-xs font-medium text-text-muted font-sans">
               {t('dashboard.cvs.card.preview')}
             </span>
-            <h3 className="text-sm font-bold text-text font-display truncate">{cv.title}</h3>
+            <h2 id={titleId} className="break-words font-display font-semibold text-text">{cv.title}</h2>
           </div>
           <button
             ref={closeRef}
             type="button"
             onClick={onClose}
             aria-label={t('common.close')}
-            className="p-2 rounded-[8px] border border-subtle bg-canvas text-text-muted hover:text-text dark:hover:text-white transition-colors shrink-0"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[8px] border border-subtle bg-canvas text-text-muted hover:text-text dark:hover:text-white transition-colors shrink-0"
           >
-            <X className="w-4 h-4 stroke-[1.75]" />
+            <X className="w-4 h-4 stroke-[1.75]" aria-hidden="true" />
           </button>
         </div>
 
@@ -70,6 +70,6 @@ export default function CvQuickPreviewModal({ cv, onClose }: CvQuickPreviewModal
           <PdfViewer cvId={cv.id} version={new Date(cv.updatedAt).getTime()} />
         </div>
       </div>
-    </ModalScrim>
+    </dialog>
   );
 }

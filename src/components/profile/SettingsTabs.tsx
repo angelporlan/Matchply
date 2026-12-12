@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { SlidersHorizontal, Terminal, UserCircle } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
@@ -52,7 +52,9 @@ export default function SettingsTabs({
   const [profile, setProfile] = useState<ProfileSettingsPayload | null>(initialProfile);
   const [integrations, setIntegrations] = useState<IntegrationsSettingsPayload | null>(initialIntegrations);
   const [account, setAccount] = useState<AccountSettingsPayload | null>(initialAccount);
-  const [loadingTab, setLoadingTab] = useState<SettingsTab | null>(null);
+  const [loadingTabs, setLoadingTabs] = useState<Partial<Record<SettingsTab, boolean>>>({});
+  const [failedTabs, setFailedTabs] = useState<Partial<Record<SettingsTab, boolean>>>({});
+  const pendingTabs = useRef(new Set<SettingsTab>());
 
   // Keep the lazily loaded account tab current after a profile photo/name save.
   useEffect(() => { if (initialAccount) setAccount(initialAccount); }, [initialAccount]);
@@ -79,11 +81,33 @@ export default function SettingsTabs({
   };
 
   const ensureTab = async (tab: SettingsTab) => {
-    if (cached(tab) || loadingTab === tab) return;
-    setLoadingTab(tab);
-    const result = await loadSettingsTabAction(tab);
-    if (!('error' in result)) applyPayload(result.data);
-    setLoadingTab((current) => (current === tab ? null : current));
+    if (cached(tab) || pendingTabs.current.has(tab)) return;
+    pendingTabs.current.add(tab);
+    setLoadingTabs(current => ({ ...current, [tab]: true }));
+    try {
+      const result = await loadSettingsTabAction(tab);
+      if ('error' in result) throw new Error('SETTINGS_TAB_UNAVAILABLE');
+      applyPayload(result.data);
+      setFailedTabs(current => ({ ...current, [tab]: false }));
+    } catch {
+      setFailedTabs(current => ({ ...current, [tab]: true }));
+    } finally {
+      pendingTabs.current.delete(tab);
+      setLoadingTabs(current => ({ ...current, [tab]: false }));
+    }
+  };
+
+  const tabFallback = (tab: SettingsTab) => {
+    if (activeTab !== tab) return null;
+    if (failedTabs[tab]) return (
+      <div className="rounded-xl border border-subtle bg-surface p-4 text-sm">
+        <p role={loadingTabs[tab] ? 'status' : 'alert'}>{t(loadingTabs[tab] ? 'settings.loadingTab' : 'settings.loadError')}</p>
+        <button type="button" className="btn-raised btn-raised--secondary mt-3"
+          aria-disabled={loadingTabs[tab] || undefined} onClick={() => void ensureTab(tab)}>{t('settings.retryTab')}</button>
+      </div>
+    );
+    if (!loadingTabs[tab]) return null;
+    return tab === 'profile' ? <ProfileTabsSkeleton /> : <p role="status" className="text-sm text-text-muted">{t('settings.loadingTab')}</p>;
   };
 
   const selectTab = (tab: SettingsTab) => {
@@ -124,9 +148,27 @@ export default function SettingsTabs({
               key={tab.id}
               type="button"
               onClick={() => selectTab(tab.id)}
+              id={`settings-tab-${tab.id}`}
               aria-selected={active}
+              aria-controls={`settings-panel-${tab.id}`}
+              tabIndex={active ? 0 : -1}
+              onKeyDown={event => {
+                const index = tabs.findIndex(item => item.id === tab.id);
+                let next: number;
+                switch (event.key) {
+                  case 'ArrowLeft': next = (index - 1 + tabs.length) % tabs.length; break;
+                  case 'ArrowRight': next = (index + 1) % tabs.length; break;
+                  case 'Home': next = 0; break;
+                  case 'End': next = tabs.length - 1; break;
+                  default: return;
+                }
+                event.preventDefault();
+                const target = tabs[next].id;
+                selectTab(target);
+                document.getElementById(`settings-tab-${target}`)?.focus();
+              }}
               role="tab"
-              className={`flex items-center gap-2 px-4 sm:px-5 py-3 text-xs sm:text-sm font-semibold border-b-2 transition-all outline-none whitespace-nowrap font-display ${
+              className={`flex items-center gap-2 px-4 sm:px-5 py-3 text-xs sm:text-sm font-semibold border-b-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 whitespace-nowrap font-display ${
                 active
                   ? 'border-text dark:border-white text-text'
                   : 'border-transparent text-text-muted hover:text-text dark:hover:text-white'
@@ -140,20 +182,18 @@ export default function SettingsTabs({
       </div>
 
       <div>
-        <section hidden={activeTab !== 'profile'} aria-hidden={activeTab !== 'profile'}>
+        <section role="tabpanel" id="settings-panel-profile" aria-labelledby="settings-tab-profile" hidden={activeTab !== 'profile'}>
           {profile ? (
             <CareerProfileForm
               initialProfile={profile.careerProfile as any}
               userCvs={profile.userCvs}
               baseCvContent={profile.baseCvContent}
             />
-          ) : activeTab === 'profile' && loadingTab === 'profile' ? (
-            <ProfileTabsSkeleton />
-          ) : null}
+          ) : tabFallback('profile')}
         </section>
         {!hideSensitiveTabs && (
           <>
-            <section hidden={activeTab !== 'integrations'} aria-hidden={activeTab !== 'integrations'}>
+            <section role="tabpanel" id="settings-panel-integrations" aria-labelledby="settings-tab-integrations" hidden={activeTab !== 'integrations'}>
               {integrations ? (
                 <IntegrationsPanel
                   isPremium={integrations.isPremium}
@@ -161,20 +201,16 @@ export default function SettingsTabs({
                   initialQuota={integrations.quota}
                   initialApiTokens={integrations.apiTokens}
                 />
-              ) : activeTab === 'integrations' && loadingTab === 'integrations' ? (
-                <p className="text-sm text-text-muted font-sans" aria-busy="true">{t('settings.loadingTab')}</p>
-              ) : null}
+              ) : tabFallback('integrations')}
             </section>
-            <section hidden={activeTab !== 'account'} aria-hidden={activeTab !== 'account'}>
+            <section role="tabpanel" id="settings-panel-account" aria-labelledby="settings-tab-account" hidden={activeTab !== 'account'}>
               {account ? (
                 <AccountSettings
                   user={account.user}
                   isPremium={account.isPremium}
                   memberSince={account.memberSince}
                 />
-              ) : activeTab === 'account' && loadingTab === 'account' ? (
-                <p className="text-sm text-text-muted font-sans" aria-busy="true">{t('settings.loadingTab')}</p>
-              ) : null}
+              ) : tabFallback('account')}
             </section>
           </>
         )}

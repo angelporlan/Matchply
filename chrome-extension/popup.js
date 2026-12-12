@@ -172,7 +172,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setVisibleCapture(
       isJobPage,
       isJobPage
-        ? "Guarda las ofertas que LinkedIn ya muestra en la lista, sin abrirlas. La descripción pública se lee sin usar tu sesión."
+        ? "Guarda la lista y la descripción de la ficha abierta. Abre otra oferta para completar su descripción."
         : "Abre la búsqueda de empleos en LinkedIn para capturar la lista.",
     );
   }

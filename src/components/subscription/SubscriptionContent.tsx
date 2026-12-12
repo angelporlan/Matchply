@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { CheckCircle2, Clock3, CircleX } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type { PlanConfig } from '@/lib/plan-config';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
@@ -14,9 +15,11 @@ export default function SubscriptionContent({
   config: PlanConfig;
   isPremium: boolean;
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const router = useRouter();
   const [confirmation, setConfirmation] = useState<string | null>(null);
+  const [checkCount, setCheckCount] = useState(0);
+  const [canRecheck, setCanRecheck] = useState(false);
 
   // Stripe checkout confirmation polling
   useEffect(() => {
@@ -27,12 +30,14 @@ export default function SubscriptionContent({
     let timer: ReturnType<typeof setTimeout>;
     let attempts = 0;
     setConfirmation('pending');
+    setCanRecheck(false);
     const confirm = async () => {
       try {
         const response = await fetch(
           `/api/stripe/status?session_id=${encodeURIComponent(sessionId)}`,
           { cache: 'no-store', signal: controller.signal }
         );
+        if (controller.signal.aborted) return;
         if (!response.ok) throw new Error('CHECKOUT_STATUS_UNAVAILABLE');
         const result = await response.json();
         setConfirmation(result.status);
@@ -48,6 +53,8 @@ export default function SubscriptionContent({
       attempts += 1;
       if (attempts < 10 && !controller.signal.aborted) {
         timer = setTimeout(() => void confirm(), 3000);
+      } else if (!controller.signal.aborted) {
+        setCanRecheck(true);
       }
     };
     void confirm();
@@ -55,23 +62,24 @@ export default function SubscriptionContent({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [router]);
+  }, [router, checkCount]);
+
+  const confirmed = confirmation === 'active' || confirmation === 'trialing';
+  const canceled = confirmation === 'canceled';
+  const StatusIcon = confirmed ? CheckCircle2 : canceled ? CircleX : Clock3;
 
   return (
     <main className="mx-auto max-w-5xl px-4 sm:px-6 py-8 space-y-6">
       {confirmation && (
-        <p
-          role="status"
-          className="rounded-[8px] bg-info-surface p-3 text-sm text-info-text border border-info-text/20"
-        >
-          {t(
-            confirmation === 'active' || confirmation === 'trialing'
-              ? 'plans.paymentConfirmed'
-              : confirmation === 'canceled'
-              ? 'plans.paymentCanceled'
-              : 'plans.paymentPending'
-          )}
-        </p>
+        <div className={`workspace-status flex flex-wrap items-center justify-between gap-2 rounded-lg border border-subtle p-3 text-sm ${confirmed ? 'bg-success-surface text-success-text' : canceled ? 'bg-surface-muted text-text' : 'bg-info-surface text-info-text'}`}>
+          <p role="status" className="flex items-center gap-2">
+            <StatusIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {t(confirmed ? 'plans.paymentConfirmed' : canceled ? 'plans.paymentCanceled' : 'plans.paymentPending')}
+          </p>
+          {canRecheck && <button type="button" className="btn-raised btn-raised--secondary" onClick={() => setCheckCount(count => count + 1)}>
+            {language === 'es' ? 'Volver a comprobar' : 'Check again'}
+          </button>}
+        </div>
       )}
 
       <SubscriptionCards config={config} isPremium={isPremium} />

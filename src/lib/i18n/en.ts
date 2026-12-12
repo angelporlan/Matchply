@@ -378,6 +378,8 @@ const en = {
         integrations: 'Integrations',
         account: 'Account',
       },
+      loadError: 'Could not load this tab.',
+      retryTab: 'Retry',
       loadingTab: 'Loading this panel…',
       account: {
         personalTitle: 'Personal information',
@@ -467,7 +469,7 @@ const en = {
           label: 'Filter resumes',
           all: 'All',
           base: 'Base',
-          optimized: 'Optimized',
+          optimized: 'Copies',
         },
       },
       modal: {

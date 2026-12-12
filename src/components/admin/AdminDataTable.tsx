@@ -115,7 +115,7 @@ export default function AdminDataTable({ kind, columns, query, total, rows }: {
             <div className="max-h-[calc(100dvh-300px)] min-h-48 overflow-auto scrollbar-custom">
               <table className="min-w-full text-left text-xs font-sans">
                 <caption className="sr-only">{title}</caption>
-                <thead className="sticky top-0 z-10 bg-surface-muted text-[10px] uppercase tracking-wider text-text-muted font-display dark:bg-canvas">
+                <thead className="sticky top-0 z-10 bg-surface-muted text-xs text-text font-display dark:bg-canvas">
                   <tr>{columns.map(column => <th key={column.id} scope="col"
                     aria-sort={query.sort === column.id ? query.dir === 'asc' ? 'ascending' : 'descending' : 'none'}
                     className="whitespace-nowrap px-3 py-3 font-bold">

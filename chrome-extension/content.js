@@ -80,7 +80,6 @@
   let batchRunning = false;
   let listNotice = "";
   let descriptionAbort = null;
-  const describedJobIds = new Set();
   let configReady = Promise.resolve();
   let jobsObserverAttached = false;
 
@@ -989,25 +988,6 @@
     return "";
   }
 
-  function revealJobDescription() {
-    const click = (button) => { try { button.click(); } catch (_) {} };
-    document.querySelectorAll(".show-more-less-html__button--more, .jobs-description__footer-button, [data-testid='expandable-text-button']").forEach((button) => {
-      if (!isNoise(button)) click(button);
-    });
-    document.querySelectorAll("button").forEach((button) => {
-      if (isNoise(button)) return;
-      const label = elementText(button);
-      if (/^(ver m[aá]s|mostrar m[aá]s|show more|see more)$/i.test(label)) click(button);
-    });
-    const target = findAboutHeading()
-      || document.querySelector("#job-details, .jobs-description__content, .show-more-less-html__markup, .description__text");
-    try { target?.scrollIntoView?.({ block: "center" }); } catch (_) {}
-    const scroller = document.querySelector(".jobs-search__job-details--container, .jobs-details__main-content, main");
-    if (scroller) {
-      try { scroller.scrollTop = (Number(scroller.scrollTop) || 0) + 800; } catch (_) {}
-    }
-  }
-
   function extractWorkplace(text) {
     const value = String(text || "").replace(/_/g, " ");
     if (/\b(en remoto|remote|telecommute)\b/i.test(value)) return "Remoto";
@@ -1076,6 +1056,12 @@
 
   function buildPayload(jobId) {
     if (!detailMatches(jobId)) return null;
+    const panelText = inPanelSearch() ? MatchplyJobList.detailDescription(document, jobId) : null;
+    if (panelText !== null) {
+      if (!panelText) return null;
+      const offer = MatchplyJobList.read(document).offers.find(item => item.job_id === jobId);
+      if (offer) return { ...offerWithDetail(offer, panelText), ...(config.capturePeople ? { people: newPeople() } : {}) };
+    }
     const titleBox = findJobTitleBox();
     const posting = jsonLdJob();
     const sticky = stickyMeta();
@@ -1097,7 +1083,7 @@
     ].filter(Boolean).join("\n");
     const workplaceType = extractWorkplace(topCardText) || sticky.workplace || extractWorkplace(String(posting?.jobLocationType || ""));
     const employmentType = extractEmployment(topCardText) || extractEmployment(String(posting?.employmentType || ""));
-    const description = readDescription();
+    const description = panelText ?? readDescription();
     if (!title || description.length < 80) return null;
     const rawText = [title, company, locationText, workplaceType, employmentType, "Acerca del empleo", description].filter(Boolean).join("\n");
     return {
@@ -1475,7 +1461,12 @@
       event.preventDefault();
       const { action, value } = control.dataset;
       if (action === "save") void attemptCapture(currentJobId(), true);
-      if (action === "capture-visible") void captureVisible();
+      if (action === "capture-visible") void captureVisible().then(result => {
+        if (!result.ok && !batchRunning) {
+          listNotice = result.error;
+          renderWidget({ error: result.error });
+        }
+      });
       if (action === "stop-descriptions") descriptionAbort?.abort();
       if (action === "skip") skipCurrent();
       if (action === "toggle-settings") {
@@ -1897,15 +1888,16 @@
       waiting: "",
       browse: `<p class="notice">Abre una oferta para guardarla con su descripción, o captura las que ya se ven.</p>`,
       batch: state.progressLabel
-        ? `<p class="notice">${escapeHtml(state.progressLabel)}. No se abre ninguna oferta.</p><button class="list" data-action="stop-descriptions" type="button">Detener</button>`
+        ? `<p class="notice">${escapeHtml(state.progressLabel)}</p><button class="list" data-action="stop-descriptions" type="button">Detener</button>`
         : `<p class="notice">Leyendo las ofertas que ya se ven. No se abre ninguna.</p>`,
       error: `<p class="status-detail">${escapeHtml(state.error || "No se pudo guardar la oferta.")}</p><div class="actions"><button class="save" data-action="save" type="button">${zapSvg} Reintentar</button></div>`,
       skipped: `<div class="actions"><button class="save" data-action="save" type="button">${zapSvg} Guardar oferta</button></div>`,
       manual: `<div class="actions"><button class="save" data-action="save" type="button">${zapSvg} Guardar oferta</button></div>`,
       countdown: `<div class="actions"><button class="save" data-action="save" type="button">${zapSvg} Guardar ahora</button><button class="skip" data-action="skip" type="button">${skipSvg} Omitir</button></div>`,
     };
-    const listCapture = !["saving", "waiting", "batch"].includes(kind) ? `<div class="list-capture"><button class="list" data-action="capture-visible" type="button">Capturar visibles</button><p class="hint">Guarda las ofertas que LinkedIn ya muestra, sin abrirlas. La descripción pública se lee sin usar tu sesión. Si bajas en la lista, puedes volver a pulsarlo.</p>${listNotice ? `<p class="notice">${escapeHtml(listNotice)}</p>` : ""}</div>` : "";
-    widgetCard.innerHTML = `${header}<div class="dock-panel">${blocks[kind] || blocks.countdown}${listCapture}${renderWidgetSettingsMarkup()}</div>`;
+    const listHelp = "Guarda la lista y la descripción de la ficha abierta. Abre otra oferta para completar su descripción.";
+    const listCapture = !["saving", "waiting", "batch"].includes(kind) ? `<div class="list-capture"><button class="list" data-action="capture-visible" type="button">Capturar visibles</button><p class="hint">${listHelp}</p>${listNotice ? `<p class="notice">${escapeHtml(listNotice)}</p>` : ""}</div>` : "";
+    widgetCard.innerHTML = `${header}<div class="dock-panel">${blocks[kind] ?? blocks.countdown}${listCapture}${renderWidgetSettingsMarkup()}</div>`;
     widgetCard.classList.toggle("expanded", widgetExpanded);
     widgetRenderedExpanded = widgetExpanded;
     widgetRenderedFloating = config.showFloating;
@@ -1982,13 +1974,9 @@
   async function waitForPayload(jobId) {
     let payload = buildPayload(jobId);
     if (payload) return payload;
-    revealJobDescription();
-    payload = buildPayload(jobId);
-    if (payload) return payload;
     renderWidget({ waiting: true });
     for (let i = 0; i < 12 && currentJobId() === jobId; i += 1) {
       await sleep(350);
-      if (i === 4) revealJobDescription();
       payload = buildPayload(jobId);
       if (payload) return payload;
     }
@@ -2080,34 +2068,14 @@
     return { offers, truncated: !!listed.truncated };
   }
 
-  function waitForDescriptions(ms, signal) {
-    return new Promise((resolve) => {
-      const timer = setTimeout(resolve, ms);
-      signal.addEventListener("abort", () => {
-        clearTimeout(timer);
-        resolve();
-      }, { once: true });
-    });
+  function inPanelSearch() {
+    return /^\/jobs\/search-results(?:\/|$)/.test(location.pathname)
+      || (/^\/jobs\/search(?:\/|$)/.test(location.pathname)
+        && !!document.querySelector('[role="button"][componentkey^="job-card-component-ref-"]'));
   }
 
-  function readPublicDescription(html, jobId) {
-    const parser = globalThis.MatchplyPublicDescription;
-    if (!parser?.read || !html) return "";
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    return parser.read(doc, jobId, html);
-  }
-
-  function pendingDescriptionIds(offers, result) {
-    const reported = Array.isArray(result?.pendingIds) ? result.pendingIds.map(String) : null;
-    return offers.filter((offer) => {
-      const id = String(offer.job_id || "");
-      if (!/^\d{6,}$/.test(id) || describedJobIds.has(id)) return false;
-      if (offer.sourceMetadata?.captureKind === "detail" && String(offer.description || "").trim().length >= 80) {
-        describedJobIds.add(id);
-        return false;
-      }
-      return reported ? reported.includes(id) : offer.sourceMetadata?.captureKind === "list";
-    });
+  function offerWithDetail(offer, description) {
+    return { ...offer, description, sourceMetadata: { ...offer.sourceMetadata, captureKind: "detail" } };
   }
 
   async function captureVisible() {
@@ -2147,76 +2115,15 @@
       return { ok: false, error, created, existing, failed, total: offers.length };
     }
 
-    const pending = pendingDescriptionIds(offers, result);
-    let described = offers.filter((offer) => offer.sourceMetadata?.captureKind === "detail" && String(offer.description || "").trim().length >= 80).length;
-    let stopped = false;
-    const parser = globalThis.MatchplyPublicDescription;
-    if (pending.length && parser?.shouldStop) {
-      descriptionAbort = new AbortController();
-      const signal = descriptionAbort.signal;
-      const pacedWait = (kind) => {
-        const [min, max] = parser.waitRange(kind);
-        return waitForDescriptions(min + Math.floor(Math.random() * (max - min + 1)), signal);
-      };
-      const fetchPage = async (jobId) => {
-        try {
-          return await chrome.runtime.sendMessage({ type: "read-public-job-html", jobId });
-        } catch (_) {
-          return null;
-        }
-      };
-      for (let index = 0; index < pending.length; index += 1) {
-        if (signal.aborted) break;
-        const offer = pending[index];
-        renderWidget({ batch: true, progressLabel: `Leyendo descripciones ${index + 1}/${pending.length}` });
-        let page = await fetchPage(offer.job_id);
-        if (signal.aborted) break;
-        if (!page) { stopped = true; break; }
-        if (parser.isRateLimit(page)) {
-          renderWidget({ batch: true, progressLabel: `Esperando para reintentar ${index + 1}/${pending.length}` });
-          await pacedWait("cooldown");
-          if (signal.aborted) break;
-          page = await fetchPage(offer.job_id);
-          if (signal.aborted) break;
-          if (!page || parser.isRateLimit(page)) { stopped = true; break; }
-        }
-        if (parser.shouldStop(page)) { stopped = true; break; }
-        const description = readPublicDescription(page?.html, offer.job_id);
-        if (description) {
-          let saved = null;
-          try {
-            saved = await chrome.runtime.sendMessage({
-              type: "capture-linkedin-jobs",
-              payload: {
-                offers: [{
-                  ...offer,
-                  description,
-                  sourceMetadata: { ...(offer.sourceMetadata || {}), captureKind: "detail", descriptionSource: "public_page" },
-                }],
-              },
-            });
-          } catch (_) {
-            stopped = true;
-            break;
-          }
-          const stillPending = Array.isArray(saved?.pendingIds) && saved.pendingIds.map(String).includes(String(offer.job_id));
-          if (saved?.ok && !stillPending) {
-            describedJobIds.add(String(offer.job_id));
-            described += 1;
-          }
-        }
-        if (index < pending.length - 1 && !signal.aborted) await pacedWait("gap");
-      }
-      descriptionAbort = null;
-    }
-
+    const pending = new Set(result.pendingIds || []);
+    const described = created + existing - pending.size;
     batchRunning = false;
     captureInProgress = false;
     listNotice = globalThis.MatchplyJobList.summary({ created, existing, failed, truncated });
-    if (described) listNotice += described === 1 ? " 1 descripción leída." : ` ${described} descripciones leídas.`;
-    if (stopped) listNotice += " La lectura se detuvo. Vuelve a pulsar para seguir por las que faltan.";
+    if (described) listNotice += described === 1 ? " 1 oferta con descripción." : ` ${described} ofertas con descripción.`;
+    if (pending.size) listNotice += ` Abre las fichas pendientes para completar su descripción (${pending.size}).`;
     const openId = currentJobId();
-    const detailed = offers.some((offer) => offer.job_id === openId && offer.sourceMetadata?.captureKind === "detail") || describedJobIds.has(String(openId || ""));
+    const detailed = offers.some((offer) => offer.job_id === openId && offer.sourceMetadata?.captureKind === "detail");
     if (openId && detailed) {
       lastCompletedJobId = openId;
       renderWidget({ saved: true });
@@ -2241,6 +2148,7 @@
     clearTimeout(captureRetryTimer);
 
     const payload = await waitForPayload(jobId);
+    if (captureInProgress) return { ok: false, error: "Captura en curso" };
     if (!payload || currentJobId() !== jobId) {
       const error = "La descripción aún no está visible.";
       renderWidget({ error });
@@ -2346,7 +2254,7 @@
     capturedPeople.clear(); peopleRetryAt = 0; photoWarning = false;
     const key = captureKey(jobId);
     const stored = await chrome.storage.local.get(key);
-    if (currentJobId() !== jobId) return;
+    if (batchRunning || currentJobId() !== jobId) return;
     capturedPeople = new Set(stored[key]?.people || []);
     peopleRetryAt = Number(stored[key]?.avatarRetryAt) || 0;
     photoWarning = peopleRetryAt > Date.now();

@@ -6,6 +6,20 @@ test('CV library combines compact pagination, company filters and a persistent v
   const response = await page.goto('/dashboard');
   expect(await response!.text()).not.toMatch(/HEAVY_REPORT_SENTINEL|HEAVY_DESCRIPTION_SENTINEL|## Experiencia Profesional/);
   await expect(page.getByRole('heading', { name: 'CV Principal Base' })).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 812 });
+  const primaryCard = page.locator('article').filter({ has: page.getByRole('link', { name: 'Perf CV 0', exact: true }) });
+  const preview = primaryCard.getByRole('button', { name: 'Vista rápida: Perf CV 0' });
+  await expect(primaryCard.getByRole('link', { name: 'Perf CV 0', exact: true })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Copias', exact: true })).toBeVisible();
+  expect((await preview.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await preview.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Perf CV 0' });
+  await expect(dialog.getByRole('button', { name: 'Cerrar', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(preview).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole('button', { name: 'Tabla compacta', exact: true }).click();
   await expect(page.getByRole('table')).toBeVisible();
   await expect(page.locator('tbody tr')).toHaveCount(24);
@@ -20,4 +34,17 @@ test('CV library combines compact pagination, company filters and a persistent v
   await expect(page.getByRole('button', { name: 'Tabla compacta', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.setViewportSize({ width: 375, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  const primaryRow = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Perf CV 0', exact: true }) });
+  const rowActions = primaryRow.getByRole('button', { name: 'Vista rápida: Perf CV 0' });
+  const actionBox = await rowActions.boundingBox();
+  expect(actionBox?.width).toBeGreaterThanOrEqual(44);
+  expect(actionBox!.x + actionBox!.width).toBeLessThanOrEqual(375);
+
+  const mobileMenu = page.getByRole('button', { name: 'Menú de navegación' });
+  await mobileMenu.click();
+  const menuDialog = page.getByRole('dialog', { name: 'Menú de navegación' });
+  await expect(menuDialog.getByRole('button', { name: 'Cerrar', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menuDialog).toBeHidden();
+  await expect(mobileMenu).toBeFocused();
 });

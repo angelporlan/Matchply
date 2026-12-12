@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import NavigationLink from '@/components/navigation/NavigationLink';
 import { signOut } from 'next-auth/react';
-import { AnimatePresence, LazyMotion, m, domAnimation } from 'framer-motion';
 import {
   ChevronUp,
   CreditCard,
@@ -110,16 +109,10 @@ export default function UserMenu({ user, isPremium, supportMode = false }: UserM
         />
       </button>
 
-      <LazyMotion features={domAnimation}>
-      <AnimatePresence>
         {isOpen && (
-          <m.div
+          <div
             role="menu"
-            initial={{ opacity: 0, y: 8, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.98 }}
-            transition={{ duration: 0.16, ease: 'easeOut' }}
-            className="absolute bottom-full left-0 mb-2 w-72 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-6rem)] overflow-y-auto rounded-2xl border border-subtle bg-surface shadow-dialog z-50"
+            className="workspace-account-menu motion-safe:animate-[workspace-fade-in_120ms_ease-out] absolute bottom-full left-0 mb-2 w-72 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-6rem)] overflow-y-auto rounded-2xl border border-subtle bg-surface shadow-dialog z-50"
           >
             {/* Cabecera del usuario */}
             <div className="p-4 border-b border-subtle bg-surface-muted/50">
@@ -251,10 +244,8 @@ export default function UserMenu({ user, isPremium, supportMode = false }: UserM
                 </button>
               )}
             </div>
-          </m.div>
+          </div>
         )}
-      </AnimatePresence>
-      </LazyMotion>
     </div>
   );
 }
