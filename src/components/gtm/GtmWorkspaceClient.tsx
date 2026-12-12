@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -136,6 +136,28 @@ export default function GtmWorkspaceClient({ initialSnapshot }: { initialSnapsho
   const [searchResults, setSearchResults] = useState<GtmSearchResult[] | null>(null);
   const [searchState, setSearchState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [selected, setSelected] = useState<GtmContentRef | null>(() => defaultSelection(initialSnapshot));
+  const [mobileFileOpen, setMobileFileOpen] = useState(false);
+  const fileTrigger = useRef<HTMLButtonElement | null>(null);
+  const backToFiles = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (mobileFileOpen && !window.matchMedia('(min-width: 1024px)').matches) {
+      backToFiles.current?.focus();
+    }
+  }, [mobileFileOpen]);
+
+  const openFile = (ref: GtmContentRef, trigger: HTMLButtonElement) => {
+    setSelected(ref);
+    if (!window.matchMedia('(min-width: 1024px)').matches) {
+      fileTrigger.current = trigger;
+      setMobileFileOpen(true);
+    }
+  };
+
+  const returnToFiles = () => {
+    setMobileFileOpen(false);
+    requestAnimationFrame(() => fileTrigger.current?.focus());
+  };
   const [preview, setPreview] = useState<PreviewState>({ status: 'idle' });
 
   useEffect(() => {
@@ -184,13 +206,17 @@ export default function GtmWorkspaceClient({ initialSnapshot }: { initialSnapsho
         if (!response.ok) throw new Error(payload.error || 'No se pudo cargar el archivo.');
         return payload as Omit<Extract<PreviewState, { status: 'ready' }>, 'status' | 'ref'>;
       })
-      .then((payload) => setPreview({ status: 'ready', ref: selected, ...payload }))
+      .then((payload) => {
+        if (!controller.signal.aborted) setPreview({ status: 'ready', ref: selected, ...payload });
+      })
       .catch((error) => {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
         setPreview({ status: 'error', ref: selected, message: error instanceof Error ? error.message : 'No se pudo cargar el archivo.' });
       });
     return () => controller.abort();
   }, [selected]);
+
+  const previewMatchesFile = selected && preview.status !== 'idle' && refKey(preview.ref) === refKey(selected);
 
   const searchKeys = useMemo(() => new Set((searchResults || []).map(refKey)), [searchResults]);
   const matchesSearch = (ref: GtmContentRef) => !searchResults || searchKeys.has(refKey(ref));
@@ -254,7 +280,7 @@ export default function GtmWorkspaceClient({ initialSnapshot }: { initialSnapsho
       </section>
 
       <section className="grid lg:grid-cols-[minmax(300px,390px)_minmax(0,1fr)] gap-6 items-start">
-        <aside className="rounded-[12px] border border-subtle bg-surface overflow-hidden">
+        <aside className={`rounded-[12px] border border-subtle bg-surface overflow-hidden ${mobileFileOpen ? 'hidden lg:block' : ''}`}>
           <div className="p-4 border-b border-subtle space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -328,7 +354,7 @@ export default function GtmWorkspaceClient({ initialSnapshot }: { initialSnapsho
                   const ref = { source: 'canonical' as const, file: file.path };
                   const active = selected && refKey(selected) === refKey(ref);
                   return (
-                    <button key={file.path} type="button" onClick={() => setSelected(ref)} className={`w-full rounded-[8px] border px-3 py-2.5 text-left transition-colors ${active ? 'border-control bg-surface-muted' : 'border-transparent hover:border-subtle hover:bg-surface-muted/60'}`}>
+                    <button key={file.path} type="button" onClick={event => openFile(ref, event.currentTarget)} className={`w-full rounded-[8px] border px-3 py-2.5 text-left transition-colors ${active ? 'border-control bg-surface-muted' : 'border-transparent hover:border-subtle hover:bg-surface-muted/60'}`}>
                       <span className="flex items-center gap-2 min-w-0">
                         <FileText className="h-4 w-4 shrink-0 text-success-text" aria-hidden="true" />
                         <span className="truncate text-sm font-semibold">{file.name}</span>
@@ -369,7 +395,7 @@ export default function GtmWorkspaceClient({ initialSnapshot }: { initialSnapsho
                             const ref = outputRef(run, file);
                             const active = selected && refKey(selected) === refKey(ref);
                             return (
-                              <button key={file.path} type="button" onClick={() => setSelected(ref)} className={`w-full rounded-[6px] px-2 py-2 text-left transition-colors ${active ? 'bg-surface-muted' : 'hover:bg-surface-muted/70'}`}>
+                              <button key={file.path} type="button" onClick={event => openFile(ref, event.currentTarget)} className={`w-full rounded-[6px] px-2 py-2 text-left transition-colors ${active ? 'bg-surface-muted' : 'hover:bg-surface-muted/70'}`}>
                                 <span className="flex items-center gap-2 min-w-0">
                                   <FileText className="h-3.5 w-3.5 shrink-0 text-ai-text" aria-hidden="true" />
                                   <span className="truncate text-xs font-semibold">{file.name}</span>
@@ -390,7 +416,12 @@ export default function GtmWorkspaceClient({ initialSnapshot }: { initialSnapsho
           </div>
         </aside>
 
-        <article className="min-h-[620px] rounded-[12px] border border-subtle bg-surface overflow-hidden">
+        <article className={`min-h-[620px] rounded-[12px] border border-subtle bg-surface overflow-hidden ${mobileFileOpen ? '' : 'hidden lg:block'}`}>
+          {mobileFileOpen && <div className="border-b border-subtle px-4 lg:hidden">
+            <button type="button" ref={backToFiles} onClick={returnToFiles} className="inline-flex min-h-11 items-center gap-2 font-semibold text-text underline underline-offset-4">
+              <span aria-hidden="true">←</span> Volver a archivos
+            </button>
+          </div>}
           {!selected && (
             <div className="flex min-h-[620px] flex-col items-center justify-center gap-3 p-8 text-center">
               <FolderClock className="h-10 w-10 text-text-muted" aria-hidden="true" />
@@ -398,17 +429,17 @@ export default function GtmWorkspaceClient({ initialSnapshot }: { initialSnapsho
               <p className="max-w-md text-sm text-text-muted">Inicia una ejecución con <code className="font-mono">npm run gtm:run -- start --bot &quot;Nombre&quot;</code> y selecciona el output cuando el bot lo haya exportado.</p>
             </div>
           )}
-          {selected && preview.status === 'loading' && (
-            <div className="flex min-h-[620px] items-center justify-center text-sm text-text-muted">Cargando contenido…</div>
+          {selected && (!previewMatchesFile || preview.status === 'loading') && (
+            <div role="status" className="p-5 text-sm text-text-muted">Cargando contenido…</div>
           )}
-          {selected && preview.status === 'error' && (
+          {previewMatchesFile && preview.status === 'error' && (
             <div className="flex min-h-[620px] flex-col items-center justify-center gap-3 p-8 text-center">
               <AlertTriangle className="h-8 w-8 text-danger-text" aria-hidden="true" />
               <h2 className="font-display text-lg font-semibold">No se pudo abrir el archivo</h2>
               <p className="text-sm text-text-muted">{preview.message}</p>
             </div>
           )}
-          {selected && preview.status === 'ready' && (
+          {previewMatchesFile && preview.status === 'ready' && (
             <>
               <header className="flex flex-col gap-4 border-b border-subtle p-5 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
@@ -418,7 +449,7 @@ export default function GtmWorkspaceClient({ initialSnapshot }: { initialSnapsho
                     </span>
                     <span className="text-xs text-text-muted">{kindLabel(preview.kind)} · {formatBytes(preview.sizeBytes)}</span>
                   </div>
-                  <h2 className="mt-3 truncate font-display text-xl font-semibold" title={preview.ref.file}>{preview.ref.file.replace(/^outputs\//, '')}</h2>
+                  <h2 className="mt-3 [overflow-wrap:anywhere] font-display text-xl font-semibold" title={preview.ref.file}>{preview.ref.file.replace(/^outputs\//, '')}</h2>
                   <p className="mt-1 text-xs text-text-muted">
                     {preview.botName ? `${preview.botName}${preview.title ? ` · ${preview.title}` : ''} · ` : ''}
                     Actualizado {formatDate(preview.modifiedAt)}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Building2, Users, ChevronDown, Briefcase, FileText, Menu, UserPlus, X } from 'lucide-react';
@@ -51,6 +51,26 @@ export default function Sidebar({ user, isPremium, isGuest = false, supportMode 
   const pathname = usePathname();
   const { pendingHref } = useNavigationPending();
   const [isOpen, setIsOpen] = useState(false);
+  const mobileDialog = useRef<HTMLDialogElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const closeTrigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const dialog = mobileDialog.current;
+    if (!isOpen || !dialog) return;
+    const trigger = menuTrigger.current;
+    const desktop = window.matchMedia('(min-width: 768px)');
+    if (desktop.matches) { setIsOpen(false); return; }
+    const onResize = () => { if (desktop.matches) setIsOpen(false); };
+    desktop.addEventListener('change', onResize);
+    dialog.showModal();
+    closeTrigger.current?.focus({ preventScroll: true });
+    return () => {
+      desktop.removeEventListener('change', onResize);
+      dialog.close();
+      if (!desktop.matches) trigger?.focus({ preventScroll: true });
+    };
+  }, [isOpen]);
   const [applicationsOpen, setApplicationsOpen] = useState(
     isApplicationsListPath(pathname) || isCompaniesPath(pathname) || pathname.startsWith('/dashboard/applications/people'),
   );
@@ -78,7 +98,7 @@ export default function Sidebar({ user, isPremium, isGuest = false, supportMode 
     },
   ];
 
-  const toggleSidebar = () => setIsOpen(!isOpen);
+  const menuLabel = language === 'es' ? 'Menú de navegación' : 'Navigation menu';
 
   const isActive = (href: string) => {
     if (href === '/dashboard') {
@@ -90,48 +110,20 @@ export default function Sidebar({ user, isPremium, isGuest = false, supportMode 
     return pathname.startsWith(href);
   };
 
-  return (
+  const navigation = (
     <>
-      {/* Mobile Header */}
-      <div className="md:hidden flex items-center justify-between h-16 px-4 bg-canvas border-b border-subtle w-full sticky top-0 z-40 transition-colors duration-300">
-        <Link href="/dashboard" className="hover:opacity-90 transition-opacity">
-          <Logo iconSize="sm" textSize="sm" />
-        </Link>
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
-          <button
-            onClick={toggleSidebar}
-            className="p-2 rounded-[8px] border border-subtle text-text-muted dark:text-slate-300"
-            aria-label="Toggle Menu"
-          >
-            {isOpen ? <X className="w-5 h-5 stroke-[1.75]" /> : <Menu className="w-5 h-5 stroke-[1.75]" />}
-          </button>
-        </div>
-      </div>
-
-      {/* Sidebar Velo overlay on mobile */}
-      {isOpen && (
-        <div
-          className="fixed inset-0 bg-black/60 dark:bg-black/80 z-40 md:hidden backdrop-blur-xs transition-opacity"
-          onClick={toggleSidebar}
-        />
-      )}
-
-      {/* Sidebar Panel */}
-      <aside
-        className={`fixed md:sticky top-0 left-0 h-screen w-64 bg-canvas border-r border-subtle z-50 transition-all duration-300 ease-in-out md:translate-x-0 ${
-          isOpen ? 'translate-x-0' : '-translate-x-full'
-        } flex flex-col justify-between p-6 select-none`}
-      >
         <div className="space-y-8">
           {/* Logo & ThemeToggle at original position */}
           <div className="flex items-center justify-between">
             <Link href="/" className="hover:opacity-90 transition-opacity">
               <Logo />
             </Link>
-            <div className="hidden md:block">
-              <ThemeToggle />
-            </div>
+            {isOpen ? (
+              <button ref={closeTrigger} type="button" onClick={() => setIsOpen(false)}
+                aria-label={t('common.close')} className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-subtle text-text">
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            ) : <ThemeToggle />}
           </div>
 
           {/* Navigation Links */}
@@ -293,7 +285,57 @@ export default function Sidebar({ user, isPremium, isGuest = false, supportMode 
             <UserMenu user={user} isPremium={isPremium} supportMode={supportMode} />
           )}
         </div>
-      </aside>
+    </>
+  );
+
+  return (
+    <>
+      {/* Mobile Header */}
+      <div className="md:hidden flex items-center justify-between h-16 px-4 bg-canvas border-b border-subtle w-full sticky top-0 z-40 transition-colors duration-300">
+        <Link href="/dashboard" className="hover:opacity-90 transition-opacity">
+          <Logo iconSize="sm" textSize="sm" />
+        </Link>
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <button
+            ref={menuTrigger}
+            type="button"
+            onClick={() => setIsOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={isOpen}
+            aria-controls={isOpen ? 'workspace-mobile-menu' : undefined}
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-[8px] border border-subtle text-text-muted dark:text-slate-300"
+            aria-label={menuLabel}
+          >
+            <Menu className="h-5 w-5 stroke-[1.75]" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      {isOpen ? (
+        <dialog
+          ref={mobileDialog}
+          id="workspace-mobile-menu"
+          aria-label={menuLabel}
+          onCancel={event => { event.preventDefault(); setIsOpen(false); }}
+          onClick={event => {
+            if (event.target === event.currentTarget) { setIsOpen(false); return; }
+            const link = (event.target as Element).closest('a[href]');
+            if (link && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !link.hasAttribute('target')) {
+              setIsOpen(false);
+            }
+          }}
+          className="workspace-dialog fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-64 max-w-full border-0 border-r border-subtle bg-canvas p-0 text-text backdrop:bg-black/60"
+        >
+          <div className="flex min-h-full flex-col justify-between gap-6 p-4">
+            {navigation}
+          </div>
+        </dialog>
+      ) : (
+        <aside className="sticky top-0 z-50 hidden h-dvh w-64 shrink-0 flex-col justify-between gap-6 border-r border-subtle bg-canvas p-6 md:flex">
+          {navigation}
+        </aside>
+      )}
     </>
   );
 }

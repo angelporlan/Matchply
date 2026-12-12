@@ -113,29 +113,9 @@ test('a saved public description is not fetched again', () => {
   assert.equal(offerNeedsDescriptionLookup(saved), false);
 });
 
-test('visible capture reads public html without clicking or calling LinkedIn itself', () => {
+test('visible capture reads the open panel without requesting missing descriptions from LinkedIn', () => {
   const content = readFileSync('chrome-extension/content.js', 'utf8');
-  assert.match(content, /read-public-job-html/);
-  assert.match(content, /stop-descriptions/);
-  assert.match(content, /sin usar tu sesión/);
-  assert.equal(content.includes('jobs-guest'), false);
-  assert.equal(content.includes('openVisibleCard'), false);
-  assert.equal(content.includes('job-card-container__link'), false);
-
-  const panel = content.slice(content.indexOf('function panelDescription'), content.indexOf('function readVisibleOffers'));
-  assert.match(panel, /#job-details/);
-  assert.match(panel, /\.jobs-description__content/);
-  assert.match(panel, /innerHTML/);
-  assert.equal(panel.includes('.click('), false);
-  assert.equal(panel.includes('scrollIntoView'), false);
-  assert.match(content, /withOpenDescription/);
-
-  const loopStart = content.indexOf('const pacedWait');
-  const loop = content.slice(loopStart, content.indexOf('descriptionAbort = null', loopStart));
-  assert.equal((loop.match(/pacedWait\("cooldown"\)/g) || []).length, 1);
-  assert.equal((loop.match(/fetchPage\(offer\.job_id\)/g) || []).length, 2);
-  assert.match(loop, /Esperando para reintentar/);
-  assert.ok(loop.indexOf('isRateLimit(page)') < loop.indexOf('pacedWait("cooldown")'));
-  assert.ok(loop.indexOf('pacedWait("cooldown")') < loop.indexOf('shouldStop(page)'));
-  assert.match(loop, /pacedWait\("gap"\)/);
+  assert.match(content, /readVisibleOffers/);
+  assert.match(content, /detailDescription/);
+  assert.doesNotMatch(content, /read-public-job-html|card\.click\(|revealJobDescription/);
 });

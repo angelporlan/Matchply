@@ -5,13 +5,13 @@ import { fetchOptimizationResponse } from '@/lib/cv-optimization/client';
 
 import { shouldResetAiOperation } from '@/lib/ai-operation-retry';
 
-import { useState, useTransition, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useState, useTransition, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { filterCvLibrary } from '@/lib/cv-library';
 import { CvListItem, CvTargetSummary } from '@/lib/job-offer-queries';
 import {
-  Sparkles, Plus, FileText, ArrowRight, Star, X,
+  Sparkles, Plus, FileText, ArrowRight, Star, X, Filter,
   Briefcase, RefreshCw, AlertCircle,
   Crown, Lock, Upload, Clipboard, Search, LayoutGrid, List, ChevronLeft, ChevronRight
 } from 'lucide-react';
@@ -94,6 +94,12 @@ export default function DashboardClient({
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [previewCv, setPreviewCv] = useState<CvListItem | null>(null);
+  const previewTrigger = useRef<HTMLElement | null>(null);
+  const openPreview = (cv: CvListItem, trigger?: HTMLElement) => {
+    previewTrigger.current = trigger ?? (document.activeElement as HTMLElement | null);
+    setPreviewCv(cv);
+  };
+  const closePreview = useCallback(() => setPreviewCv(null), []);
   const [cvToDelete, setCvToDelete] = useState<string | null>(null);
 
   // Búsqueda y filtros del listado de CVs
@@ -102,6 +108,18 @@ export default function DashboardClient({
 
   const [companyFilter, setCompanyFilter] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
+  const [libraryFiltersOpen, setLibraryFiltersOpen] = useState(false);
+  const filterCount = Number(Boolean(companyFilter)) + Number(Boolean(roleFilter));
+  const hasFilters = Boolean(searchQuery || filterCount || activeFilter !== 'all');
+  const searchInput = useRef<HTMLInputElement>(null);
+  const clearLibraryFilters = () => {
+    setSearchQuery('');
+    setCompanyFilter('');
+    setRoleFilter('');
+    setActiveFilter('all');
+    setLibraryPage(1);
+    searchInput.current?.focus({ preventScroll: true });
+  };
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [libraryPage, setLibraryPage] = useState(1);
   useEffect(() => {
@@ -474,21 +492,14 @@ export default function DashboardClient({
 
   return (
     <div>
-      <ActiveCvSelector cvs={userCvs} />
       {replacement && <CvReplacementDialog choices={replacement.choices} onClose={() => setReplacement(null)} onReplace={cvId => { const retry = replacement.retry; setReplacement(null); retry(cvId); }} />}
 
-      {/* Cabecera Tus Currículums */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-        <div>
-          <h3 className="text-lg font-bold text-text flex items-center gap-2 font-display">
-            {t('dashboard.cvs.title')}
-
-          </h3>
-          <p className="text-text-muted text-xs font-light font-sans">{t('dashboard.cvs.subtitle')}</p>
-        </div>
-
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h1 className="font-display text-[1.75rem] font-semibold leading-tight text-text lg:text-[2rem]">
+          {t('sidebar.menu.cvs')}
+        </h1>
         {/* Acciones principales */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <Button
             type="button"
             variant="secondary"
@@ -514,43 +525,51 @@ export default function DashboardClient({
             <span>{t('dashboard.cvs.generateAi')}</span>
           </Button>
         </div>
-      </div>
+      </header>
+
+      <ActiveCvSelector cvs={userCvs} />
 
       {principalCv?.isBase && !returnOfferId && (
-        <section aria-labelledby="principal-base-title" className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-ai/30 bg-ai-surface p-4 sm:p-6">
-          <div className="flex min-w-0 items-start gap-3">
-            <span className="rounded-lg bg-surface p-3 text-ai-text"><Star className="h-6 w-6 fill-current" aria-hidden="true" /></span>
-            <div className="min-w-0">
-              <h2 id="principal-base-title" className="text-xs font-semibold text-ai-text">{language === 'es' ? 'CV Principal Base' : 'Primary base CV'}</h2>
-              <p className="mt-1 break-words font-display text-xl font-bold text-text">{principalCv.title}</p>
-              <p className="mt-1 text-sm text-text-muted">{language === 'es' ? 'Tu punto de partida para adaptar el currículum a cada oferta.' : 'Your starting point for tailoring your CV to each job.'}</p>
-            </div>
+        <section aria-labelledby="principal-base-title" className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-subtle bg-surface px-3 py-1.5 sm:px-4">
+          <div className="flex min-w-0 items-center gap-2">
+            <Star className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
+            <h2 id="principal-base-title" className="text-xs font-medium text-text-muted">{language === 'es' ? 'CV Principal Base' : 'Primary base CV'}</h2>
           </div>
-          <Link href={`/editor/${principalCv.id}`} className="btn-raised btn-raised--secondary">{language === 'es' ? 'Editar CV base' : 'Edit base CV'}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
+          <Link href={`/editor/${principalCv.id}`} className="inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-sm font-semibold text-text hover:underline underline-offset-4">
+            <span className="min-w-0 [overflow-wrap:anywhere]">{principalCv.title}</span><ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </Link>
         </section>
       )}
 
-      {userCvs.length > 1 && (
-        <div className="mb-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t('dashboard.cvs.filters.label')}>
+      {userCvs.length > 0 && !returnOfferId && (
+        <div className="cv-library-controls mb-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t('dashboard.cvs.filters.label')}>
               {([
                 { key: 'all', label: t('dashboard.cvs.filters.all') },
                 { key: 'base', label: t('dashboard.cvs.filters.base') },
                 { key: 'optimized', label: t('dashboard.cvs.filters.optimized') },
-              ] as const).map(filter => <button key={filter.key} type="button" onClick={() => { setActiveFilter(filter.key); setLibraryPage(1); }} aria-pressed={activeFilter === filter.key} className="pill-tab">{filter.label}</button>)}
+              ] as const).map(filter => <button key={filter.key} type="button" onClick={() => { setActiveFilter(filter.key); setLibraryPage(1); }} aria-pressed={activeFilter === filter.key} className="pill-tab min-h-11">{filter.label}</button>)}
             </div>
             <div className="segmented" role="group" aria-label={language === 'es' ? 'Vista de CVs' : 'CV view'}>
-              <button type="button" className="segmented__item" aria-pressed={viewMode === 'cards'} onClick={() => changeView('cards')}><LayoutGrid className="h-4 w-4" aria-hidden="true" />{language === 'es' ? 'Tarjetas' : 'Cards'}</button>
-              <button type="button" className="segmented__item" aria-pressed={viewMode === 'table'} onClick={() => changeView('table')}><List className="h-4 w-4" aria-hidden="true" />{language === 'es' ? 'Tabla compacta' : 'Compact table'}</button>
+              <button type="button" className="segmented__item min-h-11" aria-pressed={viewMode === 'cards'} onClick={() => changeView('cards')}><LayoutGrid className="h-4 w-4" aria-hidden="true" />{language === 'es' ? 'Tarjetas' : 'Cards'}</button>
+              <button type="button" className="segmented__item min-h-11" aria-pressed={viewMode === 'table'} onClick={() => changeView('table')}><List className="h-4 w-4" aria-hidden="true" />{language === 'es' ? 'Tabla compacta' : 'Compact table'}</button>
             </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className="text-sm font-medium text-text">{language === 'es' ? 'Buscar CV' : 'Find a CV'}
-              <span className="relative mt-1.5 block"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
-                <input type="search" value={searchQuery} onChange={event => { setSearchQuery(event.target.value); setLibraryPage(1); }} placeholder={t('dashboard.cvs.search')} className="min-h-11 w-full rounded-lg border border-control bg-surface pl-9 pr-3 text-base text-text focus-visible:ring-2 focus-visible:ring-focus" />
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 lg:grid-cols-3">
+            <label className="min-w-0 text-sm font-medium text-text">
+              <span className="sr-only lg:not-sr-only">{language === 'es' ? 'Buscar CV' : 'Find a CV'}</span>
+              <span className="relative block lg:mt-1.5"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
+                <input ref={searchInput} type="search" value={searchQuery} onChange={event => { setSearchQuery(event.target.value); setLibraryPage(1); }} placeholder={language === 'es' ? 'Buscar CV' : 'Find a CV'} className="min-h-11 w-full rounded-lg border border-control bg-surface pl-9 pr-3 text-base text-text focus-visible:ring-2 focus-visible:ring-focus" />
               </span>
             </label>
+            <button type="button" aria-expanded={libraryFiltersOpen} aria-controls="cv-library-filters"
+              onClick={() => setLibraryFiltersOpen(value => !value)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-control bg-surface px-2.5 text-sm font-medium text-text lg:hidden">
+              <Filter className="h-4 w-4" aria-hidden="true" />
+              {language === 'es' ? 'Filtros' : 'Filters'}{filterCount > 0 && ` (${filterCount})`}
+            </button>
+            <div id="cv-library-filters" className={libraryFiltersOpen ? 'col-span-2 grid grid-cols-2 gap-2' : 'hidden lg:col-span-2 lg:grid lg:grid-cols-2 lg:gap-2'}>
             <label className="min-w-0 text-sm font-medium text-text"><span id="cv-company-label">{language === 'es' ? 'Empresa' : 'Company'}</span>
               <select aria-labelledby="cv-company-label" value={companyFilter} onChange={event => { setCompanyFilter(event.target.value); setRoleFilter(''); setLibraryPage(1); }} className="mt-1.5 min-h-11 w-full rounded-lg border border-control bg-surface px-3 text-base text-text focus-visible:ring-2 focus-visible:ring-focus">
                 <option value="">{language === 'es' ? 'Todas las empresas' : 'All companies'}</option>{filterOptions.companies.map(company => <option key={company}>{company}</option>)}
@@ -561,8 +580,9 @@ export default function DashboardClient({
                 <option value="">{language === 'es' ? 'Todos los puestos' : 'All roles'}</option>{filterOptions.roles.map(role => <option key={role}>{role}</option>)}
               </select>
             </label>
+            </div>
           </div>
-          {(searchQuery || companyFilter || roleFilter || activeFilter !== 'all') && <button type="button" className="btn-raised btn-raised--ghost" onClick={() => { setSearchQuery(''); setCompanyFilter(''); setRoleFilter(''); setActiveFilter('all'); setLibraryPage(1); }}>{language === 'es' ? 'Limpiar filtros' : 'Clear filters'}</button>}
+          {hasFilters && filteredCvs.length > 0 && <button type="button" className="btn-raised btn-raised--ghost min-h-11" onClick={clearLibraryFilters}>{language === 'es' ? 'Limpiar filtros' : 'Clear filters'}</button>}
         </div>
       )}
 
@@ -833,7 +853,8 @@ export default function DashboardClient({
         </div>
       ) : filteredCvs.length === 0 ? (
         <div className="bg-surface border border-subtle rounded-[12px] p-10 text-center shadow-card">
-          <p className="text-sm text-text-muted font-sans">{t('dashboard.cvs.noResults')}</p>
+          <p role="status" className="text-sm text-text-muted">{t('dashboard.cvs.noResults')}</p>
+          <button type="button" onClick={clearLibraryFilters} className="btn-raised btn-raised--secondary mt-3">{language === 'es' ? 'Limpiar filtros' : 'Clear filters'}</button>
         </div>
       ) : (
         <>
@@ -847,7 +868,7 @@ export default function DashboardClient({
               guestCanDownload={guestCanDownload}
               onGuestDownloadConsumed={() => setGuestCanDownload(false)}
               isPending={isPending}
-              onPreview={setPreviewCv}
+              onPreview={openPreview}
               onSetPrincipal={handleMarkAsPrincipal}
               onRename={handleRename}
               onDuplicate={handleDuplicate}
@@ -855,11 +876,11 @@ export default function DashboardClient({
             />
           ))}
         </div>
-        {viewMode === 'table' && <div role="region" aria-label={language === 'es' ? 'Tabla de CVs' : 'CV table'} tabIndex={0} className="overflow-x-auto rounded-xl border border-subtle bg-surface focus-visible:ring-2 focus-visible:ring-focus">
-          <table className="w-full min-w-[720px] table-fixed text-left text-sm">
+        {viewMode === 'table' && <div role="region" aria-label={language === 'es' ? 'Tabla de CVs' : 'CV table'} className="rounded-xl border border-subtle bg-surface">
+          <table role="table" className="block w-full table-fixed text-left text-sm lg:table">
             <caption className="sr-only">{language === 'es' ? 'Biblioteca de currículums' : 'CV library'}</caption>
-            <thead className="bg-surface-muted text-text-muted"><tr>{(language === 'es' ? ['Currículum', 'Empresa / Puesto', 'Actualizado', 'Acciones'] : ['CV', 'Company / Role', 'Updated', 'Actions']).map((label, index) => <th key={label} scope="col" className={`px-4 py-3 font-semibold ${index < 2 ? 'w-[32%]' : 'w-[18%]'}`}>{label}</th>)}</tr></thead>
-            <tbody>{visibleCvs.map(cv => <CvCard key={cv.id} compact cv={cv} target={targetByCvId.get(cv.id)} isGuest={isGuest} guestCanDownload={guestCanDownload} onGuestDownloadConsumed={() => setGuestCanDownload(false)} isPending={isPending} onPreview={setPreviewCv} onSetPrincipal={handleMarkAsPrincipal} onRename={handleRename} onDuplicate={handleDuplicate} onDelete={triggerDelete} />)}</tbody>
+            <thead className="hidden bg-surface-muted text-text-muted lg:table-header-group"><tr>{(language === 'es' ? ['Currículum', 'Empresa / Puesto', 'Actualizado', 'Acciones'] : ['CV', 'Company / Role', 'Updated', 'Actions']).map((label, index) => <th key={label} scope="col" className={`px-4 py-3 font-semibold ${['w-[36%]', 'w-[32%]', 'w-[16%]', 'w-[16%]'][index]}`}>{label}</th>)}</tr></thead>
+            <tbody role="rowgroup" className="block lg:table-row-group">{visibleCvs.map(cv => <CvCard key={cv.id} compact cv={cv} target={targetByCvId.get(cv.id)} isGuest={isGuest} guestCanDownload={guestCanDownload} onGuestDownloadConsumed={() => setGuestCanDownload(false)} isPending={isPending} onPreview={openPreview} onSetPrincipal={handleMarkAsPrincipal} onRename={handleRename} onDuplicate={handleDuplicate} onDelete={triggerDelete} />)}</tbody>
           </table>
         </div>}
         <nav aria-label={language === 'es' ? 'Páginas de CVs' : 'CV pages'} className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-text-muted">
@@ -1079,7 +1100,7 @@ export default function DashboardClient({
         </ModalScrim>
       )}
 
-      {previewCv && <CvQuickPreviewModal cv={previewCv} onClose={() => setPreviewCv(null)} />}
+      {previewCv && <CvQuickPreviewModal cv={previewCv} trigger={previewTrigger.current} onClose={closePreview} />}
     </div>
   );
 }

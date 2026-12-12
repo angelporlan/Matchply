@@ -14,7 +14,12 @@ function dom(html: string) {
     if (!el || el.type !== 'tag') return null;
     return {
       tagName: String(el.name || '').toUpperCase(),
-      textContent: $(el).text(),
+      get textContent() { return $(el).text(); },
+      get nextElementSibling() { return wrap($(el).next()[0]); },
+      matches: (selector: string) => $(el).is(selector),
+      cloneNode: () => wrap($(el).clone()[0]),
+      remove: () => $(el).remove(),
+      after: (text: string) => $(el).after(text),
       get parentElement() {
         const parent = el.parent;
         return parent && parent.type === 'tag' ? wrap(parent) : null;
@@ -207,6 +212,19 @@ test('the list reader never clicks, scrolls or calls LinkedIn', () => {
   assert.match(content, /No se abre ninguna/);
   assert.equal(content.includes('openVisibleCard'), false);
   assert.match(readFileSync('chrome-extension/manifest.json', 'utf8'), /job-list\.js/);
+});
+
+test('the split search panel supplies the full description only for the job it has finished opening', () => {
+  const first = 'Contribuirás al desarrollo de aplicaciones de búsqueda y recomendación en nuestro equipo de ingeniería.';
+  const last = 'Podrás trabajar en remoto desde España.';
+  const fixture = (slot: string, link: string) => dom(`<div data-testid="lazy-column">
+    <a href="/jobs/view/${link}/">Ingeniería</a><div componentkey="JobDetails_AboutTheCompany_${slot}"></div>
+    <div><h2>Acerca del empleo</h2></div><div><span data-testid="expandable-text-box">
+    <p>${first}<br>Requisitos</p><ul><li>${last}</li></ul><button>… más</button></span></div>
+    <div><h2>Acerca de la empresa</h2></div><div>Información ajena a la descripción</div></div>`);
+  assert.equal(jobList.detailDescription(fixture('4500000001', '4500000001'), '4500000001'), [first, 'Requisitos', last].join('\n'));
+  assert.equal(jobList.detailDescription(fixture('4500000002', '4500000001'), '4500000001'), '');
+  assert.equal(jobList.detailDescription(fixture('4500000001', '4500000002'), '4500000001'), '');
 });
 
 test('the open panel description attaches only to the matching card', () => {

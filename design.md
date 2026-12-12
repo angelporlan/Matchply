@@ -353,7 +353,7 @@ Las tarjetas no interactivas no se elevan en hover. Vidrio translúcido solo en 
 
 Priorizar «Mis CVs», «Candidaturas» y «Ajustes», conservando acceso a integraciones y facturación dentro de la arquitectura existente. No eliminar funciones para forzar tres enlaces. Activo con superficie neutra, peso y `aria-current`; no púrpura por defecto.
 
-Cada CV muestra nombre, actualización y estado relevante. «Principal» es etiqueta violeta suave, no un botón. Base y Copia van en gris; la plantilla, en ghost. Acciones secundarias en menú accesible. Estado vacío con explicación y una acción útil. Estadísticas subordinadas al trabajo.
+Cada CV empieza por un título que abre el editor y, si tiene oferta vinculada, muestra el puesto y la empresa junto al título. La fecha, la plantilla y las etiquetas Base, Copia, Principal y Solo lectura tienen un peso secundario. La miniatura abre la vista previa y el menú recoge las acciones secundarias. La vista compacta conserva las acciones visibles en móvil. Estado vacío con explicación y una acción útil. Estadísticas subordinadas al trabajo.
 
 ### Optimización y revisión
 
@@ -364,7 +364,7 @@ Cada CV muestra nombre, actualización y estado relevante. «Principal» es etiq
 5. Comparar original y propuesta. Añadidos con verde y «+»; eliminados con rojo y «−», además de descripción textual.
 6. Aplicar o descartar y volver al original. Ante error, conservar CV/oferta y ofrecer reintento.
 
-El barrido púrpura heredado pasa a ser opcional y breve dentro del progreso. Un spinner con etiqueta clara es válido. Un resultado IA no equivale a una mejora verificada; no mostrar éxito antes de terminar la operación correspondiente.
+El editor conserva el documento visible durante la generación e indica el progreso confirmado junto al estado de guardado. Muestra el resultado completo en cuanto está disponible y confirmado. Un resultado IA no equivale a una mejora verificada.
 
 ### Editor y PDF
 
@@ -413,7 +413,7 @@ Agrupar ajustes e integraciones por propósito con feedback próximo al control.
 
 **Iconos:** exclusivamente `lucide-react`, trazo 1,75; 16 px en controles, 20 px en navegación y 24 px en encabezados. Decorativos con `aria-hidden`. Excepciones: logo propio y marcas de proveedores. Se retira la alternativa Phosphor.
 
-**Movimiento:** botones 120–160 ms; paneles 180–240 ms con opacidad y pequeño desplazamiento. Cambio de CV con fade breve y foco conservado. Animaciones de folio, Sparkles y columnas son opcionales, no requisitos para lanzar un componente.
+**Movimiento:** botones 120–160 ms; paneles 180–240 ms con opacidad y pequeño desplazamiento. En la biblioteca, la miniatura aparece con un fundido de 120 ms dentro de un espacio reservado. La vista previa y el menú móvil entran en 190 ms con 4 px de desplazamiento y devuelven el foco al cerrar. La confirmación de un cambio de registro emplea 140 ms de color acompañados de icono y texto. Animaciones de folio, Sparkles y columnas son opcionales, no requisitos para lanzar un componente.
 
 Respetar `prefers-reduced-motion` en CSS **y** Framer Motion/canvas. La protección global CSS existente no garantiza detener animaciones JavaScript. Evitar partículas, pulsos y rotaciones infinitas en el espacio de trabajo.
 

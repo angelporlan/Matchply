@@ -426,6 +426,8 @@ const es = {
         integrations: 'Integraciones',
         account: 'Cuenta',
       },
+      loadError: 'No se pudo cargar esta pestaña.',
+      retryTab: 'Reintentar',
       loadingTab: 'Cargando este panel…',
       account: {
         personalTitle: 'Información personal',
@@ -515,7 +517,7 @@ const es = {
           label: 'Filtrar currículums',
           all: 'Todos',
           base: 'Base',
-          optimized: 'Optimizados',
+          optimized: 'Copias',
         },
       },
       modal: {

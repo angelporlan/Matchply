@@ -14,13 +14,12 @@ import ResumeSheet from './ResumeSheet';
 import EditorFormatBar from './EditorFormatBar';
 import EditorReviewRail, { type AdaptDraft, type LinkedOffer } from './EditorReviewRail';
 import EditorCvMenu, { type EditorCvChoice } from './EditorCvMenu';
-import { updateCvStyling, saveCvContent, selectCvVariant } from '@/app/dashboard/actions';
+import { updateCvStyling, selectCvVariant } from '@/app/dashboard/actions';
 import { consumeCvOptimization, CvOptimizationClientError, fetchOptimizationResponse } from '@/lib/cv-optimization/client';
 import { isOptimizeModeId, type OptimizeModeId } from '@/lib/optimize-modes';
 import type { CvOptimizationView, OptimizeProgress } from '@/lib/cv-optimization/types';
 import { EditorPersistenceContext, useEditorPersistence } from './EditorPersistence';
 import { CvVariantConfirm } from './CvVariantConfirm';
-import { useCvGenerationAnimation } from './useCvGenerationAnimation';
 import { resolveOfferIdentity } from '@/lib/offer-fields';
 import { runApplicationCommand } from '@/app/dashboard/applications/actions';
 import { ApplicationSentPrompt } from '@/components/cv/ApplicationSentPrompt';
@@ -36,7 +35,7 @@ import { Button } from '@/components/ui/Button';
 import { ModalScrim } from '@/components/ui/ModalScrim';
 import {
   Sparkles, ArrowLeft,
-  CheckCircle2, X, RefreshCw,
+  X,
   AlertCircle
 } from 'lucide-react';
 import LinkNext from 'next/link';
@@ -83,26 +82,6 @@ interface EditorClientProps {
   pendingOptimizationMode?: OptimizeModeId;
 }
 
-const loadingTips = [
-  "Extrayendo palabras clave y requisitos de la oferta...",
-  "Analizando tu experiencia y habilidades del CV Base...",
-  "Alineando tu perfil con los requisitos clave...",
-  "Tip: El formato Harvard destaca tus logros usando verbos de acción.",
-  "Tip: Puedes editar cualquier texto directamente después de la optimización.",
-  "Tip: Recuerda que puedes descargar el PDF en cualquier momento.",
-  "Tip: El motor de IA PRO ofrece una mayor precisión semántica."
-];
-
-const loadingTipsEn = [
-  "Extracting keywords and job description requirements...",
-  "Analyzing your experience and skills from the Base CV...",
-  "Aligning your profile with key job requirements...",
-  "Tip: The Harvard format highlights achievements using action verbs.",
-  "Tip: You can edit any text directly after optimization is complete.",
-  "Tip: Remember you can download the PDF at any time.",
-  "Tip: The PRO AI engine offers greater semantic precision."
-];
-
 export default function EditorClient(props: EditorClientProps) {
   return <PlanUsageProvider key={`${props.cv.userId}:${props.isGuest}`}><EditorPersistenceContext.Provider value={true}><EditorContent key={props.cv.id} {...props} /></EditorPersistenceContext.Provider><PlanFeedback /></PlanUsageProvider>;
 }
@@ -139,7 +118,7 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
   const variantSwitchLock = useRef(false);
   const [optimizeProgress, setOptimizeProgress] = useState<OptimizeProgress | null>(null);
   const [confirmVariant, setConfirmVariant] = useState<OptimizeModeId | null>(null);
-  const {preview:liveGeneration,update:setLiveGeneration,finish:finishPreview}=useCvGenerationAnimation();
+  const [generatingMode, setGeneratingMode] = useState<OptimizeModeId | null>(null);
   const retryRequest = useRef<{ mode: OptimizeModeId; id: string } | null>(null);
   const diffBase = optimization?.sourceMarkdown || baseCvContent || sessionBase;
   const [mobilePane, setMobilePane] = useState<'document' | 'review'>('document');
@@ -176,17 +155,17 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
   const [streamingError, setStreamingError] = useState<string | null>(null);
   const [streamingRetry, setStreamingRetry] = useState<(() => void) | null>(null);
   const [streamingRequestId, setStreamingRequestId] = useState<string | null>(null);
-  const [tipIndex, setTipIndex] = useState(0);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const { inspectOrExecutePrompt } = useAiPromptDebug();
   const currentVariant = optimization?.variants.find(v => v.modeId === activeMode);
   const photoControl = useCvPhoto(cv.id, initialPhoto ?? { enabled: false, url: null, source: null }, readOnly || aiLoading || isStreaming || variantBusy);
-  const persistence = useEditorPersistence(cv.id, cv.content, optimization && currentVariant ? { optimizationId: optimization.id, modeId: activeMode, revision: currentVariant.revision } : undefined, setSaveStatus, setStreamingError);
+  const persistence = useEditorPersistence(cv.id, cv.content, optimization && currentVariant ? { optimizationId: optimization.id, modeId: activeMode, revision: currentVariant.revision } : undefined, status => {
+    setSaveStatus(status);
+    if (status === 'saved') setSaveError(null);
+  }, setSaveError);
   const onEditorContent = (content: string) => { setReviewContent(content); setCvContent(content); persistence.changed(content); };
-  const displayContent = liveGeneration?.content ?? reviewContent;
   const receiveProgress = (progress: OptimizeProgress) => {
     setOptimizeProgress(progress); setStreamingStep(t(`variants.stages.${progress.stage}`));
-    if (progress.preview) setLiveGeneration({modeId:progress.preview.modeId,content:progress.preview.content});
-    else if (progress.stage !== 'completed') setLiveGeneration(current => current && progress.variants.find(v=>v.modeId===current.modeId)?.status !== 'ready' ? {...current,content:''} : current);
   };
   const switchVariant = async (mode: OptimizeModeId) => {
     if (!optimization || mode === activeMode || variantSwitchLock.current) return;
@@ -208,7 +187,7 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
     let eventKey: string | undefined;
     try {
       if (!await persistence.flush()) return;
-      setIsStreaming(true); setLiveGeneration({modeId:mode,content:''});
+      setIsStreaming(true); setGeneratingMode(mode);
       setStreamingStep(t('variants.stages.queued'));
       if (retryRequest.current?.mode !== mode) retryRequest.current = { mode, id: crypto.randomUUID() };
       eventKey = retryRequest.current.id;
@@ -222,7 +201,6 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
       const view = result.optimization as CvOptimizationView; setOptimization(view);
       const variant = view.variants.find(v=>v.modeId===mode);
       if (variant?.status !== 'ready') throw new Error(t('variants.retryError'));
-      await finishPreview({modeId:mode,content:variant.content});
       const selected = await selectCvVariant(cv.id,view.id,mode);
       if (!selected.success || selected.content === undefined || selected.revision === undefined) throw new Error(selected.error || t('variants.saveError'));
       setActiveMode(mode); setCvContent(selected.content); setReviewContent(selected.content);
@@ -242,7 +220,7 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
       }
       setStreamingError(userErrorMessage(error, language, 'AI_UNAVAILABLE'));
     }
-    finally { variantSwitchLock.current = false; setVariantBusy(false); setIsStreaming(false); setLiveGeneration(null); setOptimizeProgress(null); }
+    finally { variantSwitchLock.current = false; setVariantBusy(false); setIsStreaming(false); setGeneratingMode(null); setOptimizeProgress(null); }
   };
   
   useEffect(() => {
@@ -253,18 +231,6 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
     persistence.reset(cv.content, initialOptimization && isOptimizeModeId(cv.activeOptimizeMode || '') ? { optimizationId: initialOptimization.id, modeId: cv.activeOptimizeMode as OptimizeModeId, revision: initialOptimization.variants.find(v => v.modeId === cv.activeOptimizeMode)?.revision || 0 } : undefined);
   }, [cv.content, initialOptimization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    let interval: NodeJS.Timeout;
-    const isContentEmpty = !reviewContent || reviewContent.trim().length === 0;
-    if (isStreaming && isContentEmpty) {
-      interval = setInterval(() => {
-        setTipIndex((prev) => (prev + 1) % (language === 'es' ? loadingTips.length : loadingTipsEn.length));
-      }, 2000);
-    }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [isStreaming, reviewContent, language]);
   const [aiFormData, setAiFormData] = useState({
     jobTitle: '',
     company: '',
@@ -357,12 +323,11 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
       }
 
       setIsStreaming(true);
-      setLiveGeneration({modeId:isOptimizeModeId(params.resumeMode || '') ? params.resumeMode : 'optimize_adapted',content:''});
+      setGeneratingMode(isOptimizeModeId(params.resumeMode || '') ? params.resumeMode : 'optimize_adapted');
       setStreamingError(null);
       setStreamingRetry(null);
       setStreamingRequestId(params.requestId);
-      setSaveStatus('saving');
-      setStreamingStep(t('editor.aiModal.steps.keywords'));
+      setStreamingStep(t('variants.stages.queued'));
 
       try {
         const eventKey = params.requestId;
@@ -393,15 +358,15 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
         const refreshed = await fetchOptimizationResponse(`/api/cv/${result.cvId}/optimization`, { cache: 'no-store' });
         const view = (await refreshed.json()).optimization as CvOptimizationView;
         if (!refreshed.ok || !view) throw new Error(t('variants.retryError'));
-        const selected = [params.resumeMode, 'optimize_adapted', 'optimize_honest', 'optimize_aggressive'].map(mode => view.variants.find(v => v.modeId === mode && v.status === 'ready')).find(Boolean)!;
-        await finishPreview({modeId:selected.modeId,content:selected.content});
+        const selected = [params.resumeMode, 'optimize_adapted', 'optimize_honest', 'optimize_aggressive'].map(mode => view.variants.find(v => v.modeId === mode && v.status === 'ready')).find(Boolean);
+        if (!selected) throw new Error(t('variants.retryError'));
         if (result.cvId !== cv.id) router.push(`/editor/${result.cvId}`);
         else {
           setOptimization(view); setActiveMode(selected.modeId); setCvContent(selected.content); setReviewContent(selected.content);
           persistence.reset(selected.content, { optimizationId: view.id, modeId: selected.modeId, revision: selected.revision });
           setPageCount(null); setPageBreaks(null); setContentVersion(v=>v+1);
         }
-        setLiveGeneration(null);
+        setGeneratingMode(null);
         setOptimizeProgress(null);
         setStreamingStep(t('editor.aiModal.steps.success'));
         setSaveStatus('saved');
@@ -411,9 +376,7 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
         // La API ya revalidó /dashboard en servidor; purgar la caché del router del cliente una sola vez.
         refreshPlanUsage();
         router.refresh();
-        setTimeout(() => {
-          setIsStreaming(false);
-        }, 2000);
+        setIsStreaming(false);
 
       } catch (err: any) {
         trackUmamiConversion('cv_optimization_failed', { mode: params.resumeMode || 'optimize_adapted', error_code: userError(err, language, 'AI_UNAVAILABLE').code }, params.requestId);
@@ -425,9 +388,8 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
           sessionStorage.setItem('matchply_optimize_params', JSON.stringify(params));
         }
         setStreamingRetry(() => () => { void runOptimizeStream(params); });
-        setSaveStatus('error');
         setIsStreaming(false);
-        setLiveGeneration(null);
+        setGeneratingMode(null);
       }
     } finally { optimizationRunning.current = false; }
   };
@@ -447,7 +409,6 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
 
     setIsStreaming(true);
     setStreamingError(null);
-    setSaveStatus('saving');
     setStreamingStep(language === 'es' ? 'Analizando estructura original...' : 'Analyzing original structure...');
 
     try {
@@ -476,11 +437,13 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
         throw new Error(text || 'Error al importar.');
       }
 
-      const result = await consumeCvAiStream(response, content => {
-        setCvContent(content); setReviewContent(content);
+      const result = await consumeCvAiStream(response, () => {
         setStreamingStep(language === 'es' ? 'Transcribiendo contenido a Markdown Harvard...' : 'Transcribing content to Harvard Markdown...');
       });
-      setCvContent(result.content); setReviewContent(result.content);
+      setCvContent(result.content);
+      setReviewContent(result.content);
+      persistence.reset(result.content);
+      setContentVersion(version => version + 1);
       setStreamingStep(language === 'es' ? 'Currículum importado con éxito!' : 'Resume imported successfully!');
       setSaveStatus('saved');
       trackUmamiConversion('cv_imported', { method: 'text' });
@@ -488,16 +451,13 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
       sessionStorage.removeItem('matchply_import_request');
       refreshPlanUsage();
       router.refresh();
-      setTimeout(() => {
-        setIsStreaming(false);
-      }, 2000);
+      setIsStreaming(false);
 
     } catch (err: any) {
       trackUmamiConversion('cv_import_failed', { method: 'text', error_code: userError(err, language, 'CV_IMPORT_FAILED').code });
       console.error(err);
       setStreamingError(userErrorMessage(err, language, 'CV_IMPORT_FAILED'));
       setCvContent(cv.content); setReviewContent(cv.content);
-      setSaveStatus('error');
       setIsStreaming(false);
     }
   };
@@ -828,6 +788,11 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
           setSurface((current) => (current === 'diff' ? 'document' : 'diff'));
           setMobilePane('document');
         }}
+        generationLabel={isStreaming ? [
+          language === 'es' ? 'Generando con IA' : 'Generating with AI',
+          generatingMode ? t(`variants.names.${generatingMode}`) : null,
+          streamingStep,
+        ].filter(Boolean).join(' · ') : undefined}
         saveLabel={
           saveStatus === 'saving'
             ? t('editor.footer.saving')
@@ -845,18 +810,13 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
       {!isStreaming && planUsage?.firstValueAt && planUsage.plan !== 'pro' && <div className="m-4"><UpgradePaywall source="first-value" dismissible accountId={cv.userId} /></div>}
       {readOnly && <p role="status" className="m-4 rounded-[8px] bg-warning-surface p-3 text-sm text-warning-text">{t('plans.readOnlyBody')} <LinkNext href="/dashboard" className="underline">{t('plans.chooseActive')}</LinkNext></p>}
 
-      {isStreaming && (
-        <div role="status" className="relative mx-4 sm:mx-6 mt-4 overflow-hidden p-3 bg-ai-surface border border-ai-action/20 text-ai-action text-xs rounded-[8px] flex flex-wrap gap-2 items-center justify-between z-15">
-          <span aria-hidden className="cv-generation-sweep absolute bottom-0 left-0 h-0.5 w-1/3 bg-ai-action" />
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-ai-action" aria-hidden />
-            <span className="font-bold uppercase tracking-wider font-display text-[10px]">Asistente de IA Matchply</span>
-            <span className="text-slate-400">|</span>
-            <span className="font-medium text-text">{liveGeneration ? `${t(`variants.names.${liveGeneration.modeId}`)} · ` : ''}{streamingStep}</span>
-          </div>
-          <span className="font-mono text-[10px] px-2 py-0.5 bg-ai/10 rounded border border-ai/20 font-bold">
-            {displayContent.split(/\s+/).filter(Boolean).length} {t('variants.words')}
-          </span>
+      {saveError && (
+        <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-danger-surface px-3 py-2 text-sm text-danger-text sm:mx-6">
+          <p role="alert">{saveStatus === 'saving' ? t('editor.footer.saving') : saveError}</p>
+          <Button type="button" variant="secondary" aria-disabled={saveStatus === 'saving'}
+            onClick={() => { if (saveStatus !== 'saving') void persistence.flush(); }}>
+            {language === 'es' ? 'Reintentar guardado' : 'Retry saving'}
+          </Button>
         </div>
       )}
 
@@ -901,22 +861,22 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
       <div className={`flex-1 min-h-0 flex overflow-hidden ${isLg ? 'flex-row' : 'flex-col'}`}>
         {readOnly && <PdfViewer cvId={cv.id} version={String(cv.updatedAt)} zoom={zoom} variant="sheet" />}
         {!readOnly && (showDocument || showSource) && (
-          <div data-cv-generating={liveGeneration ? 'true' : undefined} aria-busy={isStreaming} className={`h-full min-h-0 min-w-0 flex flex-col flex-1 relative ${showSource ? 'p-4 sm:p-6' : ''}`}>
+          <div data-cv-generating={isStreaming ? 'true' : undefined} aria-busy={isStreaming} className={`h-full min-h-0 min-w-0 flex flex-col flex-1 relative ${showSource ? 'p-4 sm:p-6' : ''}`}>
             {showDocument && (
-              <div className="contents" ref={node=>{ if (node) node.inert=Boolean(liveGeneration); }}>
+              <div className="contents" ref={node=>{ if (node) node.inert=Boolean(isStreaming); }}>
               <ResumeSheet
                 photoUrl={photoControl.photo.enabled ? photoControl.photo.url : null}
                 onPhotoChange={photoControl.choose}
                 photoBusy={photoControl.busy}
                 cvId={cv.id}
-                content={displayContent}
+                content={reviewContent}
                 fontFamily={fontFamily}
                 pageMargin={pageMargin}
                 scale={scale}
                 accentColor={accentColor}
                 zoom={zoom}
-                pageBreaks={liveGeneration ? null : pageBreaks}
-                onContentChange={liveGeneration ? () => {} : onEditorContent}
+                pageBreaks={pageBreaks}
+                onContentChange={isStreaming ? () => {} : onEditorContent}
                 setSaveStatus={setSaveStatus}
               />
               </div>
@@ -925,10 +885,10 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
               <MarkdownEditor
                 key={`${surface}-${contentVersion}`}
                 cvId={cv.id}
-                initialContent={displayContent}
+                initialContent={reviewContent}
                 originalContent={diffBase || undefined}
                 forcedMode={surface === 'diff' ? 'diff' : 'markdown'}
-                onContentChange={liveGeneration ? () => {} : onEditorContent}
+                onContentChange={isStreaming ? () => {} : onEditorContent}
                 saveStatus={saveStatus}
                 setSaveStatus={setSaveStatus}
                 isFullScreen={fullscreenPanel === 'editor'}
@@ -938,33 +898,11 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
                 onRevert={diffBase ? () => { void revertToBase(); } : undefined}
               />
             )}
-            {isStreaming && !displayContent.trim() && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center bg-white/90 dark:bg-canvas/95 backdrop-blur-md select-none z-50 transition-all duration-300">
-                <div className="relative mb-6">
-                  <div className="w-16 h-16 rounded-full border border-purple-500/20 flex items-center justify-center bg-purple-500/5 shadow-inner">
-                    <RefreshCw className="w-6 h-6 text-ai animate-spin stroke-[1.75]" />
-                  </div>
-                  <div className="absolute inset-0 w-16 h-16 rounded-full border-t-2 border-ai animate-pulse" />
-                </div>
-                
-                <h4 className="text-sm font-bold text-text mb-2 font-display uppercase tracking-wider">
-                  {language === 'es' ? 'Optimizando con IA Matchply' : 'Optimizing with Matchply AI'}
-                </h4>
-                
-                <p className="text-xs text-ai dark:text-purple-300 font-semibold tracking-wide h-6 flex items-center justify-center animate-pulse mb-3 font-display">
-                  {streamingStep || (language === 'es' ? 'Preparando el motor de Inteligencia Artificial...' : 'Preparing AI engine...')}
-                </p>
-                
-                <p className="text-[11px] text-slate-500 dark:text-text-muted font-light max-w-sm h-10 flex items-center justify-center leading-relaxed font-sans px-4 py-2 bg-control/5 dark:bg-white/5 rounded-xl border border-slate-500/10 dark:border-white/5 shadow-sm">
-                  {language === 'es' ? loadingTips[tipIndex] : loadingTipsEn[tipIndex]}
-                </p>
-              </div>
-            )}
           </div>
         )}
 
         {!readOnly && showReview && (
-          <div ref={node=>{ if (node) node.inert=Boolean(liveGeneration); }} className={`h-full min-h-0 overflow-hidden ${isLg ? 'w-[320px] xl:w-[360px] shrink-0' : 'flex-1'}`}>
+          <div ref={node=>{ if (node) node.inert=Boolean(isStreaming); }} className={`h-full min-h-0 overflow-hidden ${isLg ? 'w-[320px] xl:w-[360px] shrink-0' : 'flex-1'}`}>
             <EditorReviewRail
               cvId={cv.id}
               content={reviewContent}
@@ -1049,27 +987,6 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
           <span className="font-semibold text-sky-600 dark:text-sky-400">{t('editor.footer.lists')}</span>
         </div>
 
-        {/* Estado del Guardado */}
-        <div className="flex items-center gap-2">
-          {saveStatus === 'saved' && (
-            <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 stroke-[1.75]" />
-              {t(isGuest ? 'editor.footer.savedGuest' : 'editor.footer.saved')}
-            </span>
-          )}
-          {saveStatus === 'saving' && (
-            <span className="flex items-center gap-1.5 text-[10px] font-bold text-ai">
-              <RefreshCw className="w-3.5 h-3.5 text-ai animate-spin stroke-[1.75]" />
-              {t('editor.footer.saving')}
-            </span>
-          )}
-          {saveStatus === 'error' && (
-            <span className="flex items-center gap-1.5 text-[10px] font-bold text-rose-600 dark:text-rose-400">
-              <AlertCircle className="w-3.5 h-3.5 text-rose-500 stroke-[1.75]" />
-              {t('editor.footer.error')}
-            </span>
-          )}
-        </div>
       </footer>
       )}
       </div>

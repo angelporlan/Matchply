@@ -11,6 +11,7 @@ import ApplicationsTable from './ApplicationsTable';
 import LinkedInExtensionGuide from './LinkedInExtensionGuide';
 import ApplicationViewsMenu, { type ApplicationViewOption } from './ApplicationViewsMenu';
 import { setRowsFavoriteAction } from '@/app/dashboard/applications/crm-actions';
+import { RecordFeedback, type RecordNotice } from '@/components/crm/RecordFeedback';
 import { CrmPagination } from '@/components/crm/CrmControls';
 import ApplicationColumnHeaderMenu from './ApplicationColumnHeaderMenu';
 import ApplicationColumnsMenu from './ApplicationColumnsMenu';
@@ -43,7 +44,7 @@ import {
   type ApplicationViewConfig,
   type ApplicationViewFilters,
 } from '@/lib/application-views';
-import { Plus, X, Briefcase, Building2, Link, FileText, CheckCircle2, Search, ChevronLeft, ChevronRight, CalendarClock, Sparkles, Download, Star, Filter } from 'lucide-react';
+import { Plus, X, Briefcase, Building2, Link, FileText, CheckCircle2, Info, Search, ChevronLeft, ChevronRight, CalendarClock, Sparkles, Download, Star, Filter } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { useAiPromptDebug } from '@/components/ai/AiPromptDebugContext';
 import { OfferDetailsModalSkeleton } from '@/components/skeletons';
@@ -140,7 +141,9 @@ export default function ApplicationsClient({
   const favoriteBusy = useRef(false);
   const favoriteEpoch = useRef(0);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [pendingStatusId, setPendingStatusId] = useState<string | null>(null);
+  const [pendingStatusIds, setPendingStatusIds] = useState<string[]>([]);
+  const statusBusy = useRef(false);
+  const [statusNotice, setStatusNotice] = useState<RecordNotice | null>(null);
   const [isSavingView, setIsSavingView] = useState(false);
   const [offerToDelete, setOfferToDelete] = useState<ApplicationSummary | null>(null);
   const [isDeletingOffer, setIsDeletingOffer] = useState(false);
@@ -482,20 +485,39 @@ export default function ApplicationsClient({
     }
   };
 
-  const handleRowStatusChange = async (offer: ApplicationSummary, status: string) => {
-    const previous = localOffers;
-    setPendingStatusId(offer.id);
-    setLocalOffers((prev) => prev.map((item) => item.id === offer.id ? { ...item, status, updatedAt: new Date() } : item));
-    const result = await updateJobOfferStatus(offer.id, status);
-    setPendingStatusId(null);
-    if (result.error) {
-      setLocalOffers(previous);
-      showToast(t('applications.table.statusError'), 'info');
-      return;
+  const changeStatuses = async (ids: string[], status: string, offer?: ApplicationSummary) => {
+    if (statusBusy.current || !ids.length || !status) return;
+    statusBusy.current = true;
+    setPendingStatusIds(ids);
+    setStatusNotice(null);
+    const results = await Promise.allSettled(ids.map(id => updateJobOfferStatus(id, status)));
+    const failed = ids.filter((_, index) => {
+      const result = results[index];
+      return result.status === 'rejected' || Boolean(result.value.error);
+    });
+    const successful = new Set(ids.filter(id => !failed.includes(id)));
+    const es = language === 'es';
+    if (successful.size) {
+      setLocalOffers(previous => previous.map(item =>
+        successful.has(item.id) ? { ...item, status, updatedAt: new Date() } : item,
+      ));
+      setFavoriteReload(count => count + 1);
+      router.refresh();
     }
-    showToast(t('applications.table.statusUpdated'));
-    setFavoriteReload(count => count + 1);
-    router.refresh();
+    const label = t(`applications.columns.${status}.title`);
+    setStatusNotice({
+      id: offer?.id,
+      kind: failed.length ? 'error' : 'success',
+      message: failed.length
+        ? offer
+          ? (es ? `No se pudo cambiar el estado de «${offer.title}».` : `Could not update the status of “${offer.title}”.`)
+          : (es ? `${successful.size} actualizadas. ${failed.length} pendientes de guardar.` : `${successful.size} updated. ${failed.length} could not be saved.`)
+        : offer ? `${offer.title} · ${label}` : t('applications.table.bulkStatusUpdated').replace('{count}', String(successful.size)),
+      retry: failed.length ? () => { void changeStatuses(failed, status, offer); } : undefined,
+    });
+    statusBusy.current = false;
+    setPendingStatusIds([]);
+    if (!offer) setSelectedIds(current => new Set(Array.from(current).filter(id => !successful.has(id))));
   };
 
   const handleConfirmDeleteOffer = async () => {
@@ -511,24 +533,6 @@ export default function ApplicationsClient({
     setOfferToDelete(null);
     showToast(t('applications.table.deleted'));
     setFavoriteReload(count => count + 1);
-  };
-
-  const handleBulkStatusChange = async (status: string) => {
-    const ids = Array.from(selectedIds);
-    if (ids.length === 0 || !status) return;
-    const previous = localOffers;
-    setLocalOffers((prev) => prev.map((item) => selectedIds.has(item.id) ? { ...item, status, updatedAt: new Date() } : item));
-    const results = await Promise.all(ids.map((id) => updateJobOfferStatus(id, status)));
-    if (results.some((result) => result.error)) {
-      const failed = new Set(ids.filter((_, index) => results[index].error));
-      setLocalOffers(previous.map(item => !selectedIds.has(item.id) || failed.has(item.id) ? item : { ...item, status, updatedAt: new Date() }));
-      showToast(t('applications.table.statusError'), 'info');
-    } else {
-      showToast(t('applications.table.bulkStatusUpdated').replace('{count}', String(ids.length)));
-    }
-    setFavoriteReload(count => count + 1);
-    router.refresh();
-    setSelectedIds(new Set());
   };
 
   const handleCurateSelected = async () => {
@@ -598,6 +602,9 @@ export default function ApplicationsClient({
       end: Math.min(start + localOffers.length, filteredTotal),
     };
   }, [localOffers, filteredTotal, page, pageSize]);
+
+  const noticeInRow = statusNotice?.id && !grouping
+    && localOffers.some(offer => offer.id === statusNotice.id);
 
   const areAllSelectedFavorites = useMemo(() => {
     if (selectedIds.size === 0) return false;
@@ -817,6 +824,7 @@ export default function ApplicationsClient({
       </div>}
 
       <div className="w-full">
+          {statusNotice && !noticeInRow && <div className="mb-3"><RecordFeedback notice={statusNotice} /></div>}
           {selectedIds.size > 0 && (
             <div className="mb-3 flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-[12px] border border-ai/20 bg-ai/5 px-4 py-2.5 shadow-sm">
               <div className="flex items-center gap-2.5 flex-wrap">
@@ -849,7 +857,9 @@ export default function ApplicationsClient({
                 </button>
 
                 <ApplicationBulkStatusSelect
-                  onChange={(status) => void handleBulkStatusChange(status)}
+                  disabled={pendingStatusIds.length > 0}
+                  saving={pendingStatusIds.length > 0}
+                  onChange={status => void changeStatuses(Array.from(selectedIds), status)}
                 />
 
                 <Button
@@ -913,8 +923,9 @@ export default function ApplicationsClient({
             onToggleAll={handleToggleAll}
             onOpenDetails={handleOpenDetails}
             onDelete={setOfferToDelete}
-            onStatusChange={handleRowStatusChange}
-            pendingStatusId={pendingStatusId}
+            onStatusChange={(offer, status) => void changeStatuses([offer.id], status, offer)}
+            pendingStatusIds={pendingStatusIds}
+            statusNotice={noticeInRow ? statusNotice : null}
             hasActiveFilters={hasActiveFilters}
             onClearFilters={clearFilters}
             onNewApplication={() => setIsModalOpen(true)}
@@ -1137,13 +1148,14 @@ export default function ApplicationsClient({
 
       {/* Toast Flotante tras Curación Exitosa */}
       {curationToast && typeof document !== 'undefined' && createPortal(
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-bottom-5 fade-in duration-300">
+        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 motion-safe:animate-[workspace-fade-in_140ms_ease-out]">
           <div className="bg-text dark:bg-white text-canvas px-5 py-3 rounded-2xl shadow-2xl border border-white/10 dark:border-black/10 flex items-center gap-3 font-display text-xs font-bold">
-            <div className="w-6 h-6 rounded-full bg-action/20 text-success-text flex items-center justify-center shrink-0">
-              <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
+            <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-muted text-text">
+              {curationToast.type === 'success' ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> : <Info className="h-4 w-4" aria-hidden="true" />}
             </div>
-            <span>{curationToast.message}</span>
+            <span role="status">{curationToast.message}</span>
             <button
+              aria-label={t('common.close')}
               onClick={() => setCurationToast(null)}
               className="ml-2 text-white/50 dark:text-black/50 hover:text-white dark:hover:text-black"
             >

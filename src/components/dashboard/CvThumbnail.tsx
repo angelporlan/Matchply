@@ -55,7 +55,7 @@ export default function CvThumbnail({ cvId, version, className }: CvThumbnailPro
       <img
         src={dataUrl}
         alt=""
-        className={`w-full h-full object-cover object-top ${className ?? ''}`}
+        className={`workspace-thumbnail w-full h-full object-cover object-top ${className ?? ''}`}
       />
     );
   }
@@ -67,7 +67,7 @@ export default function CvThumbnail({ cvId, version, className }: CvThumbnailPro
         className={`w-full h-full flex flex-col items-center justify-center gap-1.5 bg-canvas text-text-muted ${className ?? ''}`}
       >
         <FileText className="w-4 h-4 stroke-[1.75]" aria-hidden="true" />
-        <span className="text-[10px] font-medium font-sans px-2 text-center leading-tight">
+        <span className="hidden text-xs font-medium px-2 text-center leading-tight sm:block">
           {t('dashboard.cvs.card.noPreview')}
         </span>
       </div>
@@ -75,7 +75,7 @@ export default function CvThumbnail({ cvId, version, className }: CvThumbnailPro
   }
 
   return (
-    <div ref={ref} className={`w-full h-full ${className ?? ''}`} aria-busy="true">
+    <div ref={ref} className={`w-full h-full ${className ?? ''}`} aria-hidden="true">
       <A4DocumentSkeleton compact className="w-full h-full" />
     </div>
   );

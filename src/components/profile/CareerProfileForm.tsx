@@ -200,6 +200,7 @@ export default function CareerProfileForm({
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { inspectOrExecutePrompt } = useAiPromptDebug();
 
@@ -357,7 +358,6 @@ export default function CareerProfileForm({
       });
       markCleanOnNext.current = true;
       setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 4000);
     } catch (err: any) {
       setError(err.message || 'Se aplicó el documento pero no se pudo guardar. Pulsa Guardar.');
     }
@@ -386,17 +386,17 @@ export default function CareerProfileForm({
 
   const handleSave = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (saving) return;
     setSaving(true);
-    setError(null);
+    setSaveError(null);
     setSavedSuccess(false);
     try {
       await persistProfile();
       setAutoFilled(false);
       setBaseline(fingerprint);
       setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 4000);
     } catch (err: any) {
-      setError(err.message || 'Error al guardar el perfil profesional.');
+      setSaveError(err.message || (language === 'es' ? 'No se pudo guardar el perfil.' : 'Could not save your profile.'));
     } finally {
       setSaving(false);
     }
@@ -505,11 +505,13 @@ export default function CareerProfileForm({
 
   const inputClass =
     'w-full rounded-[8px] bg-canvas border border-control px-3.5 py-2.5 text-sm text-text placeholder-text-muted focus:outline-none focus:border-ai min-h-11';
+  const showSaveBar = dirty || saving || savedSuccess || Boolean(saveError);
+  const es = language === 'es';
   const remoteOnly = preferredWorkplaces.length > 0 && preferredWorkplaces.every((item) => ['remote', 'remoto', 'teletrabajo'].includes(item.trim().toLowerCase()));
   const salaryChip = typeof salaryMin === 'number' && salaryMin > 0 ? Math.round(salaryMin) : null;
 
   return (
-    <div className={`space-y-6 max-w-5xl mx-auto ${dirty ? 'pb-28' : 'pb-16'}`}>
+    <div className={`space-y-6 max-w-5xl mx-auto ${showSaveBar ? 'pb-44' : 'pb-16'}`}>
       <InlineAllowance />
       <ProfileCompletenessBar
         dumpText={bio}
@@ -524,12 +526,6 @@ export default function CareerProfileForm({
         onActionClick={scrollToSection}
       />
 
-      {savedSuccess && (
-        <div className="p-4 rounded-[12px] bg-success-surface border border-success-text/20 text-success-text text-xs font-bold flex items-center gap-2">
-          <Check className="w-4 h-4 stroke-[1.75]" />
-          <span>Perfil guardado. La curación y la adaptación de CVs usarán este documento.</span>
-        </div>
-      )}
       {error && (
         <div className="p-4 rounded-[12px] bg-danger-surface border border-danger-text/20 text-danger-text text-xs font-bold flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 stroke-[1.75]" />
@@ -964,13 +960,18 @@ export default function CareerProfileForm({
         )}
       </form>
 
-      {dirty && (
-        <div className="fixed bottom-4 z-30 left-4 right-4 md:left-[calc(16rem+1rem)]">
-          <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 rounded-xl border border-control bg-surface px-4 py-3 shadow-xl">
-            <p className="text-sm font-medium text-text">Hay cambios sin guardar</p>
-            <Button type="button" variant="strong" onClick={() => handleSave()} disabled={saving} loading={saving}>
-              {!saving && <Save className="h-4 w-4" />}
-              {saving ? 'Guardando…' : 'Guardar'}
+      {showSaveBar && (
+        <div className="fixed inset-x-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 md:left-[calc(16rem+1rem)]">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-xl border border-control bg-surface px-4 py-3 shadow-dialog">
+            <p role={saveError ? 'alert' : 'status'} className={`min-w-0 flex-1 text-sm font-medium ${saveError ? 'text-danger-text' : !dirty && savedSuccess ? 'text-success-text' : 'text-text'}`}>
+              {saveError || (saving
+                ? (es ? 'Guardando perfil…' : 'Saving profile…')
+                : dirty ? (es ? 'Hay cambios sin guardar' : 'You have unsaved changes')
+                : (es ? 'Perfil guardado' : 'Profile saved'))}
+            </p>
+            <Button type="button" variant="strong" onClick={() => { if (dirty && !saving) void handleSave(); }} aria-disabled={saving || !dirty} loading={saving}>
+              {!saving && <Save className="h-4 w-4" aria-hidden="true" />}
+              {saveError ? (es ? 'Reintentar' : 'Retry') : (es ? 'Guardar' : 'Save')}
             </Button>
           </div>
         </div>

@@ -98,6 +98,7 @@ export default function EditorFormatBar({
   zoom,
   onZoomChange,
   saveLabel,
+  generationLabel,
   surface = 'document',
   onToggleMarkdown,
   hasDiff = false,
@@ -120,6 +121,7 @@ export default function EditorFormatBar({
   zoom: PdfZoom;
   onZoomChange: (zoom: PdfZoom) => void;
   saveLabel: string;
+  generationLabel?: string;
   surface?: 'document' | 'source' | 'diff';
   onToggleMarkdown?: () => void;
   hasDiff?: boolean;
@@ -454,10 +456,10 @@ export default function EditorFormatBar({
         )}
       </div>
 
-      {/* Estado de guardado / persistencia */}
-      <p className="shrink-0 text-xs text-text-muted font-medium ml-auto" aria-live="polite">
-        {saveLabel}
-      </p>
+      <div className="flex min-w-0 flex-wrap items-baseline justify-end gap-x-3 gap-y-1 text-xs font-medium">
+        <p role="status" aria-atomic="true" className={generationLabel ? 'min-w-0 text-ai-text' : 'sr-only'}>{generationLabel}</p>
+        <p className="text-text-muted" role="status">{saveLabel}</p>
+      </div>
     </div>
   );
 }

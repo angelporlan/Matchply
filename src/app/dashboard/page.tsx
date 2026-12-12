@@ -40,27 +40,19 @@ export default async function DashboardPage({ searchParams }: { searchParams?: {
   const availablePrompts = publicOptimizeModes();
 
   return (
-    <div className="relative overflow-x-hidden min-h-screen">
-      {/* Background blur */}
-      <div className="absolute top-[-10%] right-[-10%] w-[45%] h-[45%] rounded-full bg-ai/3 dark:bg-ai/5 blur-[130px] pointer-events-none" />
-      <div className="absolute bottom-[10%] left-[-10%] w-[40%] h-[40%] rounded-full bg-ai/3 dark:bg-ai/5 blur-[120px] pointer-events-none" />
-
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 relative">
-
-        {/* Sección de Currículums */}
-        <DashboardClient
-          extensionStoreUrl={chromeExtensionStoreUrl(process.env.CHROME_EXTENSION_STORE_URL)}
-          initialCvs={userCvs}
-          returnOfferId={returnOffer?.id}
-          importOfferMissing={searchParams?.importReturn === 'missing' || (searchParams?.importCv === '1' && !returnOffer)}
-          cvTargets={cvTargets}
-          isPremium={isPremium}
-          isGuest={isGuest}
-          guestCanDownloadPdf={guestCanDownloadPdf}
-          availablePrompts={availablePrompts || []}
-        />
-      </main>
-    </div>
+    <main className="mx-auto max-w-7xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:pt-7 lg:px-8">
+      <DashboardClient
+        extensionStoreUrl={chromeExtensionStoreUrl(process.env.CHROME_EXTENSION_STORE_URL)}
+        initialCvs={userCvs}
+        returnOfferId={returnOffer?.id}
+        importOfferMissing={searchParams?.importReturn === 'missing' || (searchParams?.importCv === '1' && !returnOffer)}
+        cvTargets={cvTargets}
+        isPremium={isPremium}
+        isGuest={isGuest}
+        guestCanDownloadPdf={guestCanDownloadPdf}
+        availablePrompts={availablePrompts || []}
+      />
+    </main>
   );
 }
 

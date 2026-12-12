@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordFeedback, type RecordNotice } from '@/components/crm/RecordFeedback';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import NextLink from 'next/link';
 import {
@@ -74,7 +75,8 @@ interface ApplicationsTableProps {
   onOpenDetails: (offer: ApplicationSummary) => void;
   onDelete: (offer: ApplicationSummary) => void;
   onStatusChange: (offer: ApplicationSummary, status: string) => void;
-  pendingStatusId: string | null;
+  pendingStatusIds: string[];
+  statusNotice: RecordNotice | null;
   hasActiveFilters: boolean;
   onClearFilters: () => void;
   onNewApplication: () => void;
@@ -108,7 +110,8 @@ export default function ApplicationsTable({
   onOpenDetails,
   onDelete,
   onStatusChange,
-  pendingStatusId,
+  pendingStatusIds,
+  statusNotice,
   hasActiveFilters,
   onClearFilters,
   onNewApplication,
@@ -233,8 +236,8 @@ export default function ApplicationsTable({
         return (
           <ApplicationStatusSelect
             status={offer.status}
-            saving={pendingStatusId === offer.id}
-            disabled={pendingStatusId === offer.id}
+            saving={pendingStatusIds.includes(offer.id)}
+            disabled={pendingStatusIds.length > 0}
             onChange={(status) => onStatusChange(offer, status)}
           />
         );
@@ -248,6 +251,8 @@ export default function ApplicationsTable({
         return (
           <NextLink
             href={`/editor/${offer.cvId}?offerId=${offer.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
             onClick={(event) => event.stopPropagation()}
             className="text-ai hover:underline truncate max-w-[200px] inline-block align-bottom"
             title={cvTitle || undefined}
@@ -327,6 +332,9 @@ export default function ApplicationsTable({
     </div>
   );
 
+  const feedback = (offer: ApplicationSummary) =>
+    statusNotice?.id === offer.id ? <RecordFeedback notice={statusNotice} /> : null;
+
   const renderRow = (offer: ApplicationSummary) => {
     const isSelected = selectedIds.has(offer.id);
     return (
@@ -347,6 +355,7 @@ export default function ApplicationsTable({
           item === 'actions' ? (
             <td key="actions" style={columnStyle('actions')} className="px-3 py-2.5 align-middle">
               {rowActions(offer)}
+              {feedback(offer)}
             </td>
           ) : (
             <td key={item} style={columnStyle(item)} className="px-3 py-2.5 align-middle">
@@ -542,8 +551,8 @@ export default function ApplicationsTable({
                   <div className="flex flex-wrap items-center gap-2 mt-2.5">
                     <ApplicationStatusSelect
                       status={offer.status}
-                      saving={pendingStatusId === offer.id}
-                      disabled={pendingStatusId === offer.id}
+                      saving={pendingStatusIds.includes(offer.id)}
+                      disabled={pendingStatusIds.length > 0}
                       onChange={(status) => onStatusChange(offer, status)}
                     />
                     <span className="text-[11px] text-text-muted">
@@ -555,6 +564,7 @@ export default function ApplicationsTable({
                       </span>
                     )}
                   </div>
+                  {feedback(offer)}
                   <div className="flex items-center justify-end mt-2">
                     {rowActions(offer, true)}
                   </div>
