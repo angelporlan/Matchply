@@ -63,10 +63,10 @@ export async function listUserApiTokens(userId: string): Promise<ApiTokenView[]>
 export async function createUserApiToken(userId: string, name: string, scopes: AgentScope[]) {
   return db.transaction(async tx => {
     await lockCvUser(tx, userId);
-    const { limits } = await getUserPlan(userId, tx);
-    if (!limits.apiKeys) throw new AgentApiError(403, 'subscription_required', 'Tu plan no permite claves de agente.');
+    const { limits, unlimitedUsage } = await getUserPlan(userId, tx);
+    if (!unlimitedUsage && !limits.apiKeys) throw new AgentApiError(403, 'subscription_required', 'Tu plan no permite claves de agente.');
     const [countRow] = await tx.select({ count: sql<number>`cast(count(*) as int)` }).from(userApiTokens).where(and(eq(userApiTokens.userId, userId), isNull(userApiTokens.revokedAt), sql`(${userApiTokens.expiresAt} is null or ${userApiTokens.expiresAt} > now())`));
-    if (countRow.count >= limits.apiKeys) throw new AgentApiError(400, 'too_many_keys', `Has alcanzado el límite de ${limits.apiKeys} claves activas. Revoca una para crear otra.`);
+    if (!unlimitedUsage && countRow.count >= limits.apiKeys) throw new AgentApiError(400, 'too_many_keys', `Has alcanzado el límite de ${limits.apiKeys} claves activas. Revoca una para crear otra.`);
     const generated = generateApiToken();
     const [created] = await tx.insert(userApiTokens).values({ userId, name, tokenHash: generated.tokenHash, lastChars: generated.lastChars, scopes }).returning(tokenColumns);
     return { token: generated.token, apiToken: toView(created, false) };

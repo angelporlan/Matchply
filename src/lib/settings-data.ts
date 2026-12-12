@@ -7,6 +7,7 @@ import type { ApiTokenView } from '@/lib/agent-api/scopes';
 import { listExtensionInstallations } from '@/lib/extension-auth';
 import { getResearchQuota } from '@/lib/research/queue';
 import { hasProAccess } from '@/lib/subscription';
+import { isUnlimitedAdmin } from '@/lib/plan-store';
 import type { SessionUser } from '@/lib/session';
 
 export type SettingsCvMeta = {
@@ -95,7 +96,7 @@ export async function loadProfileSettings(userId: string): Promise<ProfileSettin
 }
 
 export async function loadIntegrationsSettings(user: SessionUser): Promise<IntegrationsSettingsPayload> {
-  const isPremium = hasProAccess(user);
+  const isPremium = hasProAccess(user) || isUnlimitedAdmin(user);
   const [installations, quota, apiTokens] = await Promise.all([
     listExtensionInstallations(user.id),
     getResearchQuota(user.id),

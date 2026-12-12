@@ -26,6 +26,34 @@ test('page pushes land each broken line at the top of the next sheet', () => {
   ]);
 });
 
+test('one-page projects with empty date columns report no breaks', async () => {
+  const markdown = `# Synthetic Candidate
+
+## Proyectos propios
+
+### Matchply - SaaS de optimización de CVs con IA (Proyecto Greenfield en Producción)
+**2025 - Presente**
+matchply.com
+
+- Desarrollé un editor de CV con exportación a PDF.
+
+### Plugins WordPress
+- Desarrollé plugins integrados con pasarelas de pago.
+
+## Educación
+
+### Desarrollo de Aplicaciones Web
+Centro de Formación | 2022 - 2024
+`;
+  const { buffer, pageBreaks } = await generatePdfBuffer(markdown, {
+    fontFamily: 'helvetica',
+    pageMargin: 36,
+  });
+
+  assert.equal(countPdfPages(buffer), 1);
+  assert.deepEqual(pageBreaks, []);
+});
+
 test('PDF pages preserve the selected top and bottom margins', async () => {
   const margins: Array<{ top: number; bottom: number }> = [];
   const original = PDFDocument.prototype.addPage;

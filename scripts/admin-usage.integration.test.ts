@@ -102,6 +102,35 @@ test('only registered administrators can exceed plan usage while preserving acco
       const userId = await makeUser({ role: 'admin', accountStatus: 'suspended' });
       await assert.rejects(usage.beginUsage(userId, input('general')), /Unauthorized/);
     });
+    await t.test('free administrator has no CV storage or feature limits; reverting role restores limits', async () => {
+      const cvAccess = await import('@/lib/cv-access');
+      const { userPlanFeature } = await import('@/lib/plan-store');
+      const userId = await makeUser({ role: 'admin', subscriptionStatus: 'none' });
+      const plan = await getUserPlan(userId);
+      assert.equal(plan.limits.maxCvs, null);
+      assert.equal(plan.limits.maxBaseCvs, null);
+      assert.equal(plan.limits.maxAdaptedCvs, null);
+      assert.equal(await userPlanFeature(userId, 'advancedAi'), true);
+      assert.equal(await userPlanFeature(userId, 'agentApi'), true);
+
+      await cvAccess.createManualCvForUser(userId, { title: 'Base 1', content: 'Base 1' });
+      await cvAccess.createCvForUser(userId, { title: 'Base 2', content: 'Base 2', isBase: true });
+      for (let i = 1; i <= 3; i++) {
+        await cvAccess.createCvForUser(userId, { title: `Adapted ${i}`, content: `Adapted ${i}`, isBase: false });
+      }
+      const access = await cvAccess.getCvAccess(userId);
+      assert.equal(access.total, 5);
+      assert.equal(access.max, null);
+      assert.equal(access.activeIds.length, 5);
+      assert.deepEqual(access.readOnlyIds, []);
+
+      await db.update(users).set({ role: 'user' }).where(eq(users.id, userId));
+      const downgraded = await cvAccess.getCvAccess(userId);
+      assert.equal(downgraded.max, 3);
+      assert.equal(downgraded.activeIds.length, 3);
+      assert.equal(downgraded.readOnlyIds.length, 2);
+      await assert.rejects(cvAccess.createCvForUser(userId, { title: 'Blocked', content: 'Blocked', isBase: false }), codeIs('CV_LIMIT'));
+    });
   } finally {
     if (fixtures.length) await db.delete(users).where(inArray(users.id, fixtures));
     await pool.end();

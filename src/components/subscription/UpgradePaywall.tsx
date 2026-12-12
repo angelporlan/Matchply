@@ -37,7 +37,7 @@ export function UpgradePaywall({ source, compact = false, dismissible = false, a
     setDismissalKnown(true);
   }, [dismissKey, dismissible]);
   useEffect(() => {
-    if (!data?.firstValueAt || data.plan === 'pro' || dismissed || !dismissalKnown) return;
+    if (!data?.firstValueAt || data.plan === 'pro' || data.usage.general.unlimited || dismissed || !dismissalKnown) return;
     let active = true;
     void fetch('/api/monetization', { cache: 'no-store' }).then(async response => {
       if (!response.ok) throw new Error('PAYWALL_UNAVAILABLE');
@@ -45,13 +45,14 @@ export function UpgradePaywall({ source, compact = false, dismissible = false, a
       if (active) setPresentation(next);
     }).catch(() => { if (active) setPresentationFailed(true); });
     return () => { active = false; };
-  }, [data?.firstValueAt, data?.plan, dismissed, dismissalKnown]);
+  }, [data?.firstValueAt, data?.plan, data?.usage.general.unlimited, dismissed, dismissalKnown]);
   useEffect(() => {
     if (!presentation?.variant || exposed.current || dismissed || !dismissalKnown) return;
     exposed.current = true;
     recordPaywallEvent('paywall_view', source);
   }, [presentation, source, dismissed, dismissalKnown]);
   if (dismissible && (!dismissalKnown || dismissed)) return null;
+  if (data?.usage.general.unlimited && data.plan !== 'pro') return null;
   if (data?.plan === 'pro') return <ButtonLink href="/api/stripe/portal" variant="secondary">{t('plans.manage')}</ButtonLink>;
   if (data?.firstValueAt && !presentation && !presentationFailed) return <p role="status" className="text-sm text-text-muted">{t('plans.loading')}</p>;
   const copy = presentation?.variant ? renderPaywallCopy(presentation.copy[language], presentation.limits, prices) : null;

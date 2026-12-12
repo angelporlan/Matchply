@@ -6,7 +6,8 @@ import { AgentApiError } from '@/lib/agent-api/errors';
 export async function consumeApiPlanRate(userId: string, now = new Date()) {
   const windowStart = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
   return db.transaction(async tx => {
-    const { limits } = await getUserPlan(userId, tx);
+    const { limits, unlimitedUsage } = await getUserPlan(userId, tx);
+    if (unlimitedUsage) return;
     const cap = limits.apiRequestsPerMinute;
     if (cap === 0 || limits.apiKeys === 0) throw new AgentApiError(403, 'subscription_required', 'Tu plan no permite la API de agentes.');
     const result = await tx.execute(sql`INSERT INTO api_usage_window ("userId","windowStart",count) VALUES (${userId},${windowStart.toISOString()},1)

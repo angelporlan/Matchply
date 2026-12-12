@@ -16,6 +16,14 @@ MATCHPLY_API_TOKEN=... node mcp/dist/index.js
 
 `MATCHPLY_MCP_TRANSPORT=http` escucha solo en `127.0.0.1` y `MATCHPLY_MCP_PORT` (8787). No lo publiques.
 
+### Currículums y seguimiento
+
+- `matchply_export_cv_pdf` usa `cv:read`. Devuelve el identificador de exportación, el tamaño, el recuento de páginas y los saltos. Con `{"id":"<cv-id>","savePath":"~/Downloads/CV.pdf"}` guarda el PDF en el equipo que ejecuta MCP. La carpeta debe existir y el archivo se crea de forma exclusiva.
+- `matchply_create_cv` y `matchply_update_cv` aceptan `includeLayout: true` para incluir la paginación en la respuesta.
+- `matchply_delete_cv` usa `cv:write`. El borrado protege el CV base y los CVs que se están generando.
+- `matchply_application_command` usa `applications:write`. Para `schedule`, `postpone` y `complete`, pasa el `followupVersion` de la candidatura como `version`. Puedes asociar un PDF exportado con `{"id":"<candidatura-id>","action":"sent","exportId":"<export-id>"}`. Reutiliza el mismo UUID en `commandId` al reintentar un envío con los mismos datos.
+- `matchply_get_application_timeline` usa `applications:read` y devuelve hasta 20 eventos por página, empezando en `page: 0`.
+
 Ejemplo de `matchply_create_view`:
 
 ```json
