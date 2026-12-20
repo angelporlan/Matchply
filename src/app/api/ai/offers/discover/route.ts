@@ -8,6 +8,7 @@ import { aiUsageErrorResponse } from '@/lib/ai-usage-http';
 import { consumeRateLimit, RateLimitError } from '@/lib/rate-limit';
 import { log } from '@/lib/logger';
 import { enqueueDiscovery, latestDiscovery } from '@/lib/offer-discovery/service';
+import { parseDiscoveryCriteria } from '@/lib/offer-discovery/criteria';
 import { DiscoveryError } from '@/lib/offer-discovery/types';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,10 @@ function failure(error: unknown) {
   const usage = aiUsageErrorResponse(error);
   if (usage) return usage;
   if (error instanceof RateLimitError) return NextResponse.json({ error: 'DISCOVERY_RATE_LIMITED', code: 'DISCOVERY_RATE_LIMITED' }, { status: 429, headers });
-  if (error instanceof DiscoveryError) return NextResponse.json({ error: error.message, code: error.message }, { status: 503, headers });
+  if (error instanceof DiscoveryError) {
+    const status = error.message === 'DISCOVERY_INVALID_CRITERIA' ? 400 : error.message === 'DISCOVERY_REQUEST_CONFLICT' ? 409 : 503;
+    return NextResponse.json({ error: error.message, code: error.message }, { status, headers });
+  }
   log({ event: 'offer_discovery_request_failed', level: 'error', error });
   return NextResponse.json({ error: 'DISCOVERY_UNAVAILABLE', code: 'DISCOVERY_UNAVAILABLE' }, { status: 503, headers });
 }
@@ -47,14 +51,15 @@ export async function POST(req: NextRequest) {
     const host = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || req.headers.get('host') || requestUrl.host;
     if (origin && origin !== new URL(`${protocol}://${host}`).origin) return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers });
     const body = await req.json().catch(() => null);
-    if (!body || typeof body.requestId !== 'string' || !UUID.test(body.requestId) || Object.keys(body).some(key => key !== 'requestId')) {
+    if (!body || typeof body.requestId !== 'string' || !UUID.test(body.requestId) || Object.keys(body).some(key => !['requestId', 'criteria'].includes(key))) {
       return NextResponse.json({ error: 'INVALID_REQUEST_ID', code: 'INVALID_REQUEST_ID' }, { status: 400, headers });
     }
+    const criteria = parseDiscoveryCriteria(body.criteria);
     if (actor.kind === 'guest') {
       const ip = clientIpKey(req);
       consumeRateLimit(`ai:discovery-ip:${ip}`, 3, 10 * 60_000);
     }
-    const job = await enqueueDiscovery(actor.userId, { requestId: body.requestId }, actor.realUserId);
-    return NextResponse.json({ jobId: job.id }, { status: 202, headers });
+    const job = await enqueueDiscovery(actor.userId, { requestId: body.requestId, ...(criteria && { criteria }) }, actor.realUserId);
+    return NextResponse.json({ jobId: job.id, criteria: (job.result as { criteria?: unknown } | null)?.criteria }, { status: 202, headers });
   } catch (error) { return failure(error); }
 }

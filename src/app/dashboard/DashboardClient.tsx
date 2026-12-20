@@ -538,6 +538,9 @@ export default function DashboardClient({
           <Link href={`/editor/${principalCv.id}`} className="inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-sm font-semibold text-text hover:underline underline-offset-4">
             <span className="min-w-0 [overflow-wrap:anywhere]">{principalCv.title}</span><ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
           </Link>
+          <Link href="/dashboard/applications?discover=1" prefetch={false} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-text hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-focus">
+            <Search className="h-4 w-4" aria-hidden="true" />{t('offerDiscovery.withCv')}
+          </Link>
         </section>
       )}
 

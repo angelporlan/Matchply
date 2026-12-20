@@ -11,7 +11,7 @@ import {
   ArrowRight, 
   ArrowLeft, 
   AlertCircle,
-  FileCheck
+  FileCheck, Search
 } from 'lucide-react';
 import { createTryBaseCv } from '@/app/dashboard/actions';
 import Logo from '@/components/ui/Logo';
@@ -97,7 +97,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
   };
 
   /** Procesa la creación del CV. Si skipOffer es true, no adapta con IA y va directo al editor con su CV */
-  const handleProcess = async (skipOffer = false) => {
+  const handleProcess = async (skipOffer = false, discover = false) => {
     if (loading || processPending.current) return;
     setError(null);
 
@@ -140,7 +140,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
       // Si se salta la oferta: va directo al editor con su CV base
       if (skipOffer || !description) {
         sessionStorage.removeItem('matchply_optimize_params');
-        router.push(`/editor/${base.cvId}`);
+        router.push(discover ? '/dashboard/applications?discover=1' : `/editor/${base.cvId}`);
         return;
       }
 
@@ -479,6 +479,11 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
                   </Button>
                 )}
               </div>
+
+              {!hasJob && <Button type="button" variant="secondary" className="w-full" disabled={loading} onClick={() => handleProcess(true, true)}>
+                <Search className="h-4 w-4" aria-hidden="true" />
+                {t('offerDiscovery.withCv')}
+              </Button>}
 
               {/* Enlace explícito para saltar la oferta si el usuario ya escribió texto pero decide no adaptarla */}
               {hasJob && (

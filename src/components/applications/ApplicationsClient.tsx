@@ -164,6 +164,15 @@ export default function ApplicationsClient({
   const [isDiscoveryModalOpen, setIsDiscoveryModalOpen] = useState(false);
   const [discoveryMounted, setDiscoveryMounted] = useState(false);
 
+  useEffect(() => {
+    if (searchParams.get('discover') !== '1') return;
+    setDiscoveryMounted(true);
+    setIsDiscoveryModalOpen(true);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('discover');
+    router.replace(params.size ? `${pathname}?${params}` : pathname, { scroll: false });
+  }, [pathname, router, searchParams]);
+
 
   // Vistas guardadas, columnas y orden de la tabla
   const viewOptions = useMemo<ApplicationViewOption[]>(() => [
@@ -951,10 +960,16 @@ export default function ApplicationsClient({
       {discoveryMounted && <DiscoverOffersModal
         isOpen={isDiscoveryModalOpen}
         onClose={() => setIsDiscoveryModalOpen(false)}
+        onAdd={() => { setIsDiscoveryModalOpen(false); setIsModalOpen(true); }}
+        onCompare={() => {
+          setIsDiscoveryModalOpen(false);
+          if (!columns.includes('score')) setColumns(current => [...current, 'score']);
+          handleSetSort('score', 'desc');
+        }}
         onCompleted={(result) => {
           setFavoriteReload(count => count + 1);
           router.refresh();
-          showToast(result.added.length ? t(result.added.length === 1 ? 'offerDiscovery.completedOne' : 'offerDiscovery.completed', { count: result.added.length }) : t('offerDiscovery.empty'), result.added.length ? 'success' : 'info');
+          if (!isDiscoveryModalOpen) showToast(result.added.length ? t(result.added.length === 1 ? 'offerDiscovery.completedOne' : 'offerDiscovery.completed', { count: result.added.length }) : t('offerDiscovery.empty'), result.added.length ? 'success' : 'info');
         }}
       />}
 

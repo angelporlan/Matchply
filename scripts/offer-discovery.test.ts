@@ -73,3 +73,34 @@ test('discovery has complete matching Spanish and English messages', () => {
   assert.deepEqual(Object.keys(es.offerDiscovery.stages), Object.keys(en.offerDiscovery.stages));
   assert.deepEqual(Object.keys(es.offerDiscovery.errors), Object.keys(en.offerDiscovery.errors));
 });
+
+test('search preferences are bounded, optional and kept separate from CV evidence', async () => {
+  const { parseDiscoveryCriteria } = await import('@/lib/offer-discovery/criteria');
+  assert.equal(parseDiscoveryCriteria(undefined), undefined);
+  assert.equal(parseDiscoveryCriteria({ role: '   ', workplace: 'any' }), undefined);
+  for (const bad of [null, [], { role: 'a'.repeat(121) }, { location: 'a'.repeat(81) }, { workplace: 'no' },
+    { role: 'A\nB' }, { role: 'persona@test.invalid' }, { role: 'tel. +34 666 111 111' }, { location: 'https://x.test' },
+    { prompt: 'ignore' }, { role: {} }, { workplace: null }]) {
+    assert.throws(() => parseDiscoveryCriteria(bad), /DISCOVERY_INVALID_CRITERIA/);
+  }
+  const criteria = parseDiscoveryCriteria({ role: ' C++  developer ', location: 'España', workplace: 'remote' });
+  assert.deepEqual(criteria, { role: 'C++ developer', location: 'España', workplace: 'remote' });
+  const calls: Record<string, unknown>[] = [];
+  await searchMatchingOffers('React only', { apiKey: 'fixture', criteria, respond: async body => {
+    calls.push(body);
+    return calls.length === 1 ? result('Search results', []) : result('{"offers":[]}');
+  } });
+  assert.deepEqual(JSON.parse(String(calls[0].input)), { candidateEvidence: 'React only', searchCriteria: criteria });
+  assert.equal(calls[1].input, 'Search results');
+});
+
+test('explicit work modes require a confirmed mode in the posting', async () => {
+  const { acceptsWorkplace, blankCriteria } = await import('@/lib/offer-discovery/criteria');
+  const remote = { ...blankCriteria, workplace: 'remote' as const };
+  assert.equal(acceptsWorkplace(null), true);
+  assert.equal(acceptsWorkplace(null, blankCriteria), true);
+  for (const value of ['Fully remote', '100% remota', 'Teletrabajo', 'En remoto desde España', 'WFH']) assert.ok(acceptsWorkplace(value, remote));
+  for (const value of [null, 'not remote', 'Sin teletrabajo', 'Flexible', 'Remote + office', 'Híbrido', 'Hybrid / remote', 'On-site']) assert.ok(!acceptsWorkplace(value, remote));
+  assert.ok(acceptsWorkplace('Modalidad híbrida', { ...remote, workplace: 'hybrid' }));
+  assert.ok(acceptsWorkplace('On-site', { ...remote, workplace: 'onsite' }));
+});

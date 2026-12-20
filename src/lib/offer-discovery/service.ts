@@ -1,3 +1,4 @@
+import { acceptsWorkplace, parseDiscoveryCriteria } from './criteria';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { db } from '@/db';
@@ -43,7 +44,13 @@ export async function enqueueDiscovery(userId: string, payload: DiscoverOffersPa
     const [existing] = await tx.select().from(aiJobs).where(and(eq(aiJobs.userId, userId), eq(aiJobs.kind, 'discover_offers'),
       sql`${aiJobs.payload}->>'requestId' = ${payload.requestId}`,
     )).limit(1);
-    if (existing) return existing;
+    if (existing) {
+      const previous = parseDiscoveryCriteria((existing.payload as DiscoverOffersPayload).criteria);
+      if (JSON.stringify(previous) !== JSON.stringify(parseDiscoveryCriteria(payload.criteria))) {
+        throw new DiscoveryError('DISCOVERY_REQUEST_CONFLICT');
+      }
+      return existing;
+    }
     // Double clicks and independent tabs join the ongoing search.
     const [active] = await tx.select().from(aiJobs).where(and(eq(aiJobs.userId, userId), eq(aiJobs.kind, 'discover_offers'),
       inArray(aiJobs.status, ['queued', 'running']),
@@ -59,7 +66,7 @@ export async function enqueueDiscovery(userId: string, payload: DiscoverOffersPa
     const ref = { provider: 'openai' as const, model: DISCOVERY_MODEL };
     const [job] = await tx.insert(aiJobs).values({ id, userId, initiatedByUserId, kind: 'discover_offers', payload,
       usageOperationId: operation.id, resolvedAiConfig: { ...runtime, overrides: { ...runtime.overrides, matching: { free: ref, pro: ref } } },
-      status: 'queued', nextAttemptAt: new Date(), result: initialDiscoveryProgress(),
+      status: 'queued', nextAttemptAt: new Date(), result: initialDiscoveryProgress(payload.criteria),
     }).returning();
     return job;
   });
@@ -121,7 +128,11 @@ export async function publishDiscovery(job: AiJob, candidateHash: string, offers
         tldr: match.fitReason || null,
       }).onConflictDoNothing().returning({ id: jobOffers.id });
       if (created) {
-        result.added.push({ id: created.id, title: offer.title, company: offer.company, url: offer.url, score: match.score });
+        const matched = match.evidence.requirements
+          .filter(req => req.status === 'met' && req.candidateEvidence.length && req.name.length <= 60)
+          .map(req => req.name);
+        result.added.push({ id: created.id, title: offer.title, company: offer.company, url: offer.url, score: match.score,
+          location: offer.location, workplace: offer.workplace, matched: Array.from(new Set(matched)).slice(0, 3) });
         if (operation.bucket === 'discovery') await consumeUsageItem(tx, operation.id, created.id, result);
       }
       else result.duplicates++;
@@ -141,14 +152,17 @@ export async function processDiscovery(job: AiJob, signal: AbortSignal, dependen
   if (previous?.published) return previous;
   await requireUserFeature(job.userId, 'applications');
   const candidate = await loadCandidate(job.userId);
-  let progress = { ...initialDiscoveryProgress(), stage: 'searching' as const } as DiscoveryProgress;
+  const criteria = parseDiscoveryCriteria((job.payload as DiscoverOffersPayload).criteria);
+  let progress = { ...initialDiscoveryProgress(criteria), stage: 'searching' as const } as DiscoveryProgress;
   const save = async (stage: DiscoveryProgress['stage']) => {
     signal.throwIfAborted();
     progress = { ...progress, stage };
     if (!await saveAiJobProgress(job, progress)) throw new DiscoveryError('DISCOVERY_LEASE_LOST');
   };
   await save('searching');
-  const found = await (dependencies.search ?? searchMatchingOffers)(candidate.evidence.card, { signal });
+  const results = await (dependencies.search ?? searchMatchingOffers)(candidate.evidence.card, { signal, criteria });
+  const found = results.filter(offer => acceptsWorkplace(offer.workplace, criteria));
+  if (results.length !== found.length) progress.outsideWorkplace = results.length - found.length;
   signal.throwIfAborted();
   progress.found = found.length;
   const existing = await existingOfferKeys(job.userId, found);
