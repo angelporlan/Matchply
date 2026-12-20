@@ -36,8 +36,12 @@
       const expected = applicationIdentity(tab?.url);
       if (!tab?.id || !expected || new URL(tab.url).origin === base) return;
       const origin = new URL(base);
-      const candidates = await chrome.tabs.query({ currentWindow: true, url: origin.protocol + '//' + origin.hostname + '/dashboard/applications/offer/*' });
-      const sources = candidates.filter(t => t.id && new URL(t.url).origin === base);
+      const candidates = await chrome.tabs.query({ currentWindow: true, url: origin.protocol + '//' + origin.hostname + '/dashboard/applications*' });
+      const sources = candidates.filter(t => {
+        if (!t.id || !t.url) return false;
+        const url = new URL(t.url);
+        return url.origin === base && (url.pathname === '/dashboard/applications' || url.pathname.startsWith('/dashboard/applications/offer/'));
+      });
       if (sources.length > 15) {
         if (run !== epoch) return;
         panel.hidden = pairing.open = false;

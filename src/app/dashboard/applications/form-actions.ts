@@ -3,7 +3,7 @@
 import { headers } from 'next/headers';
 import { readPublicQuestions } from '@/lib/application-form/extract';
 import { type AnswerInput, type FormQuestion } from '@/lib/application-form/questions';
-import { changeAnswerMemory, listAnswerMemory, ownedFormOffer, prepareApplicationForm, saveApplicationForm } from '@/lib/application-form/store';
+import { changeAnswerMemory, listAnswerMemory, listPreparationOffers, ownedFormOffer, prepareApplicationForm, saveApplicationForm } from '@/lib/application-form/store';
 import { suggestFormDrafts } from '@/lib/application-form/suggest';
 import { consumeProductIp, consumeProductSession, type ProductRatePolicy } from '@/lib/product-rate-limit';
 import { publicErrorBody } from '@/lib/public-errors';
@@ -23,6 +23,10 @@ async function withApplicant<T>(work: (userId: string) => Promise<T>, policy: Pr
     if (failure.code === 'UNEXPECTED_ERROR') log({ event: 'application_form_failed', level: 'error', policy });
     return { success: false as const, ...failure };
   }
+}
+
+export async function getPreparationOffers(ids: string[]) {
+  return withApplicant(owner => listPreparationOffers(owner, ids));
 }
 
 export async function getFormAnswers(offerId: string, questions?: FormQuestion[], expectedUrl?: string) {

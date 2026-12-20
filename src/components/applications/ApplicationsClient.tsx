@@ -11,6 +11,10 @@ import ApplicationsTable from './ApplicationsTable';
 import LinkedInExtensionGuide from './LinkedInExtensionGuide';
 import ApplicationViewsMenu, { type ApplicationViewOption } from './ApplicationViewsMenu';
 import { setRowsFavoriteAction } from '@/app/dashboard/applications/crm-actions';
+import { getPreparationOffers } from '@/app/dashboard/applications/form-actions';
+import type { PreparationOffers } from './form/PreparationQueue';
+import { DISCOVERY_MAX_OFFERS } from '@/lib/offer-discovery/types';
+import { userErrorMessage } from '@/lib/user-errors';
 import { RecordFeedback, type RecordNotice } from '@/components/crm/RecordFeedback';
 import { CrmPagination } from '@/components/crm/CrmControls';
 import ApplicationColumnHeaderMenu from './ApplicationColumnHeaderMenu';
@@ -49,6 +53,7 @@ import { useAiPromptDebug } from '@/components/ai/AiPromptDebugContext';
 import { OfferDetailsModalSkeleton } from '@/components/skeletons';
 
 const AddOfferDialog = dynamic(() => import('./AddOfferDialog'), { ssr: false });
+const PreparationQueue = dynamic(() => import('./form/PreparationQueue'), { ssr: false });
 const CurateWithAiModal = dynamic(() => import('./CurateWithAiModal'), { ssr: false });
 const DiscoverOffersModal = dynamic(() => import('./DiscoverOffersModal'), { ssr: false });
 const JobOfferDetailsModal = dynamic(() => import('./JobOfferDetailsModal'), { ssr: false });
@@ -163,6 +168,10 @@ export default function ApplicationsClient({
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isDiscoveryModalOpen, setIsDiscoveryModalOpen] = useState(false);
   const [discoveryMounted, setDiscoveryMounted] = useState(false);
+  const [preparation, setPreparation] = useState<PreparationOffers | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [prepareIssue, setPrepareIssue] = useState('');
+  const prepareRequest = useRef(0);
 
   useEffect(() => {
     if (searchParams.get('discover') !== '1') return;
@@ -542,6 +551,30 @@ export default function ApplicationsClient({
     setFavoriteReload(count => count + 1);
   };
 
+  const closeDiscovery = () => {
+    prepareRequest.current++;
+    setPreparing(false);
+    setPrepareIssue('');
+    setIsDiscoveryModalOpen(false);
+  };
+  const prepareOffers = async (ids: string[]) => {
+    if (!ids.length || preparing) return;
+    const request = ++prepareRequest.current;
+    setPrepareIssue('');
+    setPreparing(true);
+    const fail = (message: string) => isDiscoveryModalOpen ? setPrepareIssue(message) : showToast(message, 'info');
+    try {
+      const result = await getPreparationOffers(ids);
+      if (request !== prepareRequest.current) return;
+      if (!result.success) { fail(userErrorMessage(result.code, language)); return; }
+      if (!result.value.length) { fail(t('applicationForm.none')); return; }
+      setPreparation(result.value);
+      setIsDiscoveryModalOpen(false);
+    } catch {
+      if (request === prepareRequest.current) fail(userErrorMessage('NETWORK_ERROR', language));
+    } finally { if (request === prepareRequest.current) setPreparing(false); }
+  };
+
   const handleCurateSelected = async () => {
     if (selectedIds.size === 0 || isPreparingMatch) return;
     const ids = Array.from(selectedIds);
@@ -843,6 +876,11 @@ export default function ApplicationsClient({
                   <span>{t('applications.table.bulk.matchWithAi')}</span>
                 </button>
 
+                <Button variant="secondary" size="sm" loading={preparing} onClick={() => void prepareOffers(Array.from(selectedIds))}>
+                  {selectedIds.size === 1 ? t('applicationForm.cta') : selectedIds.size > DISCOVERY_MAX_OFFERS
+                    ? t('applicationForm.sequenceLimit', { count: DISCOVERY_MAX_OFFERS }) : t('applicationForm.sequence')}
+                </Button>
+
                 <ApplicationBulkStatusSelect
                   disabled={pendingStatusIds.length > 0}
                   saving={pendingStatusIds.length > 0}
@@ -957,12 +995,19 @@ export default function ApplicationsClient({
         isPending={isDeletingOffer}
       />
 
+      {preparation && <PreparationQueue offers={preparation} onClose={() => setPreparation(null)} onFinish={() => {
+        setPreparation(null);
+        showToast(t('applicationForm.readyList'), 'info');
+      }} />}
       {discoveryMounted && <DiscoverOffersModal
         isOpen={isDiscoveryModalOpen}
-        onClose={() => setIsDiscoveryModalOpen(false)}
+        onClose={closeDiscovery}
+        preparing={preparing}
+        prepareIssue={prepareIssue}
+        onPrepare={ids => void prepareOffers(ids)}
         onAdd={() => { setIsDiscoveryModalOpen(false); setIsModalOpen(true); }}
         onCompare={() => {
-          setIsDiscoveryModalOpen(false);
+          closeDiscovery();
           if (!columns.includes('score')) setColumns(current => [...current, 'score']);
           handleSetSort('score', 'desc');
         }}

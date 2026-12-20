@@ -2,11 +2,13 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { applicationAnswers, applicationForms, cvs, jobOffers, users } from '@/db/schema';
 import { getCvAccess, lockCvUser } from '@/lib/cv-access';
-import { baseCvForAiColumns } from '@/lib/job-offer-queries';
+import { baseCvForAiColumns, currentMatchScore } from '@/lib/job-offer-queries';
+import { crmIds } from '@/lib/crm-service';
+import { DISCOVERY_MAX_OFFERS } from '@/lib/offer-discovery/types';
 import type { PlanDb } from '@/lib/plan-store';
 import { prepareRows } from './prepare';
 import {
-  canRemember, cleanAnswer, compatibleAnswer, manualOnly, questionKey, sanitizeQuestions,
+  canRemember, cleanAnswer, compatibleAnswer, manualOnly, memoryKeys, questionKey, sanitizeQuestions,
   type AnswerInput, type FormQuestion, type MemoryEntry, type PreparedForm, type StoredQuestion,
 } from './questions';
 
@@ -16,6 +18,18 @@ const memoryColumns = {
 };
 const pageSize = 10;
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
+/** Recheck ownership, status and current scores even if the search or selection is old.
+ * The queue contains no answers, CVs or descriptions. Read one form only as it is opened. */
+export async function listPreparationOffers(userId: string, ids: string[]) {
+  const selected = crmIds(ids);
+  return db.select({
+    id: jobOffers.id, title: jobOffers.title, company: jobOffers.company, url: jobOffers.url, score: currentMatchScore,
+  }).from(jobOffers).where(and(
+    eq(jobOffers.userId, userId), inArray(jobOffers.id, selected), eq(jobOffers.status, 'interested'),
+    sql`${jobOffers.livenessStatus} is distinct from 'expired'`,
+  )).orderBy(sql`${currentMatchScore} desc nulls last`, desc(jobOffers.updatedAt), desc(jobOffers.id)).limit(DISCOVERY_MAX_OFFERS);
+}
 
 export async function ownedFormOffer(userId: string, offerId: string, executor: PlanDb = db) {
   if (typeof offerId !== 'string' || !uuid.test(offerId)) throw new Error('OFFER_NOT_FOUND');
@@ -34,7 +48,7 @@ export async function formCandidate(userId: string, executor: PlanDb = db) {
 }
 
 async function memoriesFor(userId: string, questions: FormQuestion[], executor: PlanDb = db) {
-  const keys = questions.filter(item => canRemember(item.question)).map(item => questionKey(item.question));
+  const keys = Array.from(new Set(questions.filter(item => canRemember(item.question)).flatMap(item => memoryKeys(item.question))));
   if (!keys.length) return [];
   return executor.select(memoryColumns).from(applicationAnswers)
     .where(and(eq(applicationAnswers.userId, userId), inArray(applicationAnswers.questionKey, keys))).limit(keys.length);
@@ -82,7 +96,9 @@ export async function saveApplicationForm(userId: string, offerId: string, revis
         continue;
       }
       const key = questionKey(item.question);
-      const old = memories.find(m => questionKey(m.question) === key);
+      const matches = memories.filter(m => questionKey(m.question) === key);
+      const old = matches.find(m => m.id === memory?.id);
+      if (matches.length && !old) throw new Error('FORM_CHANGED');
       if (old?.id !== memory?.id || old?.revision !== memory?.revision) throw new Error('FORM_CHANGED');
       let saved = old;
       if (old && old.answer !== answer) {

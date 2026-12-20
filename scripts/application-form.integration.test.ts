@@ -10,7 +10,8 @@ test('application forms and answer memory stay private, editable and consistent 
   const { db, pool } = await import('@/db');
   const { users, jobOffers, cvs, applicationAnswers, applicationForms, usageOperations, planConfigs } = await import('@/db/schema');
   const { defaultPlanConfig } = await import('@/lib/plan-config');
-  const { changeAnswerMemory, listAnswerMemory, prepareApplicationForm, saveApplicationForm } = await import('@/lib/application-form/store');
+  const { changeAnswerMemory, listAnswerMemory, listPreparationOffers, prepareApplicationForm, saveApplicationForm } = await import('@/lib/application-form/store');
+  const { MATCH_PROMPT_VERSION } = await import('@/lib/matching/types');
   const { transferGuestCrm } = await import('@/lib/guest-crm-claim');
   const { eq, inArray } = await import('drizzle-orm');
   const [owner, other, guest, first, second, third, guestOffer] = Array.from({ length: 7 }, () => randomUUID());
@@ -24,6 +25,26 @@ test('application forms and answer memory stay private, editable and consistent 
     await db.insert(jobOffers).values([first,second,third,guestOffer].map(id => ({
       id, userId: id === third ? other : id === guestOffer ? guest : owner, company: 'Test ' + id, title: 'Frontend',
     })));
+    await t.test('review queues rank only current scores, skipping foreign, expired, archived and sent applications', async () => {
+      const fixtureIds = Array.from({ length: 5 }, () => randomUUID());
+      await db.insert(jobOffers).values(fixtureIds.map((id, i) => ({
+        id, userId: owner, title: 'Job ' + i, company: 'Test', scoreOverall: [92, 83, 91, 100, 99][i],
+        status: ['interested', 'interested', 'archived:interested', 'applied', 'interested'][i],
+        livenessStatus: i === 4 ? 'expired' : 'active',
+        matchInputHash: id, matchEvidence: { version: MATCH_PROMPT_VERSION, inputHash: id },
+        description: 'SENTINEL_DESCRIPTION', rawReport: 'SENTINEL_REPORT',
+      })));
+      const selected = [third, ...fixtureIds.slice().reverse(), first, ...fixtureIds];
+      const queue = await listPreparationOffers(owner, selected);
+      assert.deepEqual(queue.map(row => row.id), [fixtureIds[0], fixtureIds[1], first]);
+      assert.deepEqual(queue.map(row => row.score), [92, 83, null]);
+      assert.doesNotMatch(JSON.stringify(queue), /SENTINEL|matchEvidence|description|rawReport/);
+      assert.deepEqual(await listPreparationOffers(other, [first,second]), []);
+      await assert.rejects(listPreparationOffers(owner, ['bad-id']), /INVALID_IDS/);
+      await db.update(jobOffers).set({ matchInputHash: null }).where(eq(jobOffers.id, fixtureIds[0]));
+      assert.deepEqual((await listPreparationOffers(owner, fixtureIds)).map(item => item.score), [83, null]);
+      await db.delete(jobOffers).where(inArray(jobOffers.id, fixtureIds));
+    });
     await t.test('reads only the owner CV and does not persist a preview or consume credits', async () => {
       const prepared = await prepareApplicationForm(owner, first, questions);
       assert.equal(prepared.rows[0].answer, 'B2');
@@ -35,6 +56,22 @@ test('application forms and answer memory stay private, editable and consistent 
       await assert.rejects(saveApplicationForm(other, first, 0, [notice]), /OFFER_NOT_FOUND/);
       await assert.rejects(saveApplicationForm(owner, first, 0, [{ ...notice, question: 'Password' }]), /INVALID_INPUT/);
       await assert.rejects(saveApplicationForm(owner, first, 0, [{ ...notice, question: questions[2].question }]), /INVALID_INPUT/);
+    });
+    await t.test('old verbatim keys transfer across languages and ambiguous legacy answers stay pending', async () => {
+      const [legacy] = await db.insert(applicationAnswers).values({ userId: other, questionKey: 'question:cuánto tiempo de preaviso necesitas',
+        question: '¿Cuánto tiempo de preaviso necesitas?', answer: '2 semanas' }).returning();
+      const incoming = [{ question: 'What is your notice period?' }];
+      const known = await prepareApplicationForm(other, third, incoming);
+      assert.equal(known.rows[0].answer, '2 semanas');
+      assert.equal(known.rows[0].memory?.id, legacy.id);
+      await saveApplicationForm(other, third, 0, known.rows);
+      assert.equal((await listAnswerMemory(other, 0)).items.length, 1);
+      await db.insert(applicationAnswers).values({ userId: other, questionKey: 'question:notice period',
+        question: 'Notice period', answer: '30 días' });
+      assert.equal((await prepareApplicationForm(other, third, incoming)).rows[0].source, 'conflict');
+      assert.equal((await prepareApplicationForm(other, third)).rows[0].answer, '2 semanas');
+      await db.delete(applicationAnswers).where(eq(applicationAnswers.userId, other));
+      await db.delete(applicationForms).where(eq(applicationForms.userId, other));
     });
     await t.test('two tabs cannot overwrite one another and only confirmed reusable answers transfer', async () => {
       const inputs = [notice, { ...questions[2], answer: 'Mi respuesta para la primera empresa', remember: false }];

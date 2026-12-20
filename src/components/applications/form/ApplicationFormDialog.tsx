@@ -16,11 +16,16 @@ import {
 } from '@/lib/application-form/questions';
 import { AnswerEditor, inputClass } from './AnswerEditor';
 import AnswerMemory from './AnswerMemory';
+import ApplicationScoreBadge from '../ApplicationScoreBadge';
 
-type Props = { offerId: string; title: string; company: string; url: string | null; portalQuestions: FormQuestion[] | null; onClose: () => void };
+type Props = {
+  offerId: string; title: string; company: string; url: string | null;
+  portalQuestions: FormQuestion[] | null; onClose: () => void;
+  sequence?: { current: number; total: number; score: number | null; advance: () => void };
+};
 type Action = 'load' | 'read' | 'prepare' | 'draft' | 'save';
 
-export default function ApplicationFormDialog({ offerId, title, company, url, portalQuestions, onClose }: Props) {
+export default function ApplicationFormDialog({ offerId, title, company, url, portalQuestions, onClose, sequence }: Props) {
   const { t, language } = useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -33,12 +38,21 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
   const [needsPaste, setNeedsPaste] = useState(false);
   const autoAttempted = useRef(false);
   const [rows, setRows] = useState<AnswerRow[]>([]);
+  // Keep the portal order for copying, but put missing facts first for review.
+  // Freeze the order between imports so a field never moves while someone types in it.
+  const [priority, setPriority] = useState<Set<string>>(new Set());
+  const presentRows = useCallback((items: AnswerRow[]) => {
+    setRows(items);
+    setPriority(new Set(items.filter(r => !r.answer && r.source !== 'manual').map(r => questionKey(r.question))));
+  }, []);
+  const displayRows = rows.map((row, index) => ({ row, index, first: priority.has(questionKey(row.question)) }))
+    .sort((a, b) => Number(b.first) - Number(a.first));
   const [revision, setRevision] = useState(0);
   const [text, setText] = useState('');
   const [adding, setAdding] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [memory, setMemory] = useState(false);
-  const [discard, setDiscard] = useState(false);
+  const [discard, setDiscard] = useState<'close' | 'skip' | null>(null);
   const [issue, setIssue] = useState('');
   const [notice, setNotice] = useState('');
   const [copied, setCopied] = useState('');
@@ -50,6 +64,8 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
   const showInput = !rows.length || adding;
   const limitNotice = t('applicationForm.limit');
   const reviewed = !!ready && !!revision && !dirty && !busy && !failed && !discard && !memory && !adding;
+  const hasNext = sequence && sequence.current < sequence.total;
+  const saveAndContinue = hasNext && dirty && !portalQuestions && pending < 0 && !manual && ready > 0;
 
   useEffect(() => {
     if (!reviewed || !url) return;
@@ -90,13 +106,13 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
     };
   }, []);
 
-  const setForm = (form: PreparedForm) => {
-    setRows(form.rows);
+  const setForm = useCallback((form: PreparedForm) => {
+    presentRows(form.rows);
     setRevision(form.revision);
     setDirty(false);
     setAdding(false);
     aiRequest.current = null;
-  };
+  }, [presentRows]);
   const load = useCallback(async (signal?: AbortSignal) => {
     setBusy('load'); setIssue(''); setFailed(false);
     try {
@@ -106,7 +122,7 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
       setForm(result.value);
     } catch { if (!signal?.aborted) { setFailed(true); setIssue(userErrorMessage('NETWORK_ERROR', language)); } }
     finally { if (!signal?.aborted) setBusy(null); }
-  }, [offerId, language, url]);
+  }, [offerId, language, url, setForm]);
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal);
@@ -131,7 +147,7 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
           return;
         }
         if (result.value.revision !== revision) { setIssue(userErrorMessage('FORM_CHANGED', language)); return; }
-        setRows(result.value.rows);
+        presentRows(result.value.rows);
         setDirty(true);
         if (result.value.truncated) setNotice(limitNotice);
       } catch {
@@ -139,11 +155,12 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
       } finally { if (active) setReading(false); }
     }, 0);
     return () => { active = false; clearTimeout(timer); setReading(false); };
-  }, [busy, failed, revision, portalQuestions, url, dirty, text, memory, discard, offerId, language, limitNotice]);
+  }, [busy, failed, revision, portalQuestions, url, dirty, text, memory, discard, offerId, language, limitNotice, presentRows]);
 
   const close = () => {
     if (busy === 'save') return;
-    if (dirty || text.trim()) setDiscard(true);
+    if (discard) setDiscard(null);
+    else if (dirty || text.trim()) setDiscard('close');
     else onClose();
   };
   const focusRow = (index: number) => requestAnimationFrame(() => {
@@ -179,7 +196,7 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
       if (result.value.revision !== revision) { setIssue(userErrorMessage('FORM_CHANGED', language)); return; }
       const merged = mergeFormRows(rows, result.value.rows);
       if (merged.first === -1) { setNotice(t('applicationForm.duplicate')); return; }
-      setRows(merged.rows); setDirty(true); setNeedsPaste(false);
+      presentRows(merged.rows); setDirty(true); setNeedsPaste(false);
       if (!read && !incoming) setText('');
       setAdding(Boolean((read || incoming) && text.trim()));
       aiRequest.current = null;
@@ -203,6 +220,7 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
       const inputs = rows.map(({ question, answer, remember, options, memory }) => ({ question, answer, remember, options, memory }));
       const result = await confirmFormAnswers(offerId, revision, inputs);
       if (!result.success) { setIssue(userErrorMessage(result.code, language)); return; }
+      if (saveAndContinue) { sequence.advance(); return; }
       const saved = new Map(result.value.rows.map(row => [questionKey(row.question), row]));
       const refreshed = rows.map(row => row.source === 'manual' ? row : saved.get(questionKey(row.question)) ?? row);
       setForm({ revision: result.value.revision, rows: refreshed });
@@ -243,26 +261,35 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
   };
 
   return createPortal(<dialog ref={dialog}
+    data-matchply-offer-id={sequence ? offerId : undefined} data-matchply-offer-url={sequence && url ? url : undefined}
     data-matchply-reviewed={reviewed ? offerId : undefined} onCancel={event => { event.preventDefault(); close(); }}
     aria-labelledby="application-form-heading" className="m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-2xl overflow-hidden rounded-2xl border border-subtle bg-surface p-0 text-text shadow-dialog backdrop:bg-black/50">
     <div className="flex max-h-[calc(100dvh-1.5rem-2px)] min-w-0 flex-col">
-      <header className="flex shrink-0 items-start justify-between gap-2 border-b border-subtle px-4 py-3 sm:px-6 sm:py-4">
+      <header className="relative shrink-0 border-b border-subtle px-4 py-2 sm:px-6 sm:py-4">
         <div className="min-w-0">
-          <h2 id="application-form-heading" className="flex items-center gap-2 font-display text-base font-bold sm:text-lg">
+          <h2 id="application-form-heading" className="flex items-center gap-2 pr-12 font-display text-base font-bold sm:text-lg">
             <ClipboardList className="hidden h-5 w-5 shrink-0 sm:block" aria-hidden="true" />
             {t(memory ? 'applicationForm.memory' : 'applicationForm.title')}
           </h2>
-          <p className="mt-1 truncate text-sm text-text-muted">{company} · {title}</p>
+          <p className="mt-1 line-clamp-2 pr-12 text-sm text-text-muted [overflow-wrap:anywhere]">{company} · {title}</p>
+          {sequence && !memory && <div className="flex flex-wrap items-center gap-x-3 text-xs font-semibold">
+            <span>{t('applicationForm.position', { current: sequence.current, total: sequence.total })}</span>
+            {sequence.score !== null && <ApplicationScoreBadge score={sequence.score} />}
+            <a href={`/dashboard/applications/offer/${offerId}`} target="_blank" rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center gap-1 underline underline-offset-2">
+              {t('applicationForm.detail')}<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          </div>}
         </div>
-        <Button type="button" className="min-w-11 shrink-0 p-2" variant="ghost" disabled={busy === 'save'} onClick={close} aria-label={t('common.close')}>
-          <X className="h-5 w-5" aria-hidden="true" />
+        <Button type="button" className="absolute right-2 top-2 h-11 w-11 !p-2 sm:right-4 sm:top-4" variant="ghost" disabled={busy === 'save'} onClick={close} aria-label={t('common.close')}>
+          <X className="h-5 w-5 shrink-0" aria-hidden="true" />
         </Button>
       </header>
       {discard ? <div className="space-y-4 overflow-y-auto p-5">
-        <p>{t('applicationForm.discard')}</p>
+        <p>{t(discard === 'skip' ? 'applicationForm.skipDiscard' : 'applicationForm.discard')}</p>
         <div className="flex flex-wrap gap-3">
-          <Button type="button" variant="secondary" onClick={() => setDiscard(false)}>{t('applicationForm.keep')}</Button>
-          <Button type="button" variant="danger" onClick={onClose}>{t('applicationForm.exit')}</Button>
+          <Button type="button" variant="secondary" onClick={() => setDiscard(null)}>{t('applicationForm.keep')}</Button>
+          <Button type="button" variant="danger" onClick={discard === 'skip' ? sequence?.advance : onClose}>{t('applicationForm.exit')}</Button>
         </div>
       </div> : memory ? <AnswerMemory onReturn={() => setMemory(false)} onChange={memoryChanged} /> : <>
         <div ref={content} className="min-h-0 overflow-y-auto px-4 py-4 sm:px-6">
@@ -272,7 +299,7 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
               {!rows.length ? <p role="status" className="text-sm leading-6 text-text-muted">{t(needsPaste ? 'applicationForm.pasteHelp' : 'applicationForm.intro')}</p> :
                 <div className="flex flex-wrap items-center justify-between gap-x-3">
                   <p className="font-semibold">{t('applicationForm.progress', { ready, total: rows.length })}</p>
-                  {pending >= 0 ? <button type="button" className="min-h-11 text-sm font-semibold underline underline-offset-4" onClick={() => focusRow(pending)}>
+                  {pending >= 0 ? <button type="button" className="hidden min-h-11 text-sm font-semibold underline underline-offset-4 sm:block" onClick={() => focusRow(pending)}>
                     {t('applicationForm.pending')}
                   </button> : <p className="text-sm text-text-muted">{t(manual ? 'applicationForm.manual' : 'applicationForm.all')}</p>}
                 </div>}
@@ -306,7 +333,7 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
                 </Button>
                 <p className="text-xs leading-5 text-ai-text">{t('applicationForm.aiHelp')}</p><InlineAllowance />
               </div>}
-              {rows.map((row, index) => <AnswerEditor key={questionKey(row.question)} row={row} index={index} copied={copied === String(index)}
+              {displayRows.map(({ row, index }, position) => <AnswerEditor key={questionKey(row.question)} row={row} index={index} position={position} copied={copied === String(index)}
                 update={patch => update(index, patch)} remove={() => update(index, null)}
                 copy={() => void copy(row.answer, String(index))} />)}
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -320,22 +347,27 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
             </fieldset>
           </>}
         </div>
-        {(issue || notice || rows.length > 0 || (dirty && revision > 0)) && <footer className="max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto border-t border-subtle px-3 py-3 sm:px-6">
+        {(sequence || issue || notice || rows.length > 0 || (dirty && revision > 0)) && <footer className="max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto border-t border-subtle px-3 py-3 sm:px-6">
           {portalQuestions && !dirty && ready > 0 && !issue && <p className="text-sm text-text-muted">{t('applicationForm.returnToPortal')}</p>}
           {issue && <p role="alert" className="text-sm text-danger-text">{issue}</p>}
           {notice && <p role="status" className="text-sm font-medium text-success-text">{notice}</p>}
           {rows.length > 0 && !notice && !issue && <p className="text-xs leading-5 text-text-muted">{t(dirty && rows.some(r => r.remember) ? 'applicationForm.reuse' : 'applicationForm.unsent')}</p>}
-          {(rows.length > 0 || (dirty && revision > 0)) && <div className="flex flex-wrap justify-end gap-2">
+          {(sequence || rows.length > 0 || (dirty && revision > 0)) && <div className="flex flex-wrap justify-end gap-2">
+            {sequence && !saveAndContinue && (hasNext || !dirty) &&
+              <Button type="button" variant="ghost" disabled={!!busy} className="mr-auto px-2" onClick={() => {
+                if (dirty || text.trim()) setDiscard(hasNext ? 'skip' : 'close');
+                else sequence.advance();
+              }}>{t(!hasNext ? 'applicationForm.finish' : !dirty && ready ? 'applicationForm.nextOffer' : 'applicationForm.skip')}</Button>}
             {ready > 0 && <Button type="button" className="min-w-11 px-2 sm:px-4" aria-label={t(copied === 'all' ? 'applicationForm.copied' : 'applicationForm.copyAll')} disabled={!!busy} variant="secondary" onClick={() => void copy(
               rows.filter(row => row.answer.trim()).map(row => row.question + '\n' + row.answer).join('\n\n'), 'all')}>
               {copied === 'all' ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
               <span className="hidden sm:inline">{t(copied === 'all' ? 'applicationForm.copied' : 'applicationForm.copyAll')}</span>
             </Button>}
             {dirty ? <Button type="button" className="flex-1 px-2 sm:flex-initial sm:px-4" loading={busy === 'save'} disabled={!!busy || !!text.trim()} onClick={() => void save()}>
-              {t(rows.length ? 'applicationForm.save' : 'applicationForm.clear')}
-            </Button> : url ? <a href={url} target="_blank" rel="noopener noreferrer" className="btn-raised flex-1 sm:flex-initial">
+              {t(saveAndContinue ? 'applicationForm.saveNext' : rows.length ? 'applicationForm.save' : 'applicationForm.clear')}
+            </Button> : url && rows.length > 0 ? <a href={url} target="_blank" rel="noopener noreferrer" className="btn-raised flex-1 sm:flex-initial">
               {t('applicationForm.visit')}<ExternalLink className="h-4 w-4" aria-hidden="true" />
-            </a> : <Button type="button" className="flex-1 sm:flex-initial" onClick={close}>{t('common.close')}</Button>}
+            </a> : !sequence && <Button type="button" className="flex-1 sm:flex-initial" onClick={close}>{t('common.close')}</Button>}
           </div>}
         </footer>}
       </>}

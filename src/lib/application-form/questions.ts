@@ -30,19 +30,40 @@ function cleanLabel(value: string) {
     .replace(/\s+/g, ' ').trim();
 }
 
+// Earlier confirmations used the exact label as their database key. Keep all known spellings
+// searchable through the same user/key index, without scanning or rewriting someone's memory.
+const aliases: Record<string, string[]> = {
+  'field:given-name': ['nombre de pila', 'first name', 'given name'],
+  'field:family-name': ['apellidos', 'last name', 'family name', 'surname'],
+  'field:phone': ['contact number'],
+  'field:mobile': ['móvil', 'teléfono móvil', 'número de móvil', 'número de teléfono móvil', 'mobile',
+    'mobile number', 'mobile phone', 'mobile phone number', 'cell phone', 'cell phone number'],
+  'question:plazo de preaviso': [
+    ...['', 'cuál es tu ', 'indica tu ', 'tu '].flatMap(prefix =>
+      ['preaviso', 'plazo de preaviso', 'período de preaviso', 'tiempo de preaviso'].map(label => prefix + label)),
+    'cuánto preaviso necesitas', 'cuánto tiempo de preaviso necesitas', 'cuánto preaviso tienes', 'cuánto tiempo de preaviso tienes',
+    'notice period', 'your notice period', 'what is your notice period', "what's your notice period",
+    'how much notice do you need', 'how much notice do you have to give',
+  ],
+};
+const aliasKeys = new Map(Object.entries(aliases).flatMap(([key, labels]) => labels.map(label => [plainLabel(label), key] as const)));
+
+export function memoryKeys(question: string) {
+  const key = questionKey(question);
+  const variants = aliases[key] ?? [];
+  return Array.from(new Set([key, ...variants.flatMap(label => ['question:' + label, 'question:' + plainLabel(label)])]));
+}
+
 /** Only equivalent, unqualified prompts may share a key. Preserve units, negations, countries and skill names. */
 export function questionKey(raw: string): string {
   const exact = cleanLabel(raw).normalize('NFC').toLowerCase().replace(/^¿\s*/, '').replace(/[?:\s]+$/, '');
   const plain = plainLabel(exact);
+  const alias = aliasKeys.get(plain);
+  if (alias) return alias;
   if (/^(?:nivel de ingles|(?:cual es tu |indica tu |que )nivel de ingles(?: tienes)?|english (?:level|proficiency(?: level)?)|what is your (?:level of english|english (?:level|proficiency)))$/.test(plain)) return 'field:english';
   if (/^(?:nombre (?:completo|y apellidos)|full name|your full name)$/.test(plain)) return 'field:name';
-  if (/^(?:nombre de pila|first name|given name)$/.test(plain)) return 'field:given-name';
-  if (/^(?:apellidos|last name|family name|surname)$/.test(plain)) return 'field:family-name';
-  // Use one stable key for an unqualified notice period. Never merge dates, amounts, or specified units.
-  if (/^(?:(?:cual es tu |indica tu |tu )?(?:(?:plazo|periodo|tiempo) de )?preaviso|cuanto (?:tiempo de )?preaviso (?:necesitas|tienes)|(?:what(?: is|'s) your |your )?notice period|how much notice do you (?:need|have to give))$/.test(plain)) return 'question:plazo de preaviso';
   if (/^(?:tu |your )?(?:e-?mail(?: address)?|correo(?: electronico)?|direccion de correo electronico)$/.test(plain)) return 'field:email';
-  if (/^(?:telefono(?: de contacto)?|numero de telefono|phone(?: number)?|contact number)$/.test(plain)) return 'field:phone';
-  if (/^(?:movil|telefono movil|numero de (?:telefono )?movil|mobile(?: phone)?(?: number)?|cell phone(?: number)?)$/.test(plain)) return 'field:mobile';
+  if (/^(?:telefono(?: de contacto)?|numero de telefono|phone(?: number)?)$/.test(plain)) return 'field:phone';
   if (/^(?:linkedin(?: profile)?(?: url)?|url de (?:tu )?(?:perfil de )?linkedin|perfil de linkedin)$/.test(plain)) return 'field:linkedin';
   if (/^(?:github(?: profile)?(?: url)?|url de (?:tu )?github|perfil de github)$/.test(plain)) return 'field:github';
   if (/^(?:anos de experiencia (?:profesional )?total(?:es)?|cuantos anos de experiencia (?:profesional )?tienes en total|total years of (?:professional )?experience)$/.test(plain)) return 'field:years';

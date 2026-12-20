@@ -14,8 +14,9 @@ import { InlineAllowance } from '@/components/subscription/InlineAllowance';
 
 type DiscoveryJob = { id: string; status: string; result: DiscoveryProgress | null; lastError: string | null };
 
-export default function DiscoverOffersModal({ isOpen, onClose, onCompleted, onAdd, onCompare }: {
+export default function DiscoverOffersModal({ isOpen, onClose, onCompleted, onAdd, onCompare, onPrepare, preparing, prepareIssue }: {
   isOpen: boolean; onCompare: () => void; onAdd: () => void; onClose: () => void; onCompleted: (result: DiscoveryProgress) => void;
+  onPrepare: (ids: string[]) => void; preparing: boolean; prepareIssue: string;
 }) {
   const { t } = useLanguage();
   const [criteria, setCriteria] = useState<DiscoveryCriteria>(blankCriteria);
@@ -147,7 +148,7 @@ export default function DiscoverOffersModal({ isOpen, onClose, onCompleted, onAd
     <dialog ref={node => { if (node && !node.open) node.showModal(); }}
       onCancel={event => { event.preventDefault(); onClose(); }}
       aria-labelledby="offer-discovery-title" aria-describedby="offer-discovery-help"
-      className="w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto max-h-[calc(100dvh_-_2rem)] p-0 rounded-xl border border-subtle bg-surface text-text shadow-xl backdrop:bg-black/50">
+      className={`w-[calc(100%_-_2rem)] ${showResults ? 'max-w-2xl' : 'max-w-xl'} overflow-y-auto max-h-[calc(100dvh_-_2rem)] p-0 rounded-xl border border-subtle bg-surface text-text shadow-xl backdrop:bg-black/50`}>
       <div className="p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <h2 id="offer-discovery-title" className="font-display text-xl font-bold flex items-center gap-2">
@@ -223,12 +224,17 @@ export default function DiscoverOffersModal({ isOpen, onClose, onCompleted, onAd
             </a>
           </li>)}
         </ul>}
-        <div className="flex flex-col sm:flex-row sm:justify-end gap-3 mt-6">
+        {showResults && progress.added.length > 1 && <p className="mt-4 text-sm text-text-muted">{t('applicationForm.sequenceHelp')}</p>}
+        {showResults && prepareIssue && <p role="alert" className="mt-2 text-sm text-danger-text">{prepareIssue}</p>}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:justify-end gap-3 mt-6">
           {!showResults && <Button variant="secondary" onClick={onClose}>{t('offerDiscovery.close')}</Button>}
-          {showResults && <Button variant="secondary" onClick={() => { setEditing(true); requestAnimationFrame(() => roleField.current?.focus()); }}>
+          {showResults && <Button variant="ghost" disabled={preparing} className="px-2" onClick={() => { setEditing(true); requestAnimationFrame(() => roleField.current?.focus()); }}>
             {t('offerDiscovery.searchAgain')}
           </Button>}
-          {showResults && <Button onClick={onCompare}>{t('offerDiscovery.compare')}</Button>}
+          {showResults && <Button variant="secondary" className="px-3" disabled={preparing} onClick={onCompare}>{t('offerDiscovery.compare')}</Button>}
+          {showResults && <Button loading={preparing} className="px-3" onClick={() => onPrepare(progress.added.map(offer => offer.id))}>
+            {t(progress.added.length === 1 ? 'applicationForm.cta' : 'applicationForm.sequence')}
+          </Button>}
           {showForm && <Button type="submit" form="discovery-form" variant="ai">
             <Search className="w-4 h-4 stroke-[1.75]" aria-hidden="true" />
             {t('offerDiscovery.start')}

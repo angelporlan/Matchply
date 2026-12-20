@@ -151,7 +151,23 @@ test('unpaired popup moves only labels into the open job, reviews choices, fills
     await expect(popup.locator('#formHint')).toContainText('No se pudo completar');
     await expect(job.locator('[name=notice]')).toHaveValue('');
     await expect(job.locator('[name=email]')).toHaveValue('');
-    await app.reload();
+    // On the board, the popup must be bound to the open preparation step only.
+    await app.goto('/dashboard/applications');
+    await app.getByRole('checkbox', { name: 'Seleccionar Demo role' }).check();
+    await app.getByRole('button', { name: 'Preparar respuestas' }).click({ timeout: 10_000 });
+    await expect(dialog).toHaveAttribute('data-matchply-reviewed', id);
+    await open();
+    await press('#formRead');
+    await expect(popup.locator('#formChoices')).toContainText('ana@example.test');
+    await dialog.getByRole('button', { name: 'Terminar' }).click();
+    await expect(dialog).toBeHidden();
+    await job.bringToFront();
+    await press('#formFill');
+    await expect(popup.locator('#formHint')).toContainText('No se pudo completar');
+    await expect(job.locator('[name=email]')).toHaveValue('');
+    await open();
+    await expect(popup.locator('#formPanel')).toBeHidden();
+    await app.goto('/dashboard/applications/offer/' + id);
     await app.getByRole('button', { name: 'Preparar respuestas' }).click();
     await expect(dialog).toHaveAttribute('data-matchply-reviewed', id);
     await open();

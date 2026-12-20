@@ -59,17 +59,19 @@ export function candidateFacts({ cv, profile }: CandidateContext): Record<string
 }
 
 export function prepareRows(questions: StoredQuestion[], memories: MemoryEntry[], context: CandidateContext): AnswerRow[] {
-  const saved = new Map(memories.map(m => [questionKey(m.question), m]));
+  const saved = memories.map(item => ({ key: questionKey(item.question), item }));
   const facts = candidateFacts(context);
   return questions.map(({ question, options, answer, memoryId }): AnswerRow => {
     const base = { question, ...(options?.length && { options }), answer: '', remember: false };
     if (manualOnly(question)) return { ...base, source: 'manual' };
     const key = questionKey(question);
-    const memory = canRemember(question) ? saved.get(key) : undefined;
+    const matches = canRemember(question) ? saved.filter(row => row.key === key).map(row => row.item) : [];
+    const memory = memoryId ? matches.find(item => item.id === memoryId) : matches.length === 1 ? matches[0] : undefined;
     const ref = memory ? { id: memory.id, revision: memory.revision } : undefined;
     if (answer !== undefined) return { ...base, memory: ref, answer, source: answer ? 'saved' : 'empty' };
     // A forgotten answer must not silently reappear from a newer record or from the CV.
     if (memoryId && memory?.id !== memoryId) return { ...base, source: 'empty', memory: ref };
+    if (!memoryId && matches.length > 1) return { ...base, source: 'conflict' };
     const suggestion = memory ? { answer: memory.answer, source: 'memory' as const } : facts[key];
     const compatible = suggestion && compatibleAnswer(suggestion.answer, options);
     if (suggestion && !compatible) return { ...base, source: 'conflict', memory: ref };

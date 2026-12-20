@@ -32,7 +32,10 @@
     if (!target) return null;
     const offerId = target.dataset.matchplyOfferId;
     const url = target.dataset.matchplyOfferUrl;
-    if (!offerId || location.pathname !== '/dashboard/applications/offer/' + offerId) return null;
+    const sameJob = () => location.pathname === '/dashboard/applications/offer/' + offerId ||
+      (location.pathname === '/dashboard/applications' && target.matches('dialog[open][data-matchply-offer-id]') &&
+        target.dataset.matchplyOfferId === offerId);
+    if (!offerId || !sameJob()) return null;
     const dialog = document.querySelector('dialog[open][data-matchply-reviewed]');
     const reviewed = !!dialog && dialog.dataset.matchplyReviewed === offerId;
     if (action === 'inspect') return { offerId, url, reviewed };
@@ -59,7 +62,7 @@
         if (window.dispatchEvent(new CustomEvent('matchply:verify-answers', { cancelable: true, detail: eventName }))) done();
       });
       if (!confirmed || !dialog.isConnected || !dialog.open || dialog.dataset.matchplyReviewed !== offerId ||
-          !target.isConnected || target.dataset.matchplyOfferUrl !== url || location.pathname !== '/dashboard/applications/offer/' + offerId) return null;
+          !target.isConnected || target.dataset.matchplyOfferUrl !== url || !sameJob()) return null;
     }
     const clean = value => String(value).normalize('NFC').trim().replace(/\s+/g, ' ')
       .replace(/^¿\s*/, '').replace(/[?:*\s]+$/, '').toLocaleLowerCase();
