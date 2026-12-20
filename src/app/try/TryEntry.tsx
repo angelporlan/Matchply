@@ -23,6 +23,9 @@ import type { ImportedOffer } from '@/lib/offer-import/types';
 import { trialCvMarkdown } from '@/lib/try-entry';
 import { trackUmamiConversion } from '@/components/analytics/UmamiTracker';
 import { InlineAllowance } from '@/components/subscription/InlineAllowance';
+import { saveOffer } from '@/components/applications/saveOffer';
+
+type TrialAction = 'create' | 'adapt' | 'match' | 'discover';
 
 export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreUrl?: string | null }) {
   const { t, language } = useLanguage();
@@ -43,7 +46,9 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
   const [file, setFile] = useState<File | null>(null);
   const [importedOffer, setImportedOffer] = useState<ImportedOffer | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadingMode, setLoadingMode] = useState<'create' | 'adapt'>('adapt');
+  const [loadingMode, setLoadingMode] = useState<TrialAction>('adapt');
+  const matchRequest = useRef<string | null>(null);
+  const [savedOfferId, setSavedOfferId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fileSizeKb = file ? Math.round(file.size / 1024) : 0;
@@ -96,8 +101,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
     setStep(1);
   };
 
-  /** Procesa la creación del CV. Si skipOffer es true, no adapta con IA y va directo al editor con su CV */
-  const handleProcess = async (skipOffer = false, discover = false) => {
+  const handleProcess = async (action: TrialAction) => {
     if (loading || processPending.current) return;
     setError(null);
 
@@ -107,11 +111,12 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
       return;
     }
 
-    const description = skipOffer ? '' : importedOffer?.jobDescription.trim() || '';
+    const description = importedOffer?.jobDescription.trim() || '';
+    if ((action === 'match' || action === 'adapt') && !description) return;
 
     processPending.current = true;
     setLoading(true);
-    setLoadingMode(skipOffer || !description ? 'create' : 'adapt');
+    setLoadingMode(action);
 
     try {
       let raw = cvText;
@@ -137,15 +142,29 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
       if (!base.success || !base.cvId) throw new Error(base.error || t('try.entry.errors.generic'));
       trackUmamiConversion('cv_imported', { method: file ? 'pdf' : 'text' }, sourceDraft.current.id);
 
-      // Si se salta la oferta: va directo al editor con su CV base
-      if (skipOffer || !description) {
+      if (action === 'create' || action === 'discover') {
         sessionStorage.removeItem('matchply_optimize_params');
-        router.push(discover ? '/dashboard/applications?discover=1' : `/editor/${base.cvId}`);
+        router.push(action === 'discover' ? '/dashboard/applications?discover=1' : `/editor/${base.cvId}`);
         return;
       }
 
-      // Si hay oferta: adapta el CV con la IA
       const identity = importedOffer!;
+      if (action === 'match') {
+        sessionStorage.removeItem('matchply_optimize_params');
+        const result = await saveOffer({
+          title: identity.jobTitle, company: identity.company, description, url: identity.url, platform: identity.platform,
+        }, matchRequest.current ??= crypto.randomUUID(), true, savedOfferId);
+        if (result.status === 'failed') {
+          setSavedOfferId(result.id);
+          setError(userErrorMessage(result.code, language, 'SAVE_FAILED'));
+          processPending.current = false;
+          setLoading(false);
+          return;
+        }
+        router.push(result.status === 'analyzing' ? result.href : `/dashboard/applications/offer/${result.id}`);
+        return;
+      }
+
       sessionStorage.setItem('matchply_optimize_params', JSON.stringify({
         baseCvId: base.cvId,
         requestId: crypto.randomUUID(),
@@ -313,7 +332,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
 
                 <button
                   type="button"
-                  onClick={() => handleProcess(true)}
+                  onClick={() => handleProcess('create')}
                   disabled={loading}
                   className="w-full text-xs font-semibold text-text-muted hover:text-text py-2 flex items-center justify-center gap-1.5 transition-colors"
                 >
@@ -368,7 +387,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
                       </Button>
                       <button
                         type="button"
-                        onClick={() => handleProcess(true)}
+                        onClick={() => handleProcess('create')}
                         disabled={loading}
                         className="w-full text-xs font-semibold text-text-muted hover:text-text py-1.5 flex items-center justify-center gap-1.5"
                       >
@@ -427,8 +446,13 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
             </div>
 
             <div className="mb-5">
-              <div className="mb-3"><InlineAllowance /></div>
-              <OfferUrlImport value={importedOffer} onChange={setImportedOffer} disabled={loading} extensionStoreUrl={extensionStoreUrl} />
+              <div className="mb-3"><InlineAllowance compact /></div>
+              <OfferUrlImport value={importedOffer} onChange={offer => {
+                matchRequest.current = null;
+                setSavedOfferId(null);
+                setError(null);
+                setImportedOffer(offer);
+              }} disabled={loading} extensionStoreUrl={extensionStoreUrl} />
             </div>
 
             {error && (
@@ -438,7 +462,18 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
               </div>
             )}
 
-            {/* Acciones del Paso 2 */}
+            {savedOfferId && <Link className="mb-2 inline-flex min-h-11 items-center text-sm font-semibold underline" href={`/dashboard/applications/offer/${savedOfferId}`}>
+              {t('applications.table.actions.openOffer')}
+            </Link>}
+            {hasJob && <div className="mb-4 space-y-2 border-b border-subtle pb-4">
+              <Button type="button" className="w-full" variant="secondary" disabled={loading}
+                loading={loading && loadingMode === 'match'} onClick={() => handleProcess('match')}>
+                <Search className="h-4 w-4" aria-hidden="true" />
+                {t('offerImport.match')}
+              </Button>
+              <p className="text-xs leading-5 text-text-muted">{t('offerImport.matchHelp')}</p>
+              <InlineAllowance bucket="matching" compact />
+            </div>}
             {hasJob && <p className="mb-3 text-xs text-text-muted">{t('variants.generationHelp')}</p>}
             <div className="space-y-3">
               <div className="flex items-center gap-3">
@@ -457,7 +492,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
                   <Button
                     type="button"
                     variant="ai"
-                    onClick={() => handleProcess(false)}
+                    onClick={() => handleProcess('adapt')}
                     disabled={loading}
                     loading={loading && loadingMode === 'adapt'}
                     className="flex-1"
@@ -469,7 +504,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
                   <Button
                     type="button"
                     variant="primary"
-                    onClick={() => handleProcess(true)}
+                    onClick={() => handleProcess('create')}
                     disabled={loading}
                     loading={loading && loadingMode === 'create'}
                     className="flex-1"
@@ -480,7 +515,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
                 )}
               </div>
 
-              {!hasJob && <Button type="button" variant="secondary" className="w-full" disabled={loading} onClick={() => handleProcess(true, true)}>
+              {!hasJob && <Button type="button" variant="secondary" className="w-full" disabled={loading} loading={loading && loadingMode === 'discover'} onClick={() => handleProcess('discover')}>
                 <Search className="h-4 w-4" aria-hidden="true" />
                 {t('offerDiscovery.withCv')}
               </Button>}
@@ -490,7 +525,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
                 <div className="text-center">
                   <button
                     type="button"
-                    onClick={() => handleProcess(true)}
+                    onClick={() => handleProcess('create')}
                     disabled={loading}
                     className="min-h-11 text-xs text-text-muted hover:text-text hover:underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                   >

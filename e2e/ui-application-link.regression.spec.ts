@@ -12,6 +12,46 @@ async function paste(target: Locator, text: string) {
   }, text);
 }
 
+test('a first-time guest checks the match before tailoring the resume', async ({ context, page }) => {
+  const target = new URL(process.env.INTEGRATION_TEST_DATABASE_URL!);
+  expect(['localhost','127.0.0.1','[::1]']).toContain(target.hostname);
+  expect(target.pathname).toContain('test');
+  const db = new pg.Client({ connectionString: target.toString() });
+  let userId: string | undefined;
+  try {
+    await db.connect();
+    await page.setViewportSize({ width: 375, height: 768 });
+    await page.goto('/try');
+    await page.getByRole('button', { name: '¿No tienes PDF? Pega el texto' }).click();
+    const cookie = (await context.cookies()).find(c => c.name === 'matchply_guest')!;
+    userId = (await db.query('select id from "user" where "guestTokenHash"=$1', [createHash('sha256').update(cookie.value).digest('hex')])).rows[0].id;
+    await page.getByRole('textbox', { name: 'Tu CV', exact: true }).fill(cv);
+    await page.getByRole('button', { name: 'Continuar al paso 2 (añadir oferta)' }).click();
+    await expect(page.getByRole('button', { name: 'Buscar ofertas con mi CV' })).toBeVisible();
+    await page.getByRole('button', { name: 'Pegar descripción manualmente' }).click();
+    await page.getByRole('textbox', { name: 'Descripción y requisitos' }).fill(
+      'Puesto: Backend Python\nEmpresa: Código Demo\nBuscamos a una persona con Python y PostgreSQL para desarrollar un producto web en remoto.');
+    await expect(page.getByRole('button', { name: 'Adaptar mi CV', exact: true })).toBeVisible();
+    const check = page.getByRole('button', { name: 'Ver mi encaje' });
+    await expect(check).toBeEnabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await check.dblclick();
+    await expect(page).toHaveURL(/\/dashboard\/applications\/offer\/[a-f0-9-]+\?matchJob=/);
+    await expect(page.getByText('Analizando el encaje.', { exact: false })).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem('matchply_optimize_params'))).toBeNull();
+    expect((await db.query('select "isBase","isPrincipal" from cv where "userId"=$1', [userId])).rows)
+      .toEqual([{ isBase: true, isPrincipal: true }]);
+    expect((await db.query('select title,company,status from job_offer where "userId"=$1', [userId])).rows)
+      .toEqual([{ title: 'Backend Python', company: 'Código Demo', status: 'interested' }]);
+    expect((await db.query('select kind from ai_job where "userId"=$1', [userId])).rows).toEqual([{ kind: 'match_batch' }]);
+    expect((await db.query('select bucket from usage_operation where "userId"=$1', [userId])).rows).toEqual([{ bucket: 'matching' }]);
+  } finally {
+    await page.close();
+    if (userId) await db.query('delete from "user" where id=$1 and "isGuest"=true',[userId]);
+    await db.end();
+  }
+});
+
 test('pasting a job redirects search to capture, keeps duplicates, and queues one match only on request', async ({ context, page }) => {
   test.setTimeout(100_000);
   const target = new URL(process.env.INTEGRATION_TEST_DATABASE_URL!);

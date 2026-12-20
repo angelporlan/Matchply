@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, CheckCircle2, FileText, Link2, Sparkles, X } from 'lucide-react';
-import { createJobOffer, startOfferMatchAction } from '@/app/dashboard/applications/actions';
 import { useOfferLink } from '@/components/ai/useOfferLink';
 import CompanyLookupInput from '@/components/companies/CompanyLookupInput';
 import { InlineAllowance } from '@/components/subscription/InlineAllowance';
@@ -14,9 +13,9 @@ import type { CompanyLookupItem } from '@/lib/job-offer-queries';
 import { inferOfferFields, NEUTRAL_COMPANY, NEUTRAL_JOB_TITLE } from '@/lib/offer-fields';
 import type { OfferDraft } from '@/lib/offer-import/capture';
 import { offerPlatform, usableOfferDescription } from '@/lib/offer-import/types';
-import { refreshPlanUsage, reportPlanRestriction } from '@/lib/plan-presentation';
 import { userErrorMessage } from '@/lib/user-errors';
 import type { NewOfferSource } from './offerPaste';
+import { saveOffer } from './saveOffer';
 
 const empty: OfferDraft = { title: '', company: '', url: '', description: '', platform: 'other' };
 const field = 'min-h-11 w-full min-w-0 rounded-lg border border-control bg-canvas px-3 py-2 text-base text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-focus sm:text-sm';
@@ -108,26 +107,13 @@ export default function AddOfferDialog({ source, companies, onClose, onSaved }: 
     setSaving(analyze ? 'match' : 'save');
     setError(null);
     try {
-      let id = savedId;
-      if (!id) {
-        const result = await createJobOffer(input, requestId.current ??= crypto.randomUUID());
-        if (!result.success) { setError(userErrorMessage(result.code, language, 'SAVE_FAILED')); return; }
-        if (!result.created && result.id !== requestId.current) { setExistingId(result.id); return; }
-        id = result.id;
-        setSavedId(id);
-      }
-      if (!analyze) { onSaved(); return; }
-      const result = await startOfferMatchAction(id, requestId.current ??= crypto.randomUUID());
-      if (!result.success) {
-        requestId.current = null;
-        reportPlanRestriction(result, 'match-single');
-        setError(userErrorMessage(result.code, language));
-        return;
-      }
-      refreshPlanUsage();
-      router.push(`/dashboard/applications/offer/${id}?matchJob=${result.jobId}`);
-    } catch { setError(userErrorMessage('NETWORK_ERROR', language)); }
-    finally { submitting.current = false; setSaving(null); }
+      const result = await saveOffer(input, requestId.current ??= crypto.randomUUID(), analyze, savedId);
+      if (result.status === 'existing') { setExistingId(result.id); return; }
+      setSavedId(result.id);
+      if (result.status === 'failed') setError(userErrorMessage(result.code, language, 'SAVE_FAILED'));
+      else if (result.status === 'saved') onSaved();
+      else if (result.status === 'analyzing') router.push(result.href);
+    } finally { submitting.current = false; setSaving(null); }
   };
 
   const urlInput = <div>

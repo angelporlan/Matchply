@@ -56,12 +56,14 @@ export async function POST(req: Request) {
       const ip = clientIpKey(req);
       consumeRateLimit(`ai:offer-import-ip:${ip}`, 8, 10 * 60_000);
     }
-    if (body.capture === true) {
-      await requireUserFeature(actor.userId, 'applications');
+    if (body.capture === true || body.preview === true) {
       const headers = { 'Cache-Control': 'no-store' };
-      const existing = await existingOfferKeys(actor.userId, [{ url }]);
-      const offerId = existing.get(discoveryIdentity(url));
-      if (offerId) return NextResponse.json({ offerId }, { headers });
+      if (body.capture === true) {
+        await requireUserFeature(actor.userId, 'applications');
+        const existing = await existingOfferKeys(actor.userId, [{ url }]);
+        const offerId = existing.get(discoveryIdentity(url));
+        if (offerId) return NextResponse.json({ offerId }, { headers });
+      }
       try {
         const offer = await readPublicPosting(url, req.signal);
         if (offer) return NextResponse.json({ offer }, { headers });

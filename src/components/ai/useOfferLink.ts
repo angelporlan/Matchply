@@ -56,7 +56,7 @@ export function useOfferLink() {
       const response = await fetch('/api/ai/offers/import', {
         method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: normalized, requestId: request.current.id, capture: !!callbacks.onExisting }),
+        body: JSON.stringify({ url: normalized, requestId: request.current.id, capture: !!callbacks.onExisting, preview: true }),
       });
       const created = await response.json();
       signal.throwIfAborted();
