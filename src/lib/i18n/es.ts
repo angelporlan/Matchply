@@ -24,6 +24,7 @@ const es = {
       title: "Preparar respuestas",
       cta: "Preparar respuestas",
       intro: "Usaremos tu CV y las respuestas que hayas confirmado. Si falta un dato, te lo pediremos aquí.",
+      pasteHelp: "Abre el formulario en el portal y pega sus preguntas aquí. Si ya tienes la extensión, también puedes traerlas desde esa pestaña sin código.",
       read: "Leer formulario de la oferta",
       reading: "Leyendo el formulario…",
       visit: "Abrir oferta",

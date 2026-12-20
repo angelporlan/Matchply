@@ -71,12 +71,53 @@ export function extractPublicQuestions(html: string): { questions: FormQuestion[
   return { questions: sanitizeQuestions(form.questions.slice(0, MAX_QUESTIONS)), truncated: form.questions.length > MAX_QUESTIONS };
 }
 
+// An ATS often serves the job at /company/123 and the actual form at /company/123/apply.
+// Follow only that explicit link. Never browse other vacancies, form actions, or unrelated hosts.
+function postingIdentity(raw: string) {
+  const url = new URL(raw);
+  if (url.username || url.password) return null;
+  for (const key of Array.from(url.searchParams.keys())) {
+    if (/^(utm_.+|trk|trackingId|refId|ref|source|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
+  }
+  url.searchParams.sort();
+  const path = url.pathname.replace(/\/$/, '').replace(/\/apply$/, '');
+  if ((!path || /^\/(?:jobs|careers|vacancies)$/.test(path)) && !url.search) return null;
+  return url.origin + path + url.search;
+}
+
+function applicationLink(html: string, url: string) {
+  if (linkedInJobId(url) || /\/apply\/?$/.test(new URL(url).pathname)) return;
+  const $ = load(html);
+  const identity = postingIdentity(url);
+  if (!identity) return;
+  for (const element of $('a[href]').slice(0, 250).toArray()) {
+    const anchor = $(element);
+    if (anchor.closest('nav,footer,aside,[hidden],[inert],[aria-hidden=true]').length ||
+        !/\b(apply|postular(?:me|se)?|solicitar|inscribir(?:me|se)?|candidatura)\b/i.test(anchor.text() + ' ' + (anchor.attr('aria-label') || ''))) continue;
+    try {
+      const link = new URL(anchor.attr('href')!, url);
+      if (link.protocol === 'https:' && /\/apply\/?$/.test(link.pathname) && postingIdentity(link.href) === identity) {
+        return normalizePastedOfferUrl(link.href);
+      }
+    } catch { /* Invalid links do not make a public posting unusable. */ }
+  }
+}
+
 export async function readPublicQuestions(raw: string, download = downloadPublicPage) {
   try {
     const url = normalizePastedOfferUrl(raw);
-    const page = await download(url, AbortSignal.timeout(6000));
-    if (linkedInJobId(url) && !sameOfferUrl(url, page.url)) throw new Error();
-    const result = extractPublicQuestions(page.html);
+    const signal = AbortSignal.timeout(6000);
+    const page = await download(url, signal);
+    const identity = postingIdentity(url);
+    if (linkedInJobId(url) ? !sameOfferUrl(url, page.url) : !identity || identity !== postingIdentity(page.url)) throw new Error();
+    let result = extractPublicQuestions(page.html);
+    if (!result.questions.length) {
+      const next = applicationLink(page.html, page.url);
+      if (!next) throw new Error();
+      const form = await download(next, signal);
+      if (postingIdentity(form.url) !== identity) throw new Error();
+      result = extractPublicQuestions(form.html);
+    }
     if (!result.questions.length) throw new Error();
     return result;
   } catch { throw new Error('FORM_NOT_PUBLIC'); }

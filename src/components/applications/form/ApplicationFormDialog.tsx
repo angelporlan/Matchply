@@ -7,6 +7,7 @@ import { confirmFormAnswers, draftFormAnswers, getFormAnswers, getPublicFormQues
 import { Button } from '@/components/ui/Button';
 import { InlineAllowance } from '@/components/subscription/InlineAllowance';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
+import { offerPlatform } from '@/lib/offer-import/types';
 import { refreshPlanUsage, reportPlanRestriction } from '@/lib/plan-presentation';
 import { userErrorMessage } from '@/lib/user-errors';
 import {
@@ -28,6 +29,9 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
   const aiRequest = useRef<string | null>(null);
   const [busy, setBusy] = useState<Action | null>('load');
   const [failed, setFailed] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [needsPaste, setNeedsPaste] = useState(false);
+  const autoAttempted = useRef(false);
   const [rows, setRows] = useState<AnswerRow[]>([]);
   const [revision, setRevision] = useState(0);
   const [text, setText] = useState('');
@@ -44,6 +48,7 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
   const pending = rows.findIndex(row => row.source !== 'manual' && !row.answer.trim());
   const draftable = rows.filter(row => row.source === 'empty' && !row.options?.length && canDraft(row.question));
   const showInput = !rows.length || adding;
+  const limitNotice = t('applicationForm.limit');
   const reviewed = !!ready && !!revision && !dirty && !busy && !failed && !discard && !memory && !adding;
 
   useEffect(() => {
@@ -95,18 +100,46 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
   const load = useCallback(async (signal?: AbortSignal) => {
     setBusy('load'); setIssue(''); setFailed(false);
     try {
-      const result = await getFormAnswers(offerId);
+      const result = await getFormAnswers(offerId, undefined, url ?? undefined);
       if (signal?.aborted) return;
       if (!result.success) { setFailed(true); setIssue(userErrorMessage(result.code, language)); return; }
       setForm(result.value);
     } catch { if (!signal?.aborted) { setFailed(true); setIssue(userErrorMessage('NETWORK_ERROR', language)); } }
     finally { if (!signal?.aborted) setBusy(null); }
-  }, [offerId, language]);
+  }, [offerId, language, url]);
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  // Opening "Prepare answers" is the opt-in. Never prefetch portals from the board or spend AI quota here.
+  // Leave paste available during a slow public read, and discard that read once the user starts typing.
+  useEffect(() => {
+    if (busy || failed || revision || portalQuestions || !url || dirty || text || memory || discard || autoAttempted.current) return;
+    if (offerPlatform(url) === 'linkedin') { setNeedsPaste(true); return; }
+    let active = true;
+    const timer = setTimeout(async () => {
+      autoAttempted.current = true;
+      setReading(true);
+      try {
+        const result = await getPublicFormQuestions(offerId, url);
+        if (!active) return;
+        if (!result.success) {
+          if (result.code === 'FORM_NOT_PUBLIC') setNeedsPaste(true);
+          else setIssue(userErrorMessage(result.code, language));
+          return;
+        }
+        if (result.value.revision !== revision) { setIssue(userErrorMessage('FORM_CHANGED', language)); return; }
+        setRows(result.value.rows);
+        setDirty(true);
+        if (result.value.truncated) setNotice(limitNotice);
+      } catch {
+        if (active) setIssue(userErrorMessage('NETWORK_ERROR', language));
+      } finally { if (active) setReading(false); }
+    }, 0);
+    return () => { active = false; clearTimeout(timer); setReading(false); };
+  }, [busy, failed, revision, portalQuestions, url, dirty, text, memory, discard, offerId, language, limitNotice]);
 
   const close = () => {
     if (busy === 'save') return;
@@ -141,12 +174,12 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
     if (busy) return;
     start(read ? 'read' : 'prepare');
     try {
-      const result = read ? await getPublicFormQuestions(offerId) : await getFormAnswers(offerId, incoming ?? parsePastedQuestions(text));
+      const result = read && url ? await getPublicFormQuestions(offerId, url) : await getFormAnswers(offerId, incoming ?? parsePastedQuestions(text), url ?? undefined);
       if (!result.success) { setIssue(userErrorMessage(result.code, language)); return; }
       if (result.value.revision !== revision) { setIssue(userErrorMessage('FORM_CHANGED', language)); return; }
       const merged = mergeFormRows(rows, result.value.rows);
       if (merged.first === -1) { setNotice(t('applicationForm.duplicate')); return; }
-      setRows(merged.rows); setDirty(true);
+      setRows(merged.rows); setDirty(true); setNeedsPaste(false);
       if (!read && !incoming) setText('');
       setAdding(Boolean((read || incoming) && text.trim()));
       aiRequest.current = null;
@@ -236,7 +269,7 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
           {busy === 'load' ? <p role="status">{t('applicationForm.waiting')}</p> : failed
             ? <Button type="button" onClick={() => void load()}>{t('applicationForm.retry')}</Button> : <>
             <fieldset disabled={!!busy} className="min-w-0 space-y-4">
-              {!rows.length ? <p className="text-sm leading-6 text-text-muted">{t('applicationForm.intro')}</p> :
+              {!rows.length ? <p role="status" className="text-sm leading-6 text-text-muted">{t(needsPaste ? 'applicationForm.pasteHelp' : 'applicationForm.intro')}</p> :
                 <div className="flex flex-wrap items-center justify-between gap-x-3">
                   <p className="font-semibold">{t('applicationForm.progress', { ready, total: rows.length })}</p>
                   {pending >= 0 ? <button type="button" className="min-h-11 text-sm font-semibold underline underline-offset-4" onClick={() => focusRow(pending)}>
@@ -245,9 +278,9 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
                 </div>}
               {showInput && <div className="space-y-3">
                 {url && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <Button type="button" variant="secondary" onClick={() => void prepare(true)} loading={busy === 'read'}>
+                  <Button type="button" variant="secondary" onClick={() => void prepare(true)} loading={busy === 'read' || reading}>
                     <ScanText className="h-4 w-4" aria-hidden="true" />
-                    {t(busy === 'read' ? 'applicationForm.reading' : 'applicationForm.read')}
+                    {t(busy === 'read' || reading ? 'applicationForm.reading' : 'applicationForm.read')}
                   </Button>
                   <a className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold hover:underline" href={url} target="_blank" rel="noopener noreferrer">
                     {t('applicationForm.visit')}<ExternalLink className="h-4 w-4" aria-hidden="true" />

@@ -104,3 +104,30 @@ test('public form extraction keeps labels and choices, never field values, login
   await assert.rejects(readPublicQuestions(url, async () => ({ url: url.replace('123','124'), html, visitedUrls: [] })), /FORM_NOT_PUBLIC/);
   await assert.rejects(readPublicQuestions(url, async () => ({ url, html: '<title>Sign in</title><input type=password>', visitedUrls: [] })), /FORM_NOT_PUBLIC/);
 });
+
+test('one explicit same-vacancy apply link is followed without wandering to other jobs or submitting anything', async () => {
+  const url = 'https://jobs.example.test/solar/frontend-42';
+  const html = '<form id="job-application"><label>Notice period<input></label></form>';
+  const seen: string[] = [];
+  const result = await readPublicQuestions(url, async target => {
+    seen.push(target);
+    return { url: target, visitedUrls: [], html: target === url
+      ? '<a href="/solar/other-42/apply">Apply now</a><a href="/solar/frontend-42/apply?utm_campaign=x">Solicitar empleo</a>'
+      : html };
+  });
+  assert.deepEqual(result.questions, [{ question: 'Notice period' }]);
+  assert.deepEqual(seen, [url, url + '/apply?utm_campaign=x']);
+  for (const link of ['https://unrelated.test/solar/frontend-42/apply', '/apply', '/solar/frontend-42/apply?job=5',
+    '/solar/frontend-43/apply', 'http://jobs.example.test/solar/frontend-42/apply', 'javascript:void(0)']) {
+    let reads = 0;
+    await assert.rejects(readPublicQuestions(url, async () => {
+      reads++;
+      return { url, html: '<a href="' + link + '">Apply</a>', visitedUrls: [] };
+    }), /FORM_NOT_PUBLIC/);
+    assert.equal(reads, 1, link);
+  }
+  await assert.rejects(readPublicQuestions(url, async () => ({ url: url.replace('42', '43'), html, visitedUrls: [] })), /FORM_NOT_PUBLIC/);
+  await assert.rejects(readPublicQuestions(url, async target => target === url
+    ? { url, html: '<a href="/solar/frontend-42/apply">Apply</a>', visitedUrls: [] }
+    : { url: 'https://elsewhere.test/solar/frontend-42/apply', html, visitedUrls: [] }), /FORM_NOT_PUBLIC/);
+});

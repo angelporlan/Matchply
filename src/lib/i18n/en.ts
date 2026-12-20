@@ -24,6 +24,7 @@ const en = {
       title: "Prepare answers",
       cta: "Prepare answers",
       intro: "We’ll use your resume and confirmed answers. We’ll ask you for missing details here.",
+      pasteHelp: "Open the form on the job site and paste the questions here. If you have the extension, you can import them from that tab without a pairing code.",
       read: "Read application form",
       reading: "Reading form…",
       visit: "Open job",

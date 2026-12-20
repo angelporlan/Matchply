@@ -29,12 +29,13 @@ export async function getFormAnswers(offerId: string, questions?: FormQuestion[]
   return withApplicant(owner => prepareApplicationForm(owner, offerId, questions, expectedUrl));
 }
 
-export async function getPublicFormQuestions(offerId: string) {
+export async function getPublicFormQuestions(offerId: string, expectedUrl: string) {
   return withApplicant(async owner => {
     const offer = await ownedFormOffer(owner, offerId);
     if (!offer.url) throw new Error('FORM_NOT_PUBLIC');
+    if (offer.url !== expectedUrl) throw new Error('FORM_CHANGED');
     const { questions, truncated } = await readPublicQuestions(offer.url);
-    return { ...await prepareApplicationForm(owner, offerId, questions), truncated };
+    return { ...await prepareApplicationForm(owner, offerId, questions, offer.url), truncated };
   }, 'formRead');
 }
 
