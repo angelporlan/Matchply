@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Matchply LinkedIn Capture",
-  "version": "2.3.16",
+  "version": "2.4.0",
   "homepage_url": "https://matchply.com",
   "icons": {
     "16": "icons/icon-16.png",
@@ -9,7 +9,7 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "description": "Captura ofertas en LinkedIn y las env\u00eda a tu cuenta de Matchply.",
+  "description": "Captura ofertas de LinkedIn y rellena campos revisados con la ficha abierta en Matchply.",
   "permissions": [
     "storage",
     "activeTab",

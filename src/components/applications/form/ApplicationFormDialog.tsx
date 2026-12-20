@@ -11,19 +11,20 @@ import { refreshPlanUsage, reportPlanRestriction } from '@/lib/plan-presentation
 import { userErrorMessage } from '@/lib/user-errors';
 import {
   canDraft, compatibleAnswer, MAX_PASTE, MAX_QUESTIONS, parsePastedQuestions, questionKey,
-  type AnswerRow, type MemoryEntry, type PreparedForm,
+  type AnswerRow, type FormQuestion, type MemoryEntry, type PreparedForm,
 } from '@/lib/application-form/questions';
 import { AnswerEditor, inputClass } from './AnswerEditor';
 import AnswerMemory from './AnswerMemory';
 
-type Props = { offerId: string; title: string; company: string; url: string | null; onClose: () => void };
+type Props = { offerId: string; title: string; company: string; url: string | null; portalQuestions: FormQuestion[] | null; onClose: () => void };
 type Action = 'load' | 'read' | 'prepare' | 'draft' | 'save';
 
-export default function ApplicationFormDialog({ offerId, title, company, url, onClose }: Props) {
+export default function ApplicationFormDialog({ offerId, title, company, url, portalQuestions, onClose }: Props) {
   const { t, language } = useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const paste = useRef<HTMLTextAreaElement>(null);
+  const received = useRef<FormQuestion[] | null>(null);
   const aiRequest = useRef<string | null>(null);
   const [busy, setBusy] = useState<Action | null>('load');
   const [failed, setFailed] = useState(false);
@@ -43,6 +44,32 @@ export default function ApplicationFormDialog({ offerId, title, company, url, on
   const pending = rows.findIndex(row => row.source !== 'manual' && !row.answer.trim());
   const draftable = rows.filter(row => row.source === 'empty' && !row.options?.length && canDraft(row.question));
   const showInput = !rows.length || adding;
+  const reviewed = !!ready && !!revision && !dirty && !busy && !failed && !discard && !memory && !adding;
+
+  useEffect(() => {
+    if (!reviewed || !url) return;
+    let active = true;
+    const verify = async (event: Event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== 'string' ||
+          !/^matchply:verified:[a-f0-9-]{36}$/.test(event.detail)) return;
+      event.preventDefault();
+      let verified = false;
+      try {
+        const result = await getFormAnswers(offerId, undefined, url);
+        if (result.success && result.value.revision === revision) {
+          const current = new Map(result.value.rows.map(row => [row.question, row.answer]));
+          verified = rows.every(row => !row.answer || current.get(row.question) === row.answer);
+        }
+        if (active && !verified) setIssue(userErrorMessage(result.success ? 'FORM_CHANGED' : result.code, language));
+      } catch {
+        if (active) setIssue(userErrorMessage('NETWORK_ERROR', language));
+      } finally {
+        window.dispatchEvent(new CustomEvent(event.detail, { detail: active && verified }));
+      }
+    };
+    window.addEventListener('matchply:verify-answers', verify);
+    return () => { active = false; window.removeEventListener('matchply:verify-answers', verify); };
+  }, [reviewed, url, offerId, language, revision, rows]);
 
   useEffect(() => {
     const node = dialog.current;
@@ -110,11 +137,11 @@ export default function ApplicationFormDialog({ offerId, title, company, url, on
     setNotice(''); setCopied(''); aiRequest.current = null;
   };
 
-  const prepare = async (read: boolean) => {
+  const prepare = async (read: boolean, incoming?: FormQuestion[]) => {
     if (busy) return;
     start(read ? 'read' : 'prepare');
     try {
-      const result = read ? await getPublicFormQuestions(offerId) : await getFormAnswers(offerId, parsePastedQuestions(text));
+      const result = read ? await getPublicFormQuestions(offerId) : await getFormAnswers(offerId, incoming ?? parsePastedQuestions(text));
       if (!result.success) { setIssue(userErrorMessage(result.code, language)); return; }
       if (result.value.revision !== revision) { setIssue(userErrorMessage('FORM_CHANGED', language)); return; }
       const keys = new Set(rows.map(row => questionKey(row.question)));
@@ -122,8 +149,8 @@ export default function ApplicationFormDialog({ offerId, title, company, url, on
       if (extra.length + rows.length > MAX_QUESTIONS) { setIssue(userErrorMessage('FORM_LIMIT', language)); return; }
       if (!extra.length) { setNotice(t('applicationForm.duplicate')); return; }
       setRows([...rows, ...extra]); setDirty(true);
-      if (!read) setText('');
-      setAdding(read && Boolean(text.trim()));
+      if (!read && !incoming) setText('');
+      setAdding(Boolean((read || incoming) && text.trim()));
       aiRequest.current = null;
       if ('truncated' in result.value && result.value.truncated) setNotice(t('applicationForm.limit'));
       const unanswered = extra.findIndex(row => row.source !== 'manual' && !row.answer);
@@ -132,6 +159,12 @@ export default function ApplicationFormDialog({ offerId, title, company, url, on
     } catch (error) { setIssue(userErrorMessage(error, language, 'NETWORK_ERROR')); }
     finally { setBusy(null); }
   };
+  useEffect(() => {
+    if (!portalQuestions || received.current === portalQuestions || busy || failed || discard || memory) return;
+    received.current = portalQuestions;
+    void prepare(false, portalQuestions);
+  });
+
   const save = async () => {
     if (busy) return;
     start('save');
@@ -178,7 +211,8 @@ export default function ApplicationFormDialog({ offerId, title, company, url, on
     } catch { setIssue(t('applicationForm.copyError')); }
   };
 
-  return createPortal(<dialog ref={dialog} onCancel={event => { event.preventDefault(); close(); }}
+  return createPortal(<dialog ref={dialog}
+    data-matchply-reviewed={reviewed ? offerId : undefined} onCancel={event => { event.preventDefault(); close(); }}
     aria-labelledby="application-form-heading" className="m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-2xl overflow-hidden rounded-2xl border border-subtle bg-surface p-0 text-text shadow-dialog backdrop:bg-black/50">
     <div className="flex max-h-[calc(100dvh-1.5rem-2px)] min-w-0 flex-col">
       <header className="flex shrink-0 items-start justify-between gap-2 border-b border-subtle px-4 py-3 sm:px-6 sm:py-4">
@@ -256,6 +290,7 @@ export default function ApplicationFormDialog({ offerId, title, company, url, on
           </>}
         </div>
         {(issue || notice || rows.length > 0 || (dirty && revision > 0)) && <footer className="max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto border-t border-subtle px-3 py-3 sm:px-6">
+          {portalQuestions && !dirty && ready > 0 && !issue && <p className="text-sm text-text-muted">{t('applicationForm.returnToPortal')}</p>}
           {issue && <p role="alert" className="text-sm text-danger-text">{issue}</p>}
           {notice && <p role="status" className="text-sm font-medium text-success-text">{notice}</p>}
           {rows.length > 0 && !notice && !issue && <p className="text-xs leading-5 text-text-muted">{t(dirty && rows.some(r => r.remember) ? 'applicationForm.reuse' : 'applicationForm.unsent')}</p>}

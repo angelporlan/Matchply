@@ -123,6 +123,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function applyPowerSwitch() {
+    void globalThis.prepareMatchplyFormPanel(API_BASE, extensionEnabled);
     if (powerToggle) powerToggle.checked = extensionEnabled;
     const label = extensionEnabled ? "Activa" : "Apagada";
     const hint = extensionEnabled

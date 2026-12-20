@@ -41,14 +41,17 @@ async function memoriesFor(userId: string, questions: FormQuestion[], executor: 
 }
 
 /** Reading suggestions never persists a form, edits the CV or spends any AI allowance. */
-export async function prepareApplicationForm(userId: string, offerId: string, incoming?: FormQuestion[]): Promise<PreparedForm> {
+export async function prepareApplicationForm(userId: string, offerId: string, incoming?: FormQuestion[], expectedUrl?: string): Promise<PreparedForm> {
   const extra = incoming === undefined ? [] : sanitizeQuestions(incoming);
-  await ownedFormOffer(userId, offerId);
+  const offer = await ownedFormOffer(userId, offerId);
+  if (expectedUrl !== undefined && expectedUrl !== offer.url) throw new Error('FORM_CHANGED');
   const [form] = await db.select({ revision: applicationForms.revision, questions: applicationForms.questions })
     .from(applicationForms).where(and(eq(applicationForms.userId, userId), eq(applicationForms.offerId, offerId))).limit(1);
   const questions = incoming === undefined ? form?.questions ?? [] : extra;
   if (!questions.length) return { rows: [], revision: form?.revision ?? 0 };
-  const [memories, context] = await Promise.all([memoriesFor(userId, questions), formCandidate(userId)]);
+  // Saved rows are snapshots or references to confirmed answers. Only new questions need CV evidence.
+  const [memories, context] = await Promise.all([memoriesFor(userId, questions),
+    incoming === undefined ? { cv: '', profile: null } : formCandidate(userId)]);
   return { rows: prepareRows(questions, memories, context), revision: form?.revision ?? 0 };
 }
 

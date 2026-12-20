@@ -1,4 +1,5 @@
 "use client";
+import { manualOnly, sanitizeQuestions, type FormQuestion } from '@/lib/application-form/questions';
 import { displayOfferPlatform } from '@/lib/offer-import/types';
 import { escapeHtml } from '@/lib/safe-html';
 import dynamic from 'next/dynamic';
@@ -123,6 +124,25 @@ export default function JobOfferDetailsPage({
   
   const [isEditing, setIsEditing] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [portalQuestions, setPortalQuestions] = useState<FormQuestion[] | null>(null);
+  useEffect(() => {
+    if (!offer.url) return;
+    // The optional popup can send labels to this exact open job. This event never returns answers.
+    const receive = (event: Event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== 'string' || event.detail.length > 200_000) return;
+      try {
+        const input = JSON.parse(event.detail);
+        if (input?.offerId !== offer.id || input.url !== offer.url) return;
+        const questions = sanitizeQuestions(input.questions).filter(row => !manualOnly(row.question));
+        if (!questions.length) return;
+        setPortalQuestions(questions);
+        setShowForm(true);
+        event.preventDefault();
+      } catch { /* Leave existing edits alone for malformed input. */ }
+    };
+    window.addEventListener('matchply:prepare-questions', receive);
+    return () => window.removeEventListener('matchply:prepare-questions', receive);
+  }, [offer.id, offer.url]);
   const [activeTab, setActiveTab] = useState<'research' | 'ai_eval' | 'outreach' | 'details'>(
     currentMatchEvidence(initialOffer) ? 'ai_eval' : initialResearch ? 'research' : 'details'
   );
@@ -465,7 +485,8 @@ export default function JobOfferDetailsPage({
       {replacement && <CvReplacementDialog choices={replacement} onClose={() => setReplacement(null)} onReplace={cvId => { setReplacement(null); void handleOptimizeCvForOffer(true, cvId); }} />}
 
       {showForm && <ApplicationFormDialog key={offer.id} offerId={offer.id} title={offer.title}
-        company={offer.company} url={offer.url} onClose={() => setShowForm(false)} />}
+        company={offer.company} url={offer.url} portalQuestions={portalQuestions}
+        onClose={() => { setShowForm(false); setPortalQuestions(null); }} />}
 
       {/* Botón Volver y cabecera móvil */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle pb-3">
@@ -566,7 +587,7 @@ export default function JobOfferDetailsPage({
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Button type="button" onClick={() => setShowForm(true)} className="w-full sm:w-auto">
+              <Button type="button" data-matchply-offer-id={offer.id} data-matchply-offer-url={offer.url || undefined} onClick={() => setShowForm(true)} className="w-full sm:w-auto">
                 <ClipboardList className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {t('applicationForm.cta')}
               </Button>

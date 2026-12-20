@@ -1,12 +1,12 @@
 # Publicar Matchply LinkedIn Capture
 
-Estado a 18/10/2026: paquete 2.3.14 preparado localmente; pendiente de cuenta de desarrollador, despliegue de la política de privacidad, materiales de ficha y revisión de Google. No se ha subido ni publicado. El PR hacia `main` queda pendiente de la publicación solicitada.
+Paquete 2.4.0 preparado para probar en local. La publicación y su revisión se gestionan por separado.
 
 ## Paquete
 
 ```bash
 npm run extension:package
-# build/chrome-extension/matchply-linkedin-2.3.14-store.zip
+# build/chrome-extension/matchply-linkedin-2.4.0-store.zip
 ```
 
 El ZIP lleva el manifest en la raíz, los scripts, el popup y los iconos PNG. Una lista explícita de archivos excluye secretos, documentación y dependencias. Usa únicamente `https://matchply.com` como API y no solicita permisos para localhost. No requiere claves de firma propias para la subida a la tienda.
@@ -35,7 +35,7 @@ No vincular cuentas de producción en la variante local. La instalación de la t
 
 **Nombre:** Matchply LinkedIn Capture
 
-**Descripción breve:** Captura ofertas en LinkedIn y las envía a tu cuenta de Matchply.
+**Descripción breve:** Captura ofertas de LinkedIn y rellena campos revisados con la ficha abierta en Matchply.
 
 **Descripción completa:**
 
@@ -48,7 +48,9 @@ Guarda las ofertas que te interesan mientras buscas empleo en LinkedIn y organí
 - Si lo activas expresamente, guarda contactos y fotos disponibles en el contexto de la oferta. La opción está apagada al inicio e incluye un aviso sobre las restricciones de LinkedIn.
 - Elige el tiempo de lectura y dónde ver los indicadores de captura, o apaga la extensión.
 
-Necesitas una cuenta de Matchply. Genera un código en Ajustes → Integraciones → Extensión de LinkedIn e introdúcelo en el popup. La captura está disponible para todas las cuentas registradas. Las funciones avanzadas de IA del servicio pueden requerir PRO y están sujetas a sus cuotas.
+Para preparar un formulario no hace falta vincular la extensión. Deja abierta una sola ficha en Matchply y abre el formulario de esa misma oferta en otra pestaña de la misma ventana. Abre la extensión para llevar las preguntas a Matchply. Guarda las respuestas, vuelve al portal y pulsa «Revisar campos». Revisa la selección antes de rellenar los campos vacíos. El portal puede leer y guardar los datos en cuanto los introduces. Tú revisas y envías la candidatura.
+
+La captura automática y en lote de LinkedIn requiere una cuenta de Matchply. Genera un código en Ajustes → Integraciones → Extensión de LinkedIn e introdúcelo en el popup. La captura está disponible para todas las cuentas registradas. Las funciones avanzadas de IA del servicio pueden requerir PRO y están sujetas a sus cuotas.
 
 La extensión guarda ofertas para que tú decidas cuáles seguir; no presenta solicitudes ni envía mensajes a empresas. No está afiliada a LinkedIn ni cuenta con su respaldo. La disponibilidad de los datos depende de LinkedIn y de su interfaz.
 
@@ -60,14 +62,14 @@ La extensión guarda ofertas para que tú decidas cuáles seguir; no presenta so
 
 ## Propósito y justificación de permisos
 
-**Propósito único:** guardar y organizar en la cuenta de Matchply del usuario los empleos de LinkedIn que consulta o selecciona, incluidos los contactos de la oferta si habilita esa opción.
+**Propósito único:** preparar candidaturas en Matchply, desde guardar ofertas de LinkedIn hasta trasladar al formulario de la misma oferta las respuestas elegidas por el usuario.
 
 | Permiso | Justificación |
 | --- | --- |
 | `storage` | Guardar localmente la sesión de extensión, preferencias y marcadores que evitan capturas repetidas. |
-| `activeTab` | Identificar la pestaña activa de LinkedIn cuando el usuario captura desde el popup. |
-| `scripting` | Activar o recuperar los scripts locales de captura y sus indicadores en las pestañas de LinkedIn, también tras una actualización. No descarga código ejecutable remoto. |
-| `https://matchply.com/*` | Canjear el código de vinculación, consultar el estado y guardar ofertas y contactos autorizados en la cuenta del usuario. |
+| `activeTab` | Identificar la pestaña activa al capturar en LinkedIn o revisar un formulario compatible en un portal HTTPS. |
+| `scripting` | Activar o recuperar los scripts locales de captura y sus indicadores en las pestañas de LinkedIn, también tras una actualización. También permite leer las etiquetas y opciones del formulario activo y rellenar los campos que elija el usuario. No descarga código ejecutable remoto. |
+| `https://matchply.com/*` | Canjear el código de vinculación, consultar el estado y guardar ofertas y contactos autorizados en la cuenta del usuario. Identificar la ficha abierta, pasarle las preguntas y consultar las respuestas confirmadas para ese formulario. |
 | `https://*.linkedin.com/*`, `https://linkedin.com/*` | Detectar navegación a Empleos, leer los datos disponibles, mostrar controles y consultar descripciones públicas. El script necesita observar navegación interna desde otras páginas de LinkedIn; fuera de Empleos no monta el widget ni captura ofertas. |
 | `https://*.licdn.com/*` | Descargar las fotos disponibles de contactos solo si el usuario activa «Capturar personas», reducirlas localmente y subirlas a su cuenta privada de Matchply. |
 
@@ -75,7 +77,9 @@ La extensión guarda ofertas para que tú decidas cuáles seguir; no presenta so
 
 La declaración debe coincidir con la política y el código publicado. Hay datos personales si el usuario habilita contactos (nombre, URL de perfil, titular, relación con la oferta y foto), información de autenticación propia de Matchply (token de extensión), contenido de páginas/ofertas y sus URLs. Se transmite actividad de captura y versión/estado de la instalación a Matchply para operar la integración; no declarar «no se recogen datos». No se leen contraseñas, cookies de LinkedIn, pagos, salud, mensajes privados ni historial general del navegador. El permiso de host no equivale a recopilar toda la navegación.
 
-La extensión no ejecuta código remoto: los scripts se incluyen en el ZIP. Las peticiones de descripciones públicas obtienen HTML como datos para extraer texto, sin ejecutarlo. No incorpora analítica ni publicidad de terceros. Revisar las categorías exactas que presente Google y declarar las finalidades reales de cada dato, sin marcar certificaciones que el titular no haya revisado.
+Para el asistente de formularios, declarar también las preguntas, opciones y respuestas del candidato. Al abrir el popup se compara la URL del portal con las fichas de Matchply abiertas en la ventana. Las etiquetas y opciones se pasan a Matchply por petición del usuario. El popup no guarda las respuestas en el almacenamiento de la extensión. Al pulsar «Rellenar», el portal activo recibe los datos seleccionados a través de sus propios campos. Se omiten las casillas, los archivos y los campos ya rellenados. La extensión no pulsa botones del portal.
+
+La extensión no ejecuta código remoto. Los scripts se incluyen en el ZIP. Las peticiones de descripciones públicas obtienen HTML como datos para extraer texto, sin ejecutarlo. No incorpora analítica ni publicidad de terceros. Revisar las categorías exactas que presente Google y declarar las finalidades reales de cada dato, sin marcar certificaciones que el titular no haya revisado.
 
 ## Instrucciones de prueba para Google
 
@@ -89,17 +93,19 @@ Preparar una cuenta de prueba de Matchply sin datos reales y proporcionar sus cr
 6. En una búsqueda, usar «Capturar visibles». Comprobar nuevas ofertas y repetir para verificar que actualiza sin duplicar.
 7. Mantener «Capturar personas» apagado salvo que se pruebe expresamente esa opción; leer su aviso antes de activarla.
 8. Desconectar en el popup y revocar la instalación desde Integraciones.
+9. Sin vincular de nuevo, abrir una única ficha en Matchply y su formulario de prueba en otra pestaña de esa ventana. Importar las preguntas, confirmar una respuesta ficticia, volver al formulario y marcar únicamente el campo que se quiere rellenar. Comprobar que se conserva cualquier campo ya cumplimentado y que no se envía la candidatura.
+10. Abrir una oferta distinta. El panel de relleno no debe aparecer para esa ficha.
 
 ## Verificación local
 
 ```bash
-node --import tsx --test scripts/chrome-extension-package.test.ts scripts/people-extension.test.ts scripts/extension-presence.test.ts scripts/public-description.test.ts
+node --import tsx --test scripts/chrome-extension-package.test.ts scripts/application-form-extension.test.ts scripts/people-extension.test.ts scripts/extension-presence.test.ts scripts/public-description.test.ts
 npm run typecheck
 npm run lint
 ```
 
 La prueba del paquete comprueba los dos destinos, el manifest en la raíz, los iconos PNG y sus dimensiones, los recursos necesarios y la ausencia de servidores locales en la versión de tienda. Estas comprobaciones no sustituyen la prueba con Chrome ni acreditan aprobación de Google.
 
-Resultado local (18/10/2026): 25 pruebas específicas pasaron; TypeScript y lint de los archivos modificados pasaron. La suite general pasó 409 pruebas, omitió 17 integraciones y falló una prueba de timeout porque el sandbox impedía abrir su puerto local; esa prueba pasó al repetirla con permiso para abrir el puerto (410 pruebas correctas en total). El lint general conserva advertencias de hooks en archivos no modificados. La guía se comprobó en una vista aislada del componente real, sin datos de cuenta: apertura, cierre con Escape, foco devuelto al icono, contención del foco y lectura sin desbordamiento horizontal a 375 px, además de escritorio a 1440 px. No se probó la vinculación real del ZIP de producción ni su instalación desde la tienda.
+La prueba de Chromium en `e2e/ui-application-form-extension.regression.spec.ts` usa una base local de pruebas y un portal simulado. Incluye cambios de sesión, respuestas borradas en otra pestaña y campos omitidos. No envía candidaturas reales ni requiere un código de vinculación.
 
 Fuentes oficiales: [publicación](https://developer.chrome.com/docs/webstore/publish), [imágenes](https://developer.chrome.com/docs/webstore/images), [privacidad](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy).

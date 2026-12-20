@@ -20,6 +20,7 @@ const es = {
     },
     plans: planTranslations.es,
     applicationForm: {
+      returnToPortal: "Vuelve a la pestaña del formulario y pulsa «Revisar campos» en la extensión. Deja esta ficha abierta.",
       title: "Preparar respuestas",
       cta: "Preparar respuestas",
       intro: "Usaremos tu CV y las respuestas que hayas confirmado. Si falta un dato, te lo pediremos aquí.",
@@ -679,8 +680,11 @@ const es = {
       extensionGuide: {
         trigger: 'Cómo instalar y usar la extensión de LinkedIn',
         close: 'Cerrar guía',
-        title: 'De LinkedIn a tus candidaturas',
-        description: 'Guarda las ofertas que te interesan mientras buscas empleo en LinkedIn y revísalas aquí. Disponible para todas las cuentas registradas de Matchply.',
+        title: 'La extensión es opcional',
+        description: 'En Candidaturas puedes buscar ofertas o pegar un enlace o una descripción. Para ver el encaje y preparar respuestas solo necesitas Matchply.',
+        formTitle: 'Rellenar un formulario sin código de vinculación',
+        formBody: 'Con la extensión 2.4 o posterior, deja abierta la ficha en Matchply y abre el formulario de la misma oferta en otra pestaña de esa ventana. Pulsa la extensión para traer las preguntas. Guarda las respuestas y vuelve al portal. Pulsa «Revisar campos» y elige qué rellenar. El envío lo haces tú.',
+        captureHelp: 'Configurar la captura automática o en lote en LinkedIn',
         installTitle: 'Instala y fija la extensión',
         installBody: 'Desde su ficha en Chrome Web Store, pulsa «Añadir a Chrome». Después abre el menú de extensiones de Chrome (la pieza de puzle) y fija Matchply para tenerla a mano.',
         connectTitle: 'Vincula tu cuenta de Matchply',

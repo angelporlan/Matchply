@@ -15,7 +15,7 @@ if (development) {
   manifest.host_permissions = manifest.host_permissions.filter((host) => host !== 'https://matchply.com/*');
   manifest.host_permissions.push('http://localhost:3000/*');
 }
-const files = ['background.js', 'popup.js', 'popup.html', 'popup.css', 'people.js', 'job-list.js', 'public-description.js', 'content.js',
+const files = ['background.js', 'application-form.js', 'form-panel.js', 'popup.js', 'popup.html', 'popup.css', 'people.js', 'job-list.js', 'public-description.js', 'content.js',
   ...Object.values(manifest.icons)];
 await mkdir(resolve(destination, 'icons'), { recursive: true });
 for (const name of files) {

@@ -20,6 +20,7 @@ const en = {
     },
     plans: planTranslations.en,
     applicationForm: {
+      returnToPortal: "Return to the application tab and choose “Review fields” in the extension. Keep this page open.",
       title: "Prepare answers",
       cta: "Prepare answers",
       intro: "We’ll use your resume and confirmed answers. We’ll ask you for missing details here.",
@@ -631,8 +632,11 @@ const en = {
       extensionGuide: {
         trigger: 'How to install and use the LinkedIn extension',
         close: 'Close guide',
-        title: 'From LinkedIn to your applications',
-        description: 'Save jobs that interest you while browsing LinkedIn and review them here. Available to every registered Matchply account.',
+        title: 'The extension is optional',
+        description: 'In Applications you can search for jobs or paste a link or description. You can check your match and prepare answers directly in Matchply.',
+        formTitle: 'Fill in a form without a pairing code',
+        formBody: 'With extension 2.4 or later, keep the job open in Matchply and open its application form in another tab in the same window. Use the extension to bring in questions. Save your answers, return to the portal and select “Revisar campos” to choose what to fill in. You submit the application yourself.',
+        captureHelp: 'Set up automatic or bulk capture on LinkedIn',
         installTitle: 'Install and pin the extension',
         installBody: 'On its Chrome Web Store listing, select “Add to Chrome”. Then open Chrome’s extensions menu (the puzzle piece) and pin Matchply for quick access.',
         connectTitle: 'Connect your Matchply account',

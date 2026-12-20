@@ -33,11 +33,21 @@
   </header>
 
   <main>
-    <section id="pairingCard" class="panel pairing-panel" aria-labelledby="pairTitle" hidden>
+    <section id="formPanel" class="panel form-panel" aria-labelledby="formTitle" hidden>
       <div class="section-heading">
-        <span class="eyebrow">Conexión</span>
-        <h1 id="pairTitle">Vincula tu cuenta</h1>
-        <p>Conecta la extensión para guardar ofertas en tu espacio de Matchply.</p>
+        <h2 id="formTitle">Formulario de esta oferta</h2>
+        <p id="formHint" aria-live="polite"></p>
+      </div>
+      <button id="formRead" type="button" class="button button-full capture-button">Revisar campos</button>
+      <div id="formChoices" class="form-choices" hidden></div>
+      <button id="formFill" type="button" class="button button-full capture-button" hidden>Rellenar campos</button>
+      <button id="formPrepare" type="button" class="button button-full capture-list-button" hidden>Preparar preguntas pendientes</button>
+    </section>
+
+    <details id="pairingCard" class="panel pairing-panel" open hidden>
+      <summary>Vincular para guardar desde LinkedIn</summary>
+      <div class="section-heading">
+        <p>El código activa la captura en LinkedIn. Puedes buscar ofertas y preparar respuestas directamente en Matchply.</p>
       </div>
 
       <ol class="steps">
@@ -63,7 +73,7 @@
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
         <span>Conectar extensión</span>
       </button>
-    </section>
+    </details>
 
     <section id="connectedPanel" class="connected-panel" aria-labelledby="connectedTitle" hidden>
       <div class="section-heading connected-heading">
@@ -173,6 +183,8 @@
   </main>
 
   <div id="statusMessage" class="feedback" role="status" aria-live="polite" aria-atomic="true"></div>
+  <script src="application-form.js"></script>
+  <script src="form-panel.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

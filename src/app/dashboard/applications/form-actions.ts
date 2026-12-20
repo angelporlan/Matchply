@@ -25,8 +25,8 @@ async function withApplicant<T>(work: (userId: string) => Promise<T>, policy: Pr
   }
 }
 
-export async function getFormAnswers(offerId: string, questions?: FormQuestion[]) {
-  return withApplicant(owner => prepareApplicationForm(owner, offerId, questions));
+export async function getFormAnswers(offerId: string, questions?: FormQuestion[], expectedUrl?: string) {
+  return withApplicant(owner => prepareApplicationForm(owner, offerId, questions, expectedUrl));
 }
 
 export async function getPublicFormQuestions(offerId: string) {
