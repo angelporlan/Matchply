@@ -14,6 +14,7 @@ import { setRowsFavoriteAction } from '@/app/dashboard/applications/crm-actions'
 import { getPreparationOffers } from '@/app/dashboard/applications/form-actions';
 import type { PreparationOffers } from './form/PreparationQueue';
 import { handleOfferPaste, type NewOfferSource } from './offerPaste';
+import { useLinkedInDraft } from './useLinkedInDraft';
 import { DISCOVERY_MAX_OFFERS } from '@/lib/offer-discovery/types';
 import { userErrorMessage } from '@/lib/user-errors';
 import { RecordFeedback, type RecordNotice } from '@/components/crm/RecordFeedback';
@@ -562,6 +563,8 @@ export default function ApplicationsClient({
     closeDiscovery();
     setNewOffer(source);
   };
+  useLinkedInDraft(!newOffer && !preparation && !isDiscoveryModalOpen && !selectedOfferForDetails,
+    (url, offer) => openNewOffer(offer ? { mode: 'review', offer } : { mode: 'link', value: url }));
   const prepareOffers = async (ids: string[]) => {
     if (!ids.length || preparing) return;
     const request = ++prepareRequest.current;

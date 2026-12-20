@@ -24,6 +24,7 @@ import { trialCvMarkdown } from '@/lib/try-entry';
 import { trackUmamiConversion } from '@/components/analytics/UmamiTracker';
 import { InlineAllowance } from '@/components/subscription/InlineAllowance';
 import { saveOffer } from '@/components/applications/saveOffer';
+import { useLinkedInDraft } from '@/components/applications/useLinkedInDraft';
 
 type TrialAction = 'create' | 'adapt' | 'match' | 'discover';
 
@@ -54,6 +55,11 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
   const fileSizeKb = file ? Math.round(file.size / 1024) : 0;
   const hasCv = Boolean(file || cvText.trim());
   const hasJob = Boolean(importedOffer?.jobDescription.trim());
+  const [linkedInUrl, setLinkedInUrl] = useState('');
+  useLinkedInDraft(step === 1 && !linkedInUrl && !hasCv && !loading && !importedOffer, (url, offer) => {
+    setLinkedInUrl(url);
+    setImportedOffer(offer);
+  });
 
   const handleFile = (selectedFile: File | null) => {
     if (selectedFile && selectedFile.type !== 'application/pdf') {
@@ -243,7 +249,11 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
               </p>
             </div>
 
-            {!hasCv && <details className="mb-4 rounded-lg border border-subtle bg-surface-muted px-4 text-sm text-text"
+            {linkedInUrl && <p role="status" className="mb-4 rounded-lg border border-subtle bg-surface-muted p-3 text-sm [overflow-wrap:anywhere]">
+              <strong className="mb-1 block">{importedOffer ? [importedOffer.jobTitle, importedOffer.company].join(' · ') : 'LinkedIn'}</strong>
+              {t(importedOffer ? 'offerImport.fromLinkedIn' : 'offerImport.linkFromLinkedIn')}
+            </p>}
+            {!linkedInUrl && !hasCv && <details className="mb-4 rounded-lg border border-subtle bg-surface-muted px-4 text-sm text-text"
               onToggle={event => { if (event.currentTarget.open) trackUmamiConversion('example_viewed', {}, 'try'); }}>
               <summary className="cursor-pointer py-3 font-semibold leading-5">{language === 'es' ? 'Ver un ejemplo antes de subir mi CV' : 'See an example before uploading'}</summary>
               <div className="space-y-2 pb-4 leading-5">
@@ -447,7 +457,8 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
 
             <div className="mb-5">
               <div className="mb-3"><InlineAllowance compact /></div>
-              <OfferUrlImport value={importedOffer} onChange={offer => {
+              <OfferUrlImport value={importedOffer} initialUrl={linkedInUrl} onChange={offer => {
+                setLinkedInUrl('');
                 matchRequest.current = null;
                 setSavedOfferId(null);
                 setError(null);

@@ -4,6 +4,8 @@
   const { applicationIdentity, portalPage, matchplyPage } = globalThis.MatchplyApplicationForm;
   const panel = document.getElementById('formPanel');
   const pairing = document.getElementById('pairingCard');
+  const draftPanel = document.getElementById('draftPanel');
+  const draftButton = document.getElementById('reviewDraft');
   const message = document.getElementById('formHint');
   const read = document.getElementById('formRead');
   const choices = document.getElementById('formChoices');
@@ -28,6 +30,8 @@
     const run = ++epoch;
     current = null;
     panel.hidden = true;
+    draftPanel.hidden = true;
+    draftButton.onclick = null;
     pairing.open = true;
     reset();
     if (!enabled) return;
@@ -56,7 +60,15 @@
         } catch { return null; }
       }));
       const matches = jobs.filter(Boolean);
-      if (run !== epoch || !matches.length) return;
+      if (run !== epoch) return;
+      if (!matches.length) {
+        if (!pairing.hidden && /^linkedin:\d{6,20}$/.test(expected)) {
+          pairing.open = false;
+          draftPanel.hidden = false;
+          draftButton.onclick = () => globalThis.reviewMatchplyDraft(tab.id, tab.url, expected.slice('linkedin:'.length));
+        }
+        return;
+      }
       panel.hidden = false;
       pairing.open = false;
       if (matches.length !== 1) {

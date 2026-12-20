@@ -22,6 +22,11 @@ const field = 'min-h-11 w-full min-w-0 rounded-lg border border-control bg-canva
 const label = 'mb-1.5 block text-sm font-semibold text-text';
 
 function initialDraft(source: NewOfferSource): OfferDraft {
+  if (source.mode === 'review') {
+    const { jobTitle, company, jobDescription, platform, url } = source.offer;
+    return { title: jobTitle === NEUTRAL_JOB_TITLE ? '' : jobTitle,
+      company: company === NEUTRAL_COMPANY ? '' : company, description: jobDescription, platform, url };
+  }
   if (source.mode === 'link') return { ...empty, url: source.value, platform: offerPlatform(source.value) };
   const { jobTitle, company } = inferOfferFields(source.value);
   return { ...empty, description: source.value, title: jobTitle || '', company: company || '' };
@@ -90,9 +95,7 @@ export default function AddOfferDialog({ source, companies, onClose, onSaved }: 
       onExisting: setExistingId,
       onFallback: () => setMode('text'),
       onOffer: offer => {
-        const imported: OfferDraft = { title: offer.jobTitle === NEUTRAL_JOB_TITLE ? '' : offer.jobTitle,
-          company: offer.company === NEUTRAL_COMPANY ? '' : offer.company,
-          description: offer.jobDescription, platform: offer.platform, url: offer.url };
+        const imported = initialDraft({ mode: 'review', offer });
         update(imported);
         setMode('review');
         if (analyze && imported.title.trim() && imported.company.trim()) void save(true, imported);

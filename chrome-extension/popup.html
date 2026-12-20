@@ -33,6 +33,13 @@
   </header>
 
   <main>
+    <section id="draftPanel" class="panel" aria-labelledby="draftTitle" hidden>
+      <div class="section-heading">
+        <h2 id="draftTitle">Guardar esta oferta sin código</h2>
+        <p id="draftHint" aria-live="polite">Lleva el enlace y la descripción disponible a Matchply. Allí decides si guardarla o ver el encaje con tu CV.</p>
+      </div>
+      <button id="reviewDraft" type="button" class="button button-full capture-button">Revisar en Matchply</button>
+    </section>
     <section id="formPanel" class="panel form-panel" aria-labelledby="formTitle" hidden>
       <div class="section-heading">
         <h2 id="formTitle">Formulario de esta oferta</h2>
@@ -45,9 +52,9 @@
     </section>
 
     <details id="pairingCard" class="panel pairing-panel" open hidden>
-      <summary>Vincular para guardar desde LinkedIn</summary>
+      <summary>Vincular para captura automática o en lote</summary>
       <div class="section-heading">
-        <p>El código activa la captura en LinkedIn. Puedes buscar ofertas y preparar respuestas directamente en Matchply.</p>
+        <p>Para una sola oferta, ábrela en LinkedIn y pulsa «Revisar en Matchply». Solo necesitas el código para la captura automática, en lote o de contactos.</p>
       </div>
 
       <ol class="steps">

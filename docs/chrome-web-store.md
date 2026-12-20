@@ -41,6 +41,7 @@ No vincular cuentas de producción en la variante local. La instalación de la t
 
 Guarda las ofertas que te interesan mientras buscas empleo en LinkedIn y organízalas en Matchply.
 
+- Abre una oferta y pulsa «Revisar en Matchply» sin vincular la extensión. La pestaña nueva recibe el enlace y los datos disponibles de esa oferta. Puedes empezar como invitado y decidir allí si guardarla o analizarla.
 - Guarda una oferta abierta en modo automático o manual.
 - Usa «Capturar visibles» para importar hasta 25 ofertas ya cargadas en una búsqueda, sin abrirlas una por una. La extensión intenta completar sus descripciones a través de páginas públicas de LinkedIn. Las descripciones no disponibles pueden completarse al abrir la oferta.
 - Conserva puesto, empresa, enlace, ubicación y los detalles disponibles de la oferta.

@@ -8,6 +8,13 @@ import pg from 'pg';
 import { cv } from './full-flow-fixture';
 
 const portal = 'https://www.linkedin.com/jobs/view/928467510/';
+const posting = 'Buscamos a una persona con React, TypeScript y PostgreSQL para desarrollar un producto web accesible en remoto.';
+const postingHtml = `<!doctype html><html lang="es"><meta charset="utf-8"><title>Frontend React | Cielo Demo | LinkedIn</title><body>
+<main><div class="job-details-jobs-unified-top-card__company-name">Cielo Demo</div>
+<h1 class="job-details-jobs-unified-top-card__job-title">Frontend React</h1>
+<div id="job-details">${posting}</div>
+<a href="https://www.linkedin.com/in/recruiter">Do not copy contacts</a>
+<input type="email" value="never-copy@example.test"></main></body></html>`;
 const html = `<!doctype html><html lang="es"><meta charset="utf-8"><title>Test</title><body>
 <form id="application">
 <label>Correo electrónico *<input type="email" name="email"></label>
@@ -58,7 +65,7 @@ test('unpaired popup moves only labels into the open job, reviews choices, fills
       const url = new URL(route.request().url());
       if (url.origin === origin.origin || url.protocol === 'chrome-extension:') return route.continue();
       if (url.hostname === 'www.linkedin.com' && route.request().isNavigationRequest()) {
-        return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
+        return route.fulfill({ contentType: 'text/html; charset=utf-8', body: url.pathname.includes('928467511') ? postingHtml : html });
       }
       return route.abort();
     });
@@ -167,6 +174,23 @@ test('unpaired popup moves only labels into the open job, reviews choices, fills
     await expect(job.locator('[name=email]')).toHaveValue('');
     await open();
     await expect(popup.locator('#formPanel')).toBeHidden();
+    await job.goto(portal.replace('928467510','928467511'));
+    await open();
+    await expect(popup.locator('#reviewDraft')).toBeVisible();
+    await expect(popup.locator('#pairingCodeInput')).toBeHidden();
+    const newTab = browser.waitForEvent('page', { timeout: 10_000 });
+    await press('#reviewDraft');
+    const review = await newTab;
+    await expect(review.locator('#add-offer-title-input')).toHaveValue('Frontend React', { timeout: 22_000 });
+    await expect(review.locator('#add-offer-company')).toHaveValue('Cielo Demo');
+    await expect(review.locator('#add-offer-description')).toHaveValue(posting);
+    await expect(review.locator('#add-offer-url')).toHaveValue(portal.replace('928467510','928467511'));
+    expect(review.url()).toBe(origin.origin + '/dashboard/applications');
+    expect(await review.content()).not.toMatch(/Do not copy contacts|never-copy@example.test/);
+    expect((await client.query('select id from job_offer where "userId"=$1', [userId])).rows).toEqual([{ id }]);
+    expect((await client.query('select id from ai_job where "userId"=$1', [userId])).rowCount).toBe(0);
+    await review.close();
+    await job.goto(portal);
     await app.goto('/dashboard/applications/offer/' + id);
     await app.getByRole('button', { name: 'Preparar respuestas' }).click();
     await expect(dialog).toHaveAttribute('data-matchply-reviewed', id);
@@ -188,7 +212,25 @@ test('unpaired popup moves only labels into the open job, reviews choices, fills
     await job.goto(portal.replace('928467510','928467511'));
     await open();
     await expect(popup.locator('#formPanel')).toBeHidden();
-    await expect(popup.locator('#pairingCodeInput')).toBeVisible();
+    await expect(popup.locator('#pairingCodeInput')).toBeHidden();
+    await browser.clearCookies();
+    const firstVisit = browser.waitForEvent('page', { timeout: 10_000 });
+    await press('#reviewDraft');
+    const trial = await firstVisit;
+    try {
+      await expect(trial.getByText('Ya tienes la oferta de LinkedIn.', { exact: false })).toBeVisible({ timeout: 22_000 });
+      await trial.getByRole('button', { name: '¿No tienes PDF? Pega el texto' }).click();
+      await trial.getByRole('textbox', { name: 'Tu CV', exact: true }).fill(cv);
+      await trial.getByRole('button', { name: 'Continuar al paso 2 (añadir oferta)' }).click();
+      await expect(trial.getByRole('button', { name: 'Ver mi encaje' })).toBeEnabled();
+      await expect(trial.getByRole('textbox', { name: 'Enlace a la oferta' })).toHaveValue(portal.replace('928467510','928467511'));
+      expect(await trial.content()).not.toMatch(/Do not copy contacts|never-copy@example.test/);
+      expect(await popup.evaluate(() => (globalThis as any).chrome.storage.local.get(null))).toEqual({});
+    } finally {
+      const guest = (await browser.cookies()).find(c => c.name === 'matchply_guest');
+      if (guest) await client.query('delete from "user" where "guestTokenHash"=$1 and "isGuest"=true',
+        [createHash('sha256').update(guest.value).digest('hex')]);
+    }
   } finally {
     await browser?.close();
     if (userId) await client.query('delete from "user" where id=$1 and "isGuest"=true',[userId]);

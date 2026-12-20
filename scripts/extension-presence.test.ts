@@ -252,7 +252,7 @@ function createBrowser() {
   const listeners: Record<string, Array<() => void>> = {};
   let onChanged: (changes: Record<string, { newValue?: unknown }>, area: string) => void = () => {};
   let onMessage: (message: { type?: string }, sender: unknown, sendResponse: (value: unknown) => void) => boolean = () => false;
-  const storage: Record<string, unknown> = {};
+  const storage: Record<string, unknown> = { matchplyExtensionScope: 'linkedin:ingest' };
   const documentApi = {
     documentElement,
     body,
@@ -321,6 +321,25 @@ function boot(browser: ReturnType<typeof createBrowser>, sandbox: Record<string,
     ...timers,
   }));
 }
+
+test('a fresh installation never starts the capture countdown until paired, and stops on disconnect', async () => {
+  const browser = createBrowser();
+  delete browser.storage.matchplyExtensionScope;
+  browser.location.href = 'https://www.linkedin.com/jobs/view/123456/';
+  boot(browser);
+  await settle();
+  browser.advance(4000);
+  await settle();
+  assert.ok(!card(browser) || card(browser)?.hidden);
+  browser.onChanged()({ matchplyExtensionScope: { newValue: 'linkedin:ingest' } }, 'local');
+  browser.advance(100);
+  await settle();
+  assert.match(card(browser)?.innerHTML || '', /Se guarda en/);
+  browser.onChanged()({ matchplyExtensionScope: { newValue: undefined } }, 'local');
+  browser.advance(4000);
+  await settle();
+  assert.ok(!card(browser) || card(browser)?.hidden);
+});
 
 test('the capture widget stays asleep outside jobs and can dock in the header', async () => {
   const browser = createBrowser();

@@ -1,7 +1,7 @@
 import type { ClipboardEvent } from 'react';
-import { normalizePastedOfferUrl, usableOfferDescription } from '@/lib/offer-import/types';
+import { normalizePastedOfferUrl, usableOfferDescription, type ImportedOffer } from '@/lib/offer-import/types';
 
-export type NewOfferSource = { mode: 'link' | 'text'; value: string };
+export type NewOfferSource = { mode: 'link' | 'text'; value: string } | { mode: 'review'; offer: ImportedOffer };
 
 // Inspect the paste before the role field truncates it or the board stores it as a filter.
 // The user still chooses whether to read, save or analyse the posting in the dialog.

@@ -9,15 +9,16 @@ import { manualOffer } from '@/lib/offer-import/manual';
 import LinkedInExtensionGuide from '@/components/applications/LinkedInExtensionGuide';
 import { trackUmamiConversion } from '@/components/analytics/UmamiTracker';
 
-export default function OfferUrlImport({ value, onChange, disabled = false, extensionStoreUrl = null }: {
+export default function OfferUrlImport({ value, onChange, disabled = false, extensionStoreUrl = null, initialUrl = '' }: {
   value: ImportedOffer | null;
   onChange: (offer: ImportedOffer | null) => void;
   disabled?: boolean;
   extensionStoreUrl?: string | null;
+  initialUrl?: string;
 }) {
   const { t } = useLanguage();
   const id = useId();
-  const [url, setUrl] = useState(value?.url || '');
+  const [url, setUrl] = useState(value?.url || initialUrl);
   const { stage, error, reset, read, clearError } = useOfferLink();
   const [manual, setManual] = useState(false);
   const [manualText, setManualText] = useState('');

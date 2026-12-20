@@ -50,7 +50,9 @@ function GuideDialog({ onClose, storeUrl }: { onClose: () => void; storeUrl: str
         <p id="extension-guide-description" className="mt-3 text-sm leading-relaxed text-text-muted">{t('applications.extensionGuide.description')}</p>
 
         <div className="mt-4 rounded-xl border border-subtle bg-surface-muted p-4 text-sm leading-relaxed">
-          <h3 className="font-semibold">{t('applications.extensionGuide.formTitle')}</h3>
+          <h3 className="font-semibold">{t('applications.extensionGuide.quickTitle')}</h3>
+          <p className="mt-1 text-text-muted">{t('applications.extensionGuide.quickBody')}</p>
+          <h3 className="mt-4 font-semibold">{t('applications.extensionGuide.formTitle')}</h3>
           <p className="mt-1 text-text-muted">{t('applications.extensionGuide.formBody')}</p>
         </div>
         <details className="my-4">
