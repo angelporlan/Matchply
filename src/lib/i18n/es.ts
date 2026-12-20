@@ -110,7 +110,7 @@ const es = {
       help: 'Puedes dejar los campos en blanco para buscar con tu CV y tu perfil. Los cambios solo se aplican a esta búsqueda.',
       compare: 'Comparar en el tablero',
       fromProfile: 'Según tu CV y tus preferencias del perfil',
-      role: 'Puesto o palabras clave', roleHint: 'Ej. Desarrollador frontend, React',
+      role: 'Puesto o palabras clave', roleHint: 'Ej. Frontend, React o pega un enlace',
       location: 'Ubicación preferida', locationHint: 'Ciudad, región o país',
       workplace: 'Modalidad', any: 'Cualquiera', remote: 'Solo remoto', hybrid: 'Híbrido', onsite: 'Presencial',
       clear: 'Usar solo mi perfil', withCv: 'Buscar ofertas con mi CV',
@@ -930,7 +930,7 @@ const es = {
       },
       board: {
         newApplicationBtn: 'Añadir oferta',
-        searchPlaceholder: 'Filtrar mis candidaturas',
+        searchPlaceholder: 'Filtrar o pegar enlace',
         clearSearch: 'Limpiar búsqueda',
       },
       modal: {

@@ -110,7 +110,7 @@ const en = {
       help: 'Leave any fields blank to use your resume and profile. Changes apply to this search only.',
       compare: 'Compare on board',
       fromProfile: 'Based on your resume and profile preferences',
-      role: 'Role or keywords', roleHint: 'E.g. Frontend developer, React',
+      role: 'Role or keywords', roleHint: 'E.g. Frontend, React or paste a link',
       location: 'Preferred location', locationHint: 'City, region or country',
       workplace: 'Work mode', any: 'Any', remote: 'Remote only', hybrid: 'Hybrid', onsite: 'On-site',
       clear: 'Use only my profile', withCv: 'Find jobs with my resume',
@@ -882,7 +882,7 @@ const en = {
       },
       board: {
         newApplicationBtn: 'Add job',
-        searchPlaceholder: 'Filter my applications',
+        searchPlaceholder: 'Filter or paste a link',
         clearSearch: 'Clear search',
       },
       modal: {

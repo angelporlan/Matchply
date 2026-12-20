@@ -16,21 +16,29 @@ import type { OfferDraft } from '@/lib/offer-import/capture';
 import { offerPlatform, usableOfferDescription } from '@/lib/offer-import/types';
 import { refreshPlanUsage, reportPlanRestriction } from '@/lib/plan-presentation';
 import { userErrorMessage } from '@/lib/user-errors';
+import type { NewOfferSource } from './offerPaste';
 
 const empty: OfferDraft = { title: '', company: '', url: '', description: '', platform: 'other' };
 const field = 'min-h-11 w-full min-w-0 rounded-lg border border-control bg-canvas px-3 py-2 text-base text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-focus sm:text-sm';
 const label = 'mb-1.5 block text-sm font-semibold text-text';
 
-export default function AddOfferDialog({ companies, onClose, onSaved }: {
-  companies: CompanyLookupItem[]; onClose: () => void; onSaved: () => void;
+function initialDraft(source: NewOfferSource): OfferDraft {
+  if (source.mode === 'link') return { ...empty, url: source.value, platform: offerPlatform(source.value) };
+  const { jobTitle, company } = inferOfferFields(source.value);
+  return { ...empty, description: source.value, title: jobTitle || '', company: company || '' };
+}
+
+export default function AddOfferDialog({ source, companies, onClose, onSaved }: {
+  source: NewOfferSource; companies: CompanyLookupItem[]; onClose: () => void; onSaved: () => void;
 }) {
   const { t, language } = useLanguage();
   const es = language === 'es';
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const description = useRef<HTMLTextAreaElement>(null);
-  const [mode, setMode] = useState<'link' | 'text' | 'manual' | 'review'>('link');
-  const [draft, setDraft] = useState(empty);
+  const [mode, setMode] = useState<'link' | 'text' | 'manual' | 'review'>(source.mode);
+  const [draft, setDraft] = useState(() => initialDraft(source));
+  const [directMatch, setDirectMatch] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [existingId, setExistingId] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
@@ -75,30 +83,34 @@ export default function AddOfferDialog({ companies, onClose, onSaved }: {
     });
   };
 
-  const readLink = () => {
+  const readLink = (analyze: boolean) => {
+    if (busy) return;
+    setDirectMatch(analyze);
     setError(null);
     void link.read(draft.url, {
       onExisting: setExistingId,
       onFallback: () => setMode('text'),
       onOffer: offer => {
-        update({ title: offer.jobTitle === NEUTRAL_JOB_TITLE ? '' : offer.jobTitle,
+        const imported: OfferDraft = { title: offer.jobTitle === NEUTRAL_JOB_TITLE ? '' : offer.jobTitle,
           company: offer.company === NEUTRAL_COMPANY ? '' : offer.company,
-          description: offer.jobDescription, platform: offer.platform, url: offer.url });
+          description: offer.jobDescription, platform: offer.platform, url: offer.url };
+        update(imported);
         setMode('review');
+        if (analyze && imported.title.trim() && imported.company.trim()) void save(true, imported);
       },
     });
   };
 
-  const save = async (analyze: boolean) => {
+  const save = async (analyze: boolean, input = draft) => {
     if (submitting.current || busy || (savedId && !analyze)) return;
-    if (!draft.title.trim() || !draft.company.trim()) { setError(t('applications.modal.requiredError')); return; }
+    if (!input.title.trim() || !input.company.trim()) { setError(t('applications.modal.requiredError')); return; }
     submitting.current = true;
     setSaving(analyze ? 'match' : 'save');
     setError(null);
     try {
       let id = savedId;
       if (!id) {
-        const result = await createJobOffer(draft, requestId.current ??= crypto.randomUUID());
+        const result = await createJobOffer(input, requestId.current ??= crypto.randomUUID());
         if (!result.success) { setError(userErrorMessage(result.code, language, 'SAVE_FAILED')); return; }
         if (!result.created && result.id !== requestId.current) { setExistingId(result.id); return; }
         id = result.id;
@@ -158,7 +170,7 @@ export default function AddOfferDialog({ companies, onClose, onSaved }: {
         </div> : existingId ? <div className="space-y-4">
           <p role="status">{es ? 'Ya tienes esta oferta en Candidaturas. Hemos conservado su estado y tus notas.' : 'This job is already on your board. Its status and notes are unchanged.'}</p>
           <ButtonLink href={`/dashboard/applications/offer/${existingId}`}>{t('applications.table.actions.openOffer')}</ButtonLink>
-        </div> : <form onSubmit={event => { event.preventDefault(); if (mode === 'link') readLink(); else void save(false); }}>
+        </div> : <form onSubmit={event => { event.preventDefault(); if (mode === 'link') readLink(false); else void save(false); }}>
           <fieldset disabled={!!saving || !!savedId} className="min-w-0 space-y-4">
             {mode !== 'review' && <div className="flex w-full rounded-lg bg-surface-muted p-1" role="group" aria-label={es ? 'Origen de la oferta' : 'Job source'}>
               {(['link', 'text', 'manual'] as const).map(item =>
@@ -173,12 +185,12 @@ export default function AddOfferDialog({ companies, onClose, onSaved }: {
             {mode === 'link' && <>
               {urlInput}
               <p className="text-sm leading-5 text-text-muted">{es
-                ? 'Pega el enlace de una oferta pública. Si hace falta IA para leerla, se usará una acción. También puedes pegar el texto gratis.'
-                : 'Paste a public job link. If AI is needed to read it, this uses one action. Pasting text is free.'}</p>
-              <InlineAllowance />
+                ? 'Leer el enlace solo usa una acción si hace falta IA. Pegar el texto es gratis. Calcular el encaje usa una unidad de análisis.'
+                : 'Reading a link costs one action only if AI is needed. Pasting text is free. Checking your match uses one match credit.'}</p>
+              <div className="space-y-1"><InlineAllowance compact /><InlineAllowance bucket="matching" compact /></div>
             </>}
             {link.error && <p role="alert" className="rounded-lg bg-warning-surface p-3 text-sm text-warning-text">{link.error}</p>}
-            {mode === 'review' && <p role="status" className="flex items-center gap-2 text-sm text-success-text">
+            {mode === 'review' && !saving && !savedId && <p role="status" className="flex items-center gap-2 text-sm text-success-text">
               <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               {es ? 'Oferta leída. Revisa los datos antes de guardar.' : 'Job retrieved. Review the details before saving.'}
             </p>}
@@ -218,9 +230,14 @@ export default function AddOfferDialog({ companies, onClose, onSaved }: {
           {link.stage && <p role="status" className="mt-4 text-sm text-info-text">{t(`offerImport.${link.stage}`)}</p>}
           {savedId && <p role="status" className="mt-4 text-sm font-semibold text-success-text">{es ? 'Oferta guardada' : 'Job saved'}</p>}
           {error && <p role="alert" className="mt-4 rounded-lg bg-danger-surface p-3 text-sm text-danger-text">{error}</p>}
-          {mode === 'link' ? <div className="mt-5 flex flex-wrap justify-end gap-3">
-            <Button type="submit" disabled={!draft.url.trim()} loading={!!link.stage}>
+          {mode === 'link' ? <div className="mt-5 flex flex-col-reverse justify-end gap-3 sm:flex-row sm:flex-wrap">
+            <Button type="submit" variant="secondary" disabled={busy || !draft.url.trim()} loading={!!link.stage && !directMatch}>
               {es ? 'Leer oferta' : 'Read job'} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button type="button" variant="ai" disabled={busy || !draft.url.trim()} loading={!!link.stage && directMatch}
+              onClick={event => { if (event.currentTarget.form?.reportValidity()) readLink(true); }}>
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              {es ? 'Guardar y ver encaje' : 'Save and check match'}
             </Button>
           </div> : <div className="mt-4 space-y-3 border-t border-subtle pt-4">
             {usableOfferDescription(draft.description) && <InlineAllowance bucket="matching" />}

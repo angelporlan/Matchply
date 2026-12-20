@@ -13,6 +13,7 @@ import ApplicationViewsMenu, { type ApplicationViewOption } from './ApplicationV
 import { setRowsFavoriteAction } from '@/app/dashboard/applications/crm-actions';
 import { getPreparationOffers } from '@/app/dashboard/applications/form-actions';
 import type { PreparationOffers } from './form/PreparationQueue';
+import { handleOfferPaste, type NewOfferSource } from './offerPaste';
 import { DISCOVERY_MAX_OFFERS } from '@/lib/offer-discovery/types';
 import { userErrorMessage } from '@/lib/user-errors';
 import { RecordFeedback, type RecordNotice } from '@/components/crm/RecordFeedback';
@@ -152,7 +153,7 @@ export default function ApplicationsClient({
   const [isSavingView, setIsSavingView] = useState(false);
   const [offerToDelete, setOfferToDelete] = useState<ApplicationSummary | null>(null);
   const [isDeletingOffer, setIsDeletingOffer] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [newOffer, setNewOffer] = useState<NewOfferSource | null>(null);
   const [selectedOfferForDetails, setSelectedOfferForDetails] = useState<JobOffer | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState(initialConfig.filters.search || '');
@@ -557,6 +558,10 @@ export default function ApplicationsClient({
     setPrepareIssue('');
     setIsDiscoveryModalOpen(false);
   };
+  const openNewOffer = (source: NewOfferSource = { mode: 'link', value: '' }) => {
+    closeDiscovery();
+    setNewOffer(source);
+  };
   const prepareOffers = async (ids: string[]) => {
     if (!ids.length || preparing) return;
     const request = ++prepareRequest.current;
@@ -704,7 +709,7 @@ export default function ApplicationsClient({
         <Search className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
         {t('offerDiscovery.button')}
       </Button>
-      <Button type="button" variant="secondary" onClick={() => setIsModalOpen(true)}>
+      <Button type="button" variant="secondary" onClick={() => openNewOffer()}>
         <Plus className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
         {t('applications.board.newApplicationBtn')}
       </Button>
@@ -817,6 +822,7 @@ export default function ApplicationsClient({
             <input
               type="search"
               value={searchQuery}
+              onPaste={event => handleOfferPaste(event, openNewOffer)}
               onChange={(event) => setSearchQuery(event.target.value)}
               aria-label={t('applications.board.searchPlaceholder')}
               placeholder={t('applications.board.searchPlaceholder')}
@@ -953,7 +959,7 @@ export default function ApplicationsClient({
             statusNotice={noticeInRow ? statusNotice : null}
             hasActiveFilters={hasActiveFilters}
             onClearFilters={clearFilters}
-            onNewApplication={() => setIsModalOpen(true)}
+            onNewApplication={() => openNewOffer()}
             attachedFooter={localOffers.length > 0}
           />}
 
@@ -961,8 +967,8 @@ export default function ApplicationsClient({
 
         </div>
 
-      {isModalOpen && <AddOfferDialog companies={companies} onClose={() => setIsModalOpen(false)} onSaved={() => {
-        setIsModalOpen(false);
+      {newOffer && <AddOfferDialog source={newOffer} companies={companies} onClose={() => setNewOffer(null)} onSaved={() => {
+        setNewOffer(null);
         setPage(1);
         setFavoriteReload(count => count + 1);
         showToast(language === 'es' ? 'Oferta guardada en Candidaturas.' : 'Job saved to your applications.');
@@ -1005,7 +1011,7 @@ export default function ApplicationsClient({
         preparing={preparing}
         prepareIssue={prepareIssue}
         onPrepare={ids => void prepareOffers(ids)}
-        onAdd={() => { setIsDiscoveryModalOpen(false); setIsModalOpen(true); }}
+        onAdd={openNewOffer}
         onCompare={() => {
           closeDiscovery();
           if (!columns.includes('score')) setColumns(current => [...current, 'score']);

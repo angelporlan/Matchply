@@ -11,11 +11,12 @@ import { blankCriteria } from '@/lib/offer-discovery/criteria';
 import { initialDiscoveryProgress, type DiscoveryCriteria, type DiscoveryProgress } from '@/lib/offer-discovery/types';
 import ApplicationScoreBadge from './ApplicationScoreBadge';
 import { InlineAllowance } from '@/components/subscription/InlineAllowance';
+import { handleOfferPaste, type NewOfferSource } from './offerPaste';
 
 type DiscoveryJob = { id: string; status: string; result: DiscoveryProgress | null; lastError: string | null };
 
 export default function DiscoverOffersModal({ isOpen, onClose, onCompleted, onAdd, onCompare, onPrepare, preparing, prepareIssue }: {
-  isOpen: boolean; onCompare: () => void; onAdd: () => void; onClose: () => void; onCompleted: (result: DiscoveryProgress) => void;
+  isOpen: boolean; onCompare: () => void; onAdd: (source?: NewOfferSource) => void; onClose: () => void; onCompleted: (result: DiscoveryProgress) => void;
   onPrepare: (ids: string[]) => void; preparing: boolean; prepareIssue: string;
 }) {
   const { t } = useLanguage();
@@ -166,6 +167,7 @@ export default function DiscoverOffersModal({ isOpen, onClose, onCompleted, onAd
           <label className="block text-sm font-semibold">
             {t('offerDiscovery.role')}
             <input ref={roleField} type="text" autoComplete="off" maxLength={120} className={field}
+              onPaste={event => handleOfferPaste(event, onAdd)}
               value={criteria.role} onChange={event => edit({ role: event.target.value })} placeholder={t('offerDiscovery.roleHint')} />
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -209,8 +211,8 @@ export default function DiscoverOffersModal({ isOpen, onClose, onCompleted, onAd
           {errorText(error || job?.lastError || 'DISCOVERY_UNAVAILABLE')}
         </p>}
         {error === 'DISCOVERY_PROFILE_REQUIRED' && <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/dashboard">{t('offerDiscovery.addCv')}</Link>}
-        {(error || job?.status === 'failed' || (job?.status === 'completed' && !progress.added.length && !editing)) &&
-          <Button type="button" variant="ghost" className="mt-1" onClick={onAdd}>{t('offerDiscovery.paste')}</Button>}
+        {showForm && <button type="button" className="min-h-11 text-left text-sm font-semibold text-ai-text underline underline-offset-4 focus-visible:outline-focus"
+          onClick={() => onAdd()}>{t('offerDiscovery.paste')}</button>}
         {showResults && <ul className="mt-4 space-y-3">
           {progress.added.map(offer => <li key={offer.id} className="rounded-lg border border-subtle p-3">
             <div className="flex items-start justify-between gap-3">
