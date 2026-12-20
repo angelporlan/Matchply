@@ -20,7 +20,7 @@ const en = {
     },
     plans: planTranslations.en,
     offerDiscovery: {
-      button: 'Applications for you',
+      button: 'Find jobs',
       title: 'Find jobs that fit your experience',
       help: 'We will search the web for active jobs based on your base resume, experience and profile preferences. Up to 5 applications with at least a 65% match will be added to “Interested”, with their details and scores. Jobs already in your board are skipped.',
       usage: 'Each new job added uses one “Jobs found by AI” unit. Duplicates and rejected jobs use no allowance. Initial scoring is included.',
@@ -545,7 +545,7 @@ const en = {
     },
     applications: {
       title: 'Applications',
-      subtitle: 'Your application CRM: filter, sort, choose columns and save views.',
+      subtitle: 'Compare jobs with your resume and track each application.',
       extensionGuide: {
         trigger: 'How to install and use the LinkedIn extension',
         close: 'Close guide',
@@ -594,7 +594,7 @@ const en = {
         system: {
         favorites: 'Favorites',
           active: 'All active',
-          interested: 'Interested',
+          interested: 'Saved by match',
           applied: 'Applied',
           interview: 'Interviewing',
           archived: 'Archived',
@@ -782,8 +782,8 @@ const en = {
         },
       },
       board: {
-        newApplicationBtn: 'New Application',
-        searchPlaceholder: 'Search by job, company or platform',
+        newApplicationBtn: 'Add job',
+        searchPlaceholder: 'Filter my applications',
         clearSearch: 'Clear search',
       },
       modal: {

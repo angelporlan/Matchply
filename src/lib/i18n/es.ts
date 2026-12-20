@@ -20,7 +20,7 @@ const es = {
     },
     plans: planTranslations.es,
     offerDiscovery: {
-      button: 'Candidaturas para ti',
+      button: 'Buscar ofertas',
       title: 'Encuentra ofertas que encajan contigo',
       help: 'Buscaremos ofertas activas en internet según tu CV base, experiencia y preferencias del perfil. Añadiremos hasta 5 candidaturas con al menos un 65 % de encaje a «Interesado», con sus datos y scoring. Las que ya tienes se omiten.',
       usage: 'Cada candidatura nueva añadida consume una unidad de «Candidaturas por IA». Los duplicados y las ofertas descartadas no consumen cuota. El scoring inicial está incluido.',
@@ -593,7 +593,7 @@ const es = {
     },
     applications: {
       title: 'Candidaturas',
-      subtitle: 'Tu CRM de candidaturas: filtra, ordena, elige columnas y guarda vistas.',
+      subtitle: 'Compara las ofertas con tu CV y sigue cada candidatura.',
       extensionGuide: {
         trigger: 'Cómo instalar y usar la extensión de LinkedIn',
         close: 'Cerrar guía',
@@ -642,7 +642,7 @@ const es = {
         system: {
         favorites: 'Favoritos',
           active: 'Todas las activas',
-          interested: 'Interesadas',
+          interested: 'Guardadas por encaje',
           applied: 'Postuladas',
           interview: 'En entrevista',
           archived: 'Archivadas',
@@ -718,7 +718,7 @@ const es = {
           title: 'Puesto',
           company: 'Empresa',
           status: 'Estado',
-          score: 'Match',
+          score: 'Encaje',
           cv: 'CV vinculado',
           followup: 'Próximo seguimiento',
           platform: 'Plataforma',
@@ -830,8 +830,8 @@ const es = {
         },
       },
       board: {
-        newApplicationBtn: 'Nueva Candidatura',
-        searchPlaceholder: 'Buscar por puesto, empresa o plataforma',
+        newApplicationBtn: 'Añadir oferta',
+        searchPlaceholder: 'Filtrar mis candidaturas',
         clearSearch: 'Limpiar búsqueda',
       },
       modal: {

@@ -24,7 +24,7 @@ import {
   TrendingUp, AlertTriangle, AlertCircle, Copy, Check, ChevronDown, ChevronUp
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { scoreToPercent } from '@/lib/application-views';
 import { matchScoreStrokeClass } from './matchScoreStyle';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
@@ -418,6 +418,10 @@ export default function JobOfferDetailsModal({
                   </p>
                 </div>
               </div>
+
+              <ButtonLink variant="secondary" href={`/dashboard/applications/offer/${offer.id}`} onClick={onClose}>
+                {language === 'es' ? 'Ver encaje y preparar candidatura' : 'View match and prepare application'}
+              </ButtonLink>
 
               {/* Fila de Pestañas si es una oferta enriquecida por la IA */}
               {(() => {

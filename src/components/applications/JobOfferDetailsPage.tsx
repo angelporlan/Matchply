@@ -530,7 +530,7 @@ export default function JobOfferDetailsPage({
         {/* COLUMNA IZQUIERDA: Contexto Fijo / Sticky */}
         <div className="lg:col-span-4 bg-surface p-5 md:p-6 border border-subtle rounded-[12px] shadow-sm space-y-6 lg:sticky lg:top-6">
           
-          <div className="flex flex-col items-center justify-center text-center bg-canvas/35 border border-subtle p-4 rounded-xl relative overflow-hidden">
+          <div id="match" className="scroll-mt-6 flex flex-col items-center justify-center text-center bg-canvas/35 border border-subtle p-4 rounded-xl relative overflow-hidden">
               <div className="absolute top-[-30%] right-[-30%] w-32 h-32 bg-action/3 rounded-full filter blur-xl pointer-events-none" />
               
               <span className="text-[10px] font-bold text-text-muted uppercase tracking-widest mb-3 font-display">

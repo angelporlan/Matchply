@@ -3,6 +3,7 @@
 import { useMemo, useState, useEffect, useDeferredValue, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
+import NextLink from 'next/link';
 import dynamic from 'next/dynamic';
 import { JobOffer } from '@/db/schema';
 import { CvListItem, ApplicationSummary, CompanyLookupItem } from '@/lib/job-offer-queries';
@@ -44,7 +45,7 @@ import {
   type ApplicationViewConfig,
   type ApplicationViewFilters,
 } from '@/lib/application-views';
-import { Plus, X, Briefcase, Building2, Link, FileText, CheckCircle2, Info, Search, ChevronLeft, ChevronRight, CalendarClock, Sparkles, Download, Star, Filter } from 'lucide-react';
+import { ArrowDownWideNarrow, Plus, X, Briefcase, Building2, Link, FileText, CheckCircle2, Info, Search, ChevronLeft, ChevronRight, CalendarClock, Sparkles, Download, Star, Filter } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { useAiPromptDebug } from '@/components/ai/AiPromptDebugContext';
 import { OfferDetailsModalSkeleton } from '@/components/skeletons';
@@ -708,34 +709,53 @@ export default function ApplicationsClient({
     }
   };
 
+  const firstOffer = activeViewId === 'active' && !hasActiveFilters && !isDirty
+    && !listLoading && !deferredSearch && quickCounts.all === 0 && filteredTotal === 0 && !localOffers.length;
+  const byMatch = sort.key === 'score' && sort.direction === 'desc';
+  const actions = (
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+      <Button type="button" onClick={() => { setDiscoveryMounted(true); setIsDiscoveryModalOpen(true); }}>
+        <Search className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+        {t('offerDiscovery.button')}
+      </Button>
+      <Button type="button" variant="secondary" onClick={() => setIsModalOpen(true)}>
+        <Plus className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+        {t('applications.board.newApplicationBtn')}
+      </Button>
+    </div>
+  );
+
   return (
     <div className="w-full" aria-busy={listLoading || undefined}>
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-5">
+      <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-2xl font-bold text-text tracking-tight flex items-center gap-2 font-display">
-              <Briefcase className="w-6 h-6 text-ai stroke-[1.75]" />
-              {t('applications.title')}
-            </h2>
-            <LinkedInExtensionGuide storeUrl={extensionStoreUrl} label={language === 'es' ? 'Ayuda de LinkedIn' : 'LinkedIn help'} />
-          </div>
-          <p className="text-text-muted text-sm mt-1 font-sans">
-            {t('applications.subtitle')}
-          </p>
+          <h1 className="flex items-center gap-2 font-display text-2xl font-bold tracking-tight text-text">
+            <Briefcase className="h-6 w-6 stroke-[1.75]" aria-hidden="true" />
+            {t('applications.title')}
+          </h1>
+          {!firstOffer && <p className="mt-1 text-sm text-text-muted">{t('applications.subtitle')}</p>}
         </div>
-
-        <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-          <Button type="button" onClick={() => setIsModalOpen(true)} className="w-full sm:w-auto">
-            <Plus className="w-4 h-4 stroke-[1.75]" />
-            {t('applications.board.newApplicationBtn')}
-          </Button>
-          <Button type="button" variant="secondary" onClick={() => { setDiscoveryMounted(true); setIsDiscoveryModalOpen(true); }} className="w-full sm:w-auto">
-            <Search className="w-4 h-4 text-ai-text stroke-[1.75]" aria-hidden="true" />
-            {t('offerDiscovery.button')}
-          </Button>
-        </div>
+        {!firstOffer && actions}
       </div>
 
+      {firstOffer && (
+        <section className="mb-5 rounded-xl border border-subtle bg-surface p-5 shadow-sm sm:p-8" aria-labelledby="first-offer-title">
+          <h2 id="first-offer-title" className="font-display text-xl font-bold text-text">
+            {language === 'es' ? 'Encuentra tu primera oferta' : 'Find your first job opening'}
+          </h2>
+          <p className="mb-5 mt-2 max-w-xl text-sm leading-relaxed text-text-muted">
+            {language === 'es'
+              ? 'Busca ofertas según tu CV o añade una que ya tengas con su enlace o descripción. Puedes hacerlo sin instalar la extensión.'
+              : 'Search for jobs based on your resume or add a job with its link or description. No extension needed.'}
+          </p>
+          {actions}
+          {!userCvs.length && <NextLink href="/dashboard" className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">
+            {language === 'es' ? 'Añadir mi CV para comparar ofertas' : 'Add my resume to compare jobs'}
+          </NextLink>}
+        </section>
+      )}
+
+      {!firstOffer && (
       <div role="group" aria-label={language === 'es' ? 'Filtros rápidos de candidaturas' : 'Quick application filters'} className="mb-5 flex flex-wrap gap-2">
         {(['all', 'today', 'interested', 'applied', 'interview', 'offer', 'rejected'] as const).map(key => {
           const selected = !columnFilters.some(filter => filter.column === 'status') && (key === 'today' ? dateFilter === 'today' && statusFilter === 'all' : dateFilter === 'all' && statusFilter === key);
@@ -745,14 +765,15 @@ export default function ApplicationsClient({
             setStatusFilter(key === 'today' ? 'all' : key); setDateFilter(key === 'today' ? 'today' : 'all');
             setStartDate(''); setEndDate(''); setExcludedStatuses(['archived']);
             setColumnFilters(previous => previous.filter(filter => filter.column !== 'status')); resetPageAndSelection();
-          }} className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-3 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${style} ${selected ? 'ring-2 ring-focus ring-offset-2 ring-offset-canvas' : 'hover:brightness-95 dark:hover:brightness-110'}`}>
+          }} className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-2.5 py-2 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${style} ${selected ? 'ring-2 ring-focus ring-offset-2 ring-offset-canvas' : 'hover:brightness-95 dark:hover:brightness-110'}`}>
             {key === 'today' ? <CalendarClock className="h-4 w-4" aria-hidden="true" /> : key !== 'all' ? <span aria-hidden="true"><ApplicationStatusIcon status={key} className="h-4 w-4" /></span> : null}
-            {label}<span className="rounded-full bg-surface px-2 py-0.5 text-xs tabular-nums">{quickCounts[key]}</span>
+            {label}<span className="rounded-full bg-surface px-1.5 py-0.5 text-xs tabular-nums">{quickCounts[key]}</span>
           </button>;
         })}
       </div>
+      )}
 
-      <div className="flex flex-col md:flex-row gap-3 md:items-center md:justify-between mb-5">
+      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <ApplicationViewsMenu
             views={viewOptions}
@@ -768,6 +789,15 @@ export default function ApplicationsClient({
             onRevert={handleRevertView}
           />
 
+          {!firstOffer && (
+            <button type="button" aria-pressed={byMatch} onClick={() => {
+              if (!byMatch && !columns.includes('score')) setColumns(current => [...current, 'score']);
+              handleSetSort(byMatch ? 'updatedAt' : 'score', 'desc');
+            }} className={`inline-flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${byMatch ? 'border-control bg-surface-muted text-text' : 'border-subtle bg-surface text-text-muted hover:text-text'}`}>
+              <ArrowDownWideNarrow className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+              {language === 'es' ? 'Mejor encaje' : 'Best match'}
+            </button>
+          )}
           {followupFilter !== 'all' && (
             <button
               type="button"
@@ -784,7 +814,9 @@ export default function ApplicationsClient({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
+        <div className="flex w-full flex-wrap items-center justify-start gap-2 lg:w-auto">
+          <LinkedInExtensionGuide storeUrl={extensionStoreUrl} />
+          {!firstOffer && <>
           <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(value => !value)} className="md:hidden inline-flex items-center gap-2 px-3 py-2.5 border border-subtle rounded-[8px] bg-surface text-xs font-bold text-text-muted"><Filter className="w-3.5 h-3.5" />{t('applications.columns.headerMenu.filterBy')}</button>
           <ApplicationColumnsMenu
             visibleColumns={columns}
@@ -794,12 +826,13 @@ export default function ApplicationsClient({
             }}
           />
 
-          <div className="relative flex-1 basis-full md:basis-auto md:w-80 lg:w-96 min-w-0">
+          <div className="relative flex-1 basis-full sm:basis-auto sm:w-64 xl:w-72 min-w-0">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4.5 h-4.5 text-text-muted stroke-[1.75]" />
             <input
               type="search"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
+              aria-label={t('applications.board.searchPlaceholder')}
               placeholder={t('applications.board.searchPlaceholder')}
               className="w-full bg-canvas border border-control rounded-[8px] pl-10 pr-10 py-3 text-sm text-text placeholder-text-muted focus:outline-none focus:border-ai dark:focus:border-ai transition-all font-sans"
             />
@@ -815,10 +848,11 @@ export default function ApplicationsClient({
               </button>
             )}
           </div>
+          </>}
         </div>
       </div>
 
-      {filtersOpen && <div className="md:hidden flex flex-wrap gap-3 p-3 mb-3 rounded-[12px] border border-subtle bg-surface">
+      {!firstOffer && filtersOpen && <div className="md:hidden flex flex-wrap gap-3 p-3 mb-3 rounded-[12px] border border-subtle bg-surface">
         <label className="flex gap-2 items-center text-sm text-text"><input type="checkbox" checked={favoritesOnly} onChange={event => { setFavoritesOnly(event.target.checked); resetPageAndSelection(); }} />{t('applications.views.system.favorites')}</label>
         {APPLICATION_COLUMN_IDS.map(column => <ApplicationColumnHeaderMenu key={column} column={column} label={t(`applications.columns.labels.${column}`)} sortable={['title', 'company', 'status', 'score', 'followup', 'createdAt', 'updatedAt'].includes(column)} groupable filterable sort={sort} grouping={grouping} columnFilter={columnFilters.find(filter => filter.column === column)} width={columnWidths[column] || 'auto'} canMoveLeft={false} canMoveRight={false} onSetSort={handleSetSort} onSetGrouping={handleSetGrouping} onSetColumnFilter={filter => handleSetColumnFilter(column, filter)} onSetWidth={width => handleSetColumnWidth(column, width)} onMove={() => {}} lookupOptions={column === 'company' ? companies : undefined} />)}
       </div>}
@@ -899,7 +933,7 @@ export default function ApplicationsClient({
             </div>
           )}
 
-          <ApplicationsTable
+          {!firstOffer && <ApplicationsTable
             offers={pagination.items}
             allSelectableIds={pagination.items.map(offer => offer.id)}
             pendingFavoriteIds={pendingFavoriteIds}
@@ -930,7 +964,7 @@ export default function ApplicationsClient({
             onClearFilters={clearFilters}
             onNewApplication={() => setIsModalOpen(true)}
             attachedFooter={localOffers.length > 0}
-          />
+          />}
 
           {localOffers.length > 0 && <CrmPagination total={pagination.total} page={pagination.page} pageSize={pageSize} itemsCount={localOffers.length} onPage={setPage} onPageSize={size => { setPageSize(size); resetPageAndSelection(); }} />}
 

@@ -117,7 +117,7 @@ export default function ApplicationsTable({
   onNewApplication,
   attachedFooter = false,
 }: ApplicationsTableProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
 
   const cvTitles = useMemo(() => {
@@ -196,15 +196,32 @@ export default function ApplicationsTable({
     });
   };
 
+  const offerTitle = (offer: ApplicationSummary) => (
+    <NextLink href={`/dashboard/applications/offer/${offer.id}`} prefetch={false}
+      onClick={event => event.stopPropagation()} title={offer.title}
+      className="block min-w-0 max-w-[260px] truncate rounded-sm font-display font-bold text-text underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+      {offer.title}
+    </NextLink>
+  );
+
+  const matchLink = (offer: ApplicationSummary) => (
+    <NextLink href={`/dashboard/applications/offer/${offer.id}#match`} prefetch={false}
+      onClick={event => event.stopPropagation()}
+      aria-label={`${language === 'es' ? 'Ver encaje' : 'View match'} · ${offer.title}${offer.scoreOverall === null ? '' : ` · ${offer.scoreOverall}%`}`}
+      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm font-semibold text-ai-text underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+      {offer.scoreOverall === null
+        ? (language === 'es' ? 'Analizar' : 'Analyze')
+        : <ApplicationScoreBadge score={offer.scoreOverall} className="px-2 py-1 text-xs" />}
+    </NextLink>
+  );
+
   const renderCell = (offer: ApplicationSummary, column: ApplicationColumnId) => {
     switch (column) {
       case 'title':
         return (
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-display font-bold text-text truncate max-w-[260px]" title={offer.title}>
-              {offer.title}
-            </span>
-            {offer.platform && (
+            {offerTitle(offer)}
+            {offer.platform && offer.platform !== 'other' && (
               <span className="text-[9px] font-bold text-slate-400 dark:text-text-muted uppercase tracking-wider shrink-0">
                 {offer.platform}
               </span>
@@ -242,7 +259,7 @@ export default function ApplicationsTable({
           />
         );
       case 'score':
-        return <ApplicationScoreBadge score={offer.scoreOverall} />;
+        return matchLink(offer);
       case 'cv': {
         const cvTitle = offer.cvId ? cvTitles.get(offer.cvId) : null;
         if (!offer.cvId) {
@@ -309,7 +326,7 @@ export default function ApplicationsTable({
   const rowActions = (offer: ApplicationSummary, compact = false) => (
     <div className="flex items-center justify-end gap-0.5">
       <NextLink
-        href={`/dashboard/applications/offer/${offer.id}`}
+        href={`/dashboard/applications/offer/${offer.id}`} prefetch={false}
         onClick={(event) => event.stopPropagation()}
         title={t('applications.table.actions.openOffer')}
         aria-label={t('applications.table.actions.openOffer')}
@@ -358,7 +375,7 @@ export default function ApplicationsTable({
               {feedback(offer)}
             </td>
           ) : (
-            <td key={item} style={columnStyle(item)} className="px-3 py-2.5 align-middle">
+            <td key={item} style={columnStyle(item)} className={cn("px-3 align-middle", item === "score" ? "py-0" : "py-2.5")}>
               {renderCell(offer, item)}
             </td>
           )
@@ -530,7 +547,7 @@ export default function ApplicationsTable({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="font-display font-bold text-sm text-text truncate">{offer.title}</p>
+                      <div className="text-sm">{offerTitle(offer)}</div>
                       {offer.companyId ? (
                         <NextLink
                           href={`/dashboard/applications/companies/${offer.companyId}`}
@@ -546,7 +563,7 @@ export default function ApplicationsTable({
                         <p className="text-xs text-text-muted mt-0.5 truncate">{offer.company}</p>
                       )}
                     </div>
-                    <ApplicationScoreBadge score={offer.scoreOverall} />
+                    {matchLink(offer)}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 mt-2.5">
                     <ApplicationStatusSelect
@@ -558,7 +575,7 @@ export default function ApplicationsTable({
                     <span className="text-[11px] text-text-muted">
                       {formatDate(new Date(offer.updatedAt))}
                     </span>
-                    {offer.platform && (
+                    {offer.platform && offer.platform !== 'other' && (
                       <span className="text-[9px] font-bold text-slate-400 dark:text-text-muted uppercase tracking-wider">
                         {offer.platform}
                       </span>

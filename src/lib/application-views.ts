@@ -21,7 +21,7 @@ export const DEFAULT_APPLICATION_COLUMNS: ApplicationColumnId[] = [
   'title',
   'company',
   'status',
-  'createdAt',
+  'score',
   'updatedAt',
 ];
 
@@ -252,6 +252,7 @@ export const SYSTEM_VIEWS: SystemViewDefinition[] = [
     nameKey: 'applications.views.system.recent',
     config: {
       ...DEFAULT_VIEW_CONFIG,
+      columns: ['title', 'company', 'status', 'score', 'createdAt'],
       sort: { key: 'createdAt', direction: 'desc' },
     },
   },
