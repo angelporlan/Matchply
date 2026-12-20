@@ -36,8 +36,13 @@ export function questionKey(raw: string): string {
   const plain = plainLabel(exact);
   if (/^(?:nivel de ingles|(?:cual es tu |indica tu |que )nivel de ingles(?: tienes)?|english (?:level|proficiency(?: level)?)|what is your (?:level of english|english (?:level|proficiency)))$/.test(plain)) return 'field:english';
   if (/^(?:nombre (?:completo|y apellidos)|full name|your full name)$/.test(plain)) return 'field:name';
+  if (/^(?:nombre de pila|first name|given name)$/.test(plain)) return 'field:given-name';
+  if (/^(?:apellidos|last name|family name|surname)$/.test(plain)) return 'field:family-name';
+  // Use one stable key for an unqualified notice period. Never merge dates, amounts, or specified units.
+  if (/^(?:(?:cual es tu |indica tu |tu )?(?:(?:plazo|periodo|tiempo) de )?preaviso|cuanto (?:tiempo de )?preaviso (?:necesitas|tienes)|(?:what(?: is|'s) your |your )?notice period|how much notice do you (?:need|have to give))$/.test(plain)) return 'question:plazo de preaviso';
   if (/^(?:tu |your )?(?:e-?mail(?: address)?|correo(?: electronico)?|direccion de correo electronico)$/.test(plain)) return 'field:email';
-  if (/^(?:telefono(?: de contacto)?|numero de telefono|phone(?: number)?)$/.test(plain)) return 'field:phone';
+  if (/^(?:telefono(?: de contacto)?|numero de telefono|phone(?: number)?|contact number)$/.test(plain)) return 'field:phone';
+  if (/^(?:movil|telefono movil|numero de (?:telefono )?movil|mobile(?: phone)?(?: number)?|cell phone(?: number)?)$/.test(plain)) return 'field:mobile';
   if (/^(?:linkedin(?: profile)?(?: url)?|url de (?:tu )?(?:perfil de )?linkedin|perfil de linkedin)$/.test(plain)) return 'field:linkedin';
   if (/^(?:github(?: profile)?(?: url)?|url de (?:tu )?github|perfil de github)$/.test(plain)) return 'field:github';
   if (/^(?:anos de experiencia (?:profesional )?total(?:es)?|cuantos anos de experiencia (?:profesional )?tienes en total|total years of (?:professional )?experience)$/.test(plain)) return 'field:years';
@@ -94,9 +99,19 @@ export function sanitizeQuestions(input: unknown): FormQuestion[] {
 
 export function parsePastedQuestions(text: string) {
   if (typeof text !== 'string' || text.length > MAX_PASTE) throw new Error('FORM_LIMIT');
-  const items = text.split(/\r?\n/).map(cleanLabel).filter(s => s.length >= 2 && !GARBAGE.test(s));
-  if (items.some(s => s.length > MAX_LABEL)) throw new Error('FORM_LIMIT');
-  const questions = sanitizeQuestions(items.map(question => ({ question })));
+  const lines = text.split(/\r?\n/).map(cleanLabel).filter(s => s.length >= 2);
+  const items: FormQuestion[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const question = lines[i];
+    if (GARBAGE.test(question)) continue;
+    if (question.length > MAX_LABEL) throw new Error('FORM_LIMIT');
+    const pair = lines.slice(i + 1, i + 3);
+    if (/^(?:(?:s[ií]|yes)\|no|no\|(?:s[ií]|yes))$/i.test(pair.join('|'))) {
+      items.push({ question, options: pair });
+      i += 2;
+    } else items.push({ question });
+  }
+  const questions = sanitizeQuestions(items);
   if (!questions.length) throw new Error('FORM_EMPTY');
   return questions;
 }
@@ -110,4 +125,32 @@ export function cleanAnswer(value: unknown): string {
 export function compatibleAnswer(value: string, options?: string[]): string {
   if (!options?.length) return value;
   return options.find(o => o.toLocaleLowerCase() === value.toLocaleLowerCase()) ?? '';
+}
+
+/** Reading the portal again can change a label or its choices without changing the question.
+ * Preserve typed text and never silently replace a user's answer with a model or CV suggestion. */
+export function mergeFormRows(rows: AnswerRow[], incoming: AnswerRow[]) {
+  const next = [...rows];
+  const positions = new Map(rows.map((row, i) => [questionKey(row.question), i]));
+  let first = -1;
+  for (const row of incoming) {
+    const index = positions.get(questionKey(row.question));
+    if (index === undefined) {
+      if (first < 0) first = next.length;
+      next.push(row);
+      continue;
+    }
+    const previous = next[index];
+    const options = row.options ?? previous.options;
+    if (previous.question === row.question && JSON.stringify(previous.options) === JSON.stringify(options)) continue;
+    if (first < 0) first = index;
+    const answer = compatibleAnswer(previous.answer, options);
+    if (previous.answer && !answer && (previous.source === 'edited' || previous.source === 'draft')) throw new Error('FORM_OPTION_CHANGED');
+    next[index] = {
+      ...previous, question: row.question, options, answer,
+      ...(previous.answer && !answer && { source: 'conflict' as const, evidence: undefined, remember: false }),
+    };
+  }
+  if (next.length > MAX_QUESTIONS) throw new Error('FORM_LIMIT');
+  return { rows: next, first };
 }

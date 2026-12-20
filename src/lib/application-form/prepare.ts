@@ -25,7 +25,12 @@ export function candidateFacts({ cv, profile }: CandidateContext): Record<string
   const header = lines.slice(0, 8).join('\n').split(/\n##\s/)[0].slice(0, 1500);
   const name = lines[0]?.match(/^#\s+([A-Za-zÀ-ÖØ-öø-ÿ.'’-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ.'’-]+){1,5})\s*$/)?.[1];
   const emails = header.match(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/ig) || [];
-  const phones = header.split(/[\n|·]/).map(s => s.trim().replace(/^(?:tel[eé]fono|phone|movil|móvil|tel)\.?[:\s]+/i, ''))
+  const contacts = header.split(/[\n|·]/).map(s => s.trim());
+  const labelledNames = (pattern: RegExp) => contacts.flatMap(s => {
+    const value = s.match(pattern)?.[1]?.trim();
+    return value && /^[A-Za-zÀ-ÖØ-öø-ÿ.'’-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ.'’-]+){0,4}$/.test(value) ? [value] : [];
+  });
+  const numbers = (items: string[]) => items.map(s => s.replace(/^(?:tel[eé]fono(?: m[oó]vil)?|phone|m[oó]vil|mobile(?: phone)?|tel)\.?[:\s]+/i, ''))
     .filter(s => /^\+?[\d(][\d.() -]{6,23}\d$/.test(s) && /^\d{9,15}$/.test(s.replace(/\D/g, '')));
   const english = lines.flatMap(line => {
     if (/\b(?:objetivo|objetivos|target|goal|requiere|requisito|requisitos|minimum|required|preparando|aspirando|deseado|estudiando|studying|aiming|se busca)\b/i.test(line)) return [];
@@ -41,7 +46,10 @@ export function candidateFacts({ cv, profile }: CandidateContext): Record<string
   const result: Record<string, Suggestion | undefined> = {
     'field:name': name && !/\b(resume|curriculum|currículum|cv|vitae|profile|perfil|developer|engineer|desarrollador[a]?)\b/i.test(name) ? fact([name.trim()]) : undefined,
     'field:email': fact(emails),
-    'field:phone': fact(phones),
+    'field:given-name': fact(labelledNames(/^(?:nombre de pila|first name|given name)\s*:\s*(.+)$/i)),
+    'field:family-name': fact(labelledNames(/^(?:apellidos|family name|last name|surname)\s*:\s*(.+)$/i)),
+    'field:phone': fact(numbers(contacts)),
+    'field:mobile': fact(numbers(contacts.filter(s => /^(?:tel[eé]fono m[oó]vil|m[oó]vil|mobile)\b/i.test(s)))),
     'field:linkedin': fact(links.match(/https:\/\/(?:[\w-]+\.)?linkedin\.com\/in\/[\w%-]+\/?/ig) || []),
     'field:github': fact(links.match(/https:\/\/github\.com\/[\w-]+\/?(?=[\s)|]|$)/ig) || []),
     'field:english': fact(english, level ? level.toUpperCase() : ''),

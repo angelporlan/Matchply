@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canDraft, canRemember, manualOnly, parsePastedQuestions, questionKey, sanitizeQuestions } from '@/lib/application-form/questions';
+import { canDraft, canRemember, manualOnly, mergeFormRows, parsePastedQuestions, questionKey, sanitizeQuestions } from '@/lib/application-form/questions';
 import { extractPublicQuestions, readPublicQuestions } from '@/lib/application-form/extract';
 import { prepareRows } from '@/lib/application-form/prepare';
 
@@ -10,10 +10,43 @@ const prepare = (text: string, profile: unknown = {}) => prepareRows(parsePasted
 test('pasting questions removes bullets, required markers, duplicates and form buttons', () => {
   const rows = parsePastedQuestions('Preguntas adicionales\n• ¿Cuál es tu nivel de inglés? *\nNivel de inglés\n2. ¿Tienes experiencia en React?\nSí\nNo\nEnviar solicitud');
   assert.deepEqual(rows.map(row => row.question), ['¿Cuál es tu nivel de inglés?', '¿Tienes experiencia en React?']);
+  assert.deepEqual(rows[1].options, ['Sí', 'No']);
   assert.throws(() => parsePastedQuestions(' \n Sí\nNo'), /FORM_EMPTY/);
   assert.throws(() => parsePastedQuestions('a'.repeat(401)), /FORM_LIMIT/);
   assert.throws(() => parsePastedQuestions('Question\n'.repeat(31)), /FORM_LIMIT/);
   assert.throws(() => sanitizeQuestions([{ question: 'Choose', options: ['ok', null] }]), /INVALID_INPUT/);
+});
+
+test('notice periods transfer across equivalent wording, but not different units, dates or availability', () => {
+  const memory = { id: 'm', revision: 1, question: 'Plazo de preaviso', answer: '15 días' };
+  for (const question of ['What is your notice period?', '¿Cuánto tiempo de preaviso necesitas?', 'Periodo de preaviso', 'Notice period']) {
+    const [row] = prepareRows([{ question }], [memory], { cv, profile: null });
+    assert.equal(row.answer, '15 días', question);
+    assert.equal(row.source, 'memory');
+  }
+  for (const question of ['Notice period in weeks', 'Date you can start', 'Preaviso en días', '¿Puedes empezar ya?']) {
+    assert.notEqual(questionKey(question), questionKey(memory.question));
+  }
+  assert.deepEqual(prepare('First name\nLast name\nMobile number').map(r => r.answer), ['', '', '']);
+  const contacts = 'Nombre de pila: Ana María | Apellidos: Del Río | Móvil: +34 666 111 222';
+  const fields = prepareRows(parsePastedQuestions('First name\nLast name\nMobile number'), [], { cv: contacts, profile: null });
+  assert.deepEqual(fields.map(r => r.answer), ['Ana María', 'Del Río', '+34 666 111 222']);
+});
+
+test('a new portal label updates the existing row and incompatible choices require another review', () => {
+  const rows = prepare('Email\nNivel de inglés');
+  const prompts = prepareRows([{ question: 'Correo electrónico' }, { question: 'English level', options: ['A2','C1'] }], [], { cv, profile: null });
+  const merged = mergeFormRows(rows, prompts);
+  assert.equal(merged.rows.length, 2);
+  assert.equal(merged.rows[0].answer, 'ana.vega@example.test');
+  assert.equal(merged.rows[0].question, 'Correo electrónico');
+  assert.equal(merged.rows[1].source, 'conflict');
+  assert.equal(merged.rows[1].answer, '');
+  assert.deepEqual(merged.rows[1].options, ['A2','C1']);
+  assert.equal(mergeFormRows(merged.rows, prompts).first, -1);
+  rows[1].source = 'edited';
+  assert.throws(() => mergeFormRows(rows, prompts), /FORM_OPTION_CHANGED/);
+  assert.equal(rows[1].answer, 'B2');
 });
 
 test('memory keys preserve meaningful differences and never carry contextual answers between companies', () => {

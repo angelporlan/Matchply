@@ -10,7 +10,7 @@ import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { refreshPlanUsage, reportPlanRestriction } from '@/lib/plan-presentation';
 import { userErrorMessage } from '@/lib/user-errors';
 import {
-  canDraft, compatibleAnswer, MAX_PASTE, MAX_QUESTIONS, parsePastedQuestions, questionKey,
+  canDraft, compatibleAnswer, MAX_PASTE, MAX_QUESTIONS, mergeFormRows, parsePastedQuestions, questionKey,
   type AnswerRow, type FormQuestion, type MemoryEntry, type PreparedForm,
 } from '@/lib/application-form/questions';
 import { AnswerEditor, inputClass } from './AnswerEditor';
@@ -144,17 +144,15 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
       const result = read ? await getPublicFormQuestions(offerId) : await getFormAnswers(offerId, incoming ?? parsePastedQuestions(text));
       if (!result.success) { setIssue(userErrorMessage(result.code, language)); return; }
       if (result.value.revision !== revision) { setIssue(userErrorMessage('FORM_CHANGED', language)); return; }
-      const keys = new Set(rows.map(row => questionKey(row.question)));
-      const extra = result.value.rows.filter(row => !keys.has(questionKey(row.question)));
-      if (extra.length + rows.length > MAX_QUESTIONS) { setIssue(userErrorMessage('FORM_LIMIT', language)); return; }
-      if (!extra.length) { setNotice(t('applicationForm.duplicate')); return; }
-      setRows([...rows, ...extra]); setDirty(true);
+      const merged = mergeFormRows(rows, result.value.rows);
+      if (merged.first === -1) { setNotice(t('applicationForm.duplicate')); return; }
+      setRows(merged.rows); setDirty(true);
       if (!read && !incoming) setText('');
       setAdding(Boolean((read || incoming) && text.trim()));
       aiRequest.current = null;
       if ('truncated' in result.value && result.value.truncated) setNotice(t('applicationForm.limit'));
-      const unanswered = extra.findIndex(row => row.source !== 'manual' && !row.answer);
-      if (unanswered >= 0 && !extra.some(row => row.source === 'empty' && canDraft(row.question))) focusRow(rows.length + unanswered);
+      const unanswered = merged.rows.findIndex((row, index) => index >= merged.first && row.source !== 'manual' && !row.answer);
+      if (unanswered >= 0 && !result.value.rows.some(row => row.source === 'empty' && canDraft(row.question))) focusRow(unanswered);
       else content.current?.scrollTo({ top: 0 });
     } catch (error) { setIssue(userErrorMessage(error, language, 'NETWORK_ERROR')); }
     finally { setBusy(null); }
