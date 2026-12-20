@@ -53,6 +53,21 @@ export async function getAiJobForUser(userId: string, jobId: string): Promise<Ai
   return job || null;
 }
 
+function singleMatchWhere(userId: string, offerId: string) {
+  return and(eq(aiJobs.userId, userId), eq(aiJobs.kind, 'match_batch'),
+    sql`${aiJobs.payload}->>'kind' = 'deep' and ${aiJobs.payload}->'offerIds' = jsonb_build_array(${offerId}::text)`);
+}
+
+/** Reloading a detail page observes existing work. A GET can never start a match. */
+export async function offerMatchJobId(userId: string, offerId: string, requested?: string) {
+  const [job] = await db.select({ id: aiJobs.id }).from(aiJobs).where(and(
+    singleMatchWhere(userId, offerId),
+    or(sql`${aiJobs.status} in ('queued','running')`,
+      requested && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requested) ? eq(aiJobs.id, requested) : undefined),
+  )).orderBy(sql`case when ${aiJobs.status} in ('queued','running') then 0 else 1 end`).limit(1);
+  return job?.id ?? null;
+}
+
 /** requestId survives a lost POST response; the same request never starts a second batch. */
 export async function enqueueMatchBatchJob(
   userId: string,
@@ -70,6 +85,11 @@ export async function enqueueMatchBatchJob(
     if (existing) {
       if (usageInputHash(existing.payload) !== usageInputHash(payload)) throw new AiUsageHttpError(409, 'MATCH_REQUEST_CONFLICT', 'Esta solicitud ya se utilizó para otro cálculo.');
       return existing;
+    }
+    if (payload.kind === 'deep' && payload.offerIds.length === 1) {
+      const [active] = await tx.select().from(aiJobs).where(and(singleMatchWhere(userId, payload.offerIds[0]),
+        sql`${aiJobs.status} in ('queued','running')`)).limit(1);
+      if (active) return active;
     }
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`usage:${userId}`}))`);
     const { plan, limits, unlimitedUsage } = await getUserPlan(userId, tx);

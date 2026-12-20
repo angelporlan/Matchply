@@ -38,6 +38,18 @@ export function normalizeOfferUrl(rawUrl: string): string {
   return url.toString();
 }
 
+/** LinkedIn's results pane copies a search URL even when a single job is selected.
+ * Normalize only at user entry. A listing is never acceptable as fetched evidence. */
+export function normalizePastedOfferUrl(raw: string): string {
+  const url = new URL(raw.trim());
+  if (offerPlatform(url.href) === 'linkedin' && !linkedInJobId(url.href)
+    && /^\/jobs(?:\/(?:search|collections)(?:\/[^/]*)*)?\/?$/.test(url.pathname)) {
+    const ids = url.searchParams.getAll('currentJobId');
+    if (ids.length === 1 && /^\d{1,20}$/.test(ids[0])) url.pathname = `/jobs/view/${ids[0]}/`;
+  }
+  return normalizeOfferUrl(url.href);
+}
+
 export function sameOfferUrl(candidate: string, expected: string): boolean {
   try {
     const normalizedCandidate = normalizeOfferUrl(candidate);

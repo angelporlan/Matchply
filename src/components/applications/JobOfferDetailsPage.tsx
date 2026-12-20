@@ -1,5 +1,6 @@
 "use client";
 import { escapeHtml } from '@/lib/safe-html';
+import OfferMatchAction from './OfferMatchAction';
 import ApplicationContinuity from './ApplicationContinuity';
 
 import { shouldResetAiOperation } from '@/lib/ai-operation-retry';
@@ -14,7 +15,6 @@ import {
   updateJobOfferDetails, 
   updateJobOfferCv, 
   updateJobOfferStatus,
-  evaluateSingleOfferMatchAction,
   markApplicationSent,
 } from '@/app/dashboard/applications/actions';
 import { isQuotaExhausted, reportPlanRestriction, refreshPlanUsage } from '@/lib/plan-presentation';
@@ -90,6 +90,7 @@ interface JobOfferDetailsPageProps {
   companies?: CompanyLookupItem[];
   isPremium: boolean;
   initialResearch?: any;
+  initialMatchJobId?: string | null;
   continueAdaptation?: boolean;
 }
 
@@ -99,6 +100,7 @@ export default function JobOfferDetailsPage({
   companies = [],
   isPremium,
   initialResearch = null,
+  initialMatchJobId = null,
   continueAdaptation = false,
 }: JobOfferDetailsPageProps) {
   const router = useRouter();
@@ -107,7 +109,6 @@ export default function JobOfferDetailsPage({
   const [sentPromptOpen, setSentPromptOpen] = useState(false);
   const [sentExportId, setSentExportId] = useState<string | null>(null);
   const sentRequest = useRef<{ signature: string; id: string }>();
-  useEffect(() => { setOffer(initialOffer); }, [initialOffer]);
 
   useEffect(() => {
     const mark = sessionStorage.getItem(sentPromptKey(offer.id));
@@ -117,9 +118,8 @@ export default function JobOfferDetailsPage({
   }, [offer.id, offer.status, offer.cvId]);
   
   const [isEditing, setIsEditing] = useState(false);
-  const [evaluatingMatch, setEvaluatingMatch] = useState(false);
   const [activeTab, setActiveTab] = useState<'research' | 'ai_eval' | 'outreach' | 'details'>(
-    initialResearch ? 'research' : initialOffer.scoreOverall !== null ? 'ai_eval' : 'details'
+    currentMatchEvidence(initialOffer) ? 'ai_eval' : initialResearch ? 'research' : 'details'
   );
   
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -128,7 +128,6 @@ export default function JobOfferDetailsPage({
   const { data: planUsage } = usePlanUsage();
   const pendingAiRequest = useRef<{ signature: string; id: string } | null>(null);
   const outreachRequest = useRef<string | null>(null);
-  const matchRequest = useRef<string | null>(null);
   const [replacement, setReplacement] = useState<Array<{ id: string; title: string }> | null>(null);
   const [optimizingCv, setOptimizingCv] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,15 +154,18 @@ export default function JobOfferDetailsPage({
 
   useEffect(() => {
     setOffer(initialOffer);
-    setFormData({
+    setSelectedCv(initialOffer.cvId || '');
+  }, [initialOffer]);
+
+  useEffect(() => {
+    if (!isEditing) setFormData({
       title: initialOffer.title,
       company: initialOffer.company,
       url: initialOffer.url || '',
       platform: initialOffer.platform,
       description: initialOffer.description || '',
     });
-    setSelectedCv(initialOffer.cvId || '');
-  }, [initialOffer]);
+  }, [initialOffer, isEditing]);
 
   const handleCopy = (text: string, fieldId: string) => {
     navigator.clipboard.writeText(text);
@@ -501,7 +503,11 @@ export default function JobOfferDetailsPage({
             type="button"
             variant="secondary"
             size="sm"
-            onClick={() => setIsEditing(!isEditing)}
+            onClick={() => {
+              setActiveTab('details');
+              setIsEditing(!isEditing);
+              if (!isEditing) requestAnimationFrame(() => document.getElementById('edit-offer')?.scrollIntoView({ block: 'center' }));
+            }}
           >
             {isEditing ? (
               <>
@@ -534,7 +540,7 @@ export default function JobOfferDetailsPage({
               <div className="absolute top-[-30%] right-[-30%] w-32 h-32 bg-action/3 rounded-full filter blur-xl pointer-events-none" />
               
               <span className="text-[10px] font-bold text-text-muted uppercase tracking-widest mb-3 font-display">
-                Compatibilidad general
+                {language === 'es' ? 'Encaje con tu perfil' : 'Profile match'}
               </span>
 
               {hasProfileMatch ? (
@@ -586,59 +592,15 @@ export default function JobOfferDetailsPage({
                 </>
               ) : (
                 <p className="text-xs text-text-muted font-sans mb-2">
-                  Aún no hay un match de perfil. Calcúlalo con tu CV y preferencias.
+                  {language === 'es' ? 'Compara los requisitos con tu CV base y tus preferencias.' : 'Compare the requirements with your base resume and preferences.'}
                 </p>
               )}
 
-              <button
-                type="button"
-                onClick={async () => {
-                  const proceed = await inspectOrExecutePrompt({
-                    action: 'curate_offers',
-                    title: `Recalcular Match con IA (${offer.title} - ${offer.company})`,
-                    data: {
-                      offerIds: [offer.id],
-                      offers: [offer],
-                      kind: 'deep',
-                    },
-                  });
-                  if (!proceed) return;
-
-                  setEvaluatingMatch(true);
-                  setError(null);
-                  try {
-                    const res = await evaluateSingleOfferMatchAction(offer.id, matchRequest.current ||= crypto.randomUUID());
-                    if (res.success && typeof res.score === 'number') {
-                      matchRequest.current = null;
-                      setOffer(prev => ({
-                        ...prev,
-                        scoreOverall: res.score,
-                        scoreBreakdown: res.scoreBreakdown ?? prev.scoreBreakdown,
-                        matchInputHash: res.matchInputHash,
-                        matchEvidence: res.matchEvidence,
-                        matchDetails: res.matchDetails ?? null,
-                      }));
-                      refreshPlanUsage();
-                      setActiveTab('ai_eval');
-                      router.refresh();
-                    } else { if (shouldResetAiOperation(res)) matchRequest.current = null; reportPlanRestriction(res, 'match-single'); setError(res.error || 'No se pudo actualizar el match.'); }
-                  } catch {
-                    setError('No se pudo actualizar el match. Vuelve a intentarlo.');
-                  } finally {
-                    setEvaluatingMatch(false);
-                  }
-                }}
-                disabled={evaluatingMatch}
-                aria-busy={evaluatingMatch}
-                className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[8px] border border-ai/30 bg-ai-surface px-3 text-sm font-semibold text-ai-text disabled:opacity-50"
-              >
-                {evaluatingMatch ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="w-3.5 h-3.5" />
-                )}
-                <span>{evaluatingMatch ? 'Analizando…' : 'Analizar match'}</span>
-              </button>
+              {hasProfileMatch && <p className="mt-3 text-xs leading-5 text-text-muted">
+                {language === 'es' ? 'El porcentaje resume el encaje con los requisitos. No predice si te contratarán.' : 'This score measures alignment with the requirements. It does not predict hiring decisions.'}
+              </p>}
+              <OfferMatchAction key={offer.id} offerId={offer.id} title={offer.title}
+                initialJobId={initialMatchJobId} hasMatch={hasProfileMatch} onEvaluated={() => { if (!isEditing) setActiveTab('ai_eval'); }} />
             </div>
 
           {/* CV vinculado selector */}
@@ -773,9 +735,9 @@ export default function JobOfferDetailsPage({
           {/* Header de la oferta */}
           <div className="bg-surface p-6 border border-subtle rounded-[12px] shadow-sm space-y-3">
             <div className="flex flex-wrap items-center gap-2 font-display">
-              <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${platformStyle.badge}`}>
+              {offer.platform !== 'other' && <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${platformStyle.badge}`}>
                 {offer.platform}
-              </span>
+              </span>}
               <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border flex items-center gap-1 ${statusConfig.style}`}>
                 {statusConfig.icon}
                 {statusConfig.title}
@@ -1198,7 +1160,7 @@ export default function JobOfferDetailsPage({
                 
                 {isEditing ? (
                   /* Formulario de Edición */
-                  <form onSubmit={handleSave} className="space-y-4 font-display">
+                  <form id="edit-offer" onSubmit={handleSave} className="space-y-4 font-display">
                     <h3 className="text-sm font-bold text-text uppercase tracking-wider border-b border-subtle pb-2">
                       Editar Detalles de la Oferta
                     </h3>

@@ -1,3 +1,4 @@
+import { offerMatchJobId } from '@/lib/ai-jobs/queue';
 import RelatedPeople from '@/components/people/RelatedPeople';
 import { redirect } from 'next/navigation';
 import { db } from '@/db';
@@ -11,7 +12,7 @@ import { listCompanyLookups } from '@/lib/company-service';
 import { getDashboardViewer } from '@/lib/session';
 
 interface OfferPageProps {
-  searchParams?: { continue?: string };
+  searchParams?: { continue?: string; matchJob?: string };
   params: {
     id: string;
   };
@@ -29,7 +30,7 @@ export default async function OfferDetailsPage({ params, searchParams }: OfferPa
   const isPremium = hasProAccess(dbUser);
 
   // Detalle completo de la oferta (tabla ancha: solo aquí), CVs, empresas e investigación en paralelo.
-  const [[offer], userCvs, companies, initialResearch] = await Promise.all([
+  const [[offer], userCvs, companies, initialResearch, initialMatchJobId] = await Promise.all([
     db
       .select()
       .from(jobOffers)
@@ -42,6 +43,7 @@ export default async function OfferDetailsPage({ params, searchParams }: OfferPa
       .orderBy(desc(cvs.createdAt)),
     listCompanyLookups(userId),
     getResearchRunForUser(userId, offerId),
+    offerMatchJobId(userId, offerId, searchParams?.matchJob),
   ]);
 
   if (!offer) {
@@ -61,6 +63,7 @@ export default async function OfferDetailsPage({ params, searchParams }: OfferPa
           companies={companies}
           isPremium={isPremium}
           initialResearch={initialResearch}
+          initialMatchJobId={initialMatchJobId}
           continueAdaptation={searchParams?.continue === '1'}
         />
         <RelatedPeople userId={dbUser.id} offerId={params.id} />

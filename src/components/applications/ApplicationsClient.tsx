@@ -7,7 +7,6 @@ import NextLink from 'next/link';
 import dynamic from 'next/dynamic';
 import { JobOffer } from '@/db/schema';
 import { CvListItem, ApplicationSummary, CompanyLookupItem } from '@/lib/job-offer-queries';
-import CompanyLookupInput from '@/components/companies/CompanyLookupInput';
 import ApplicationsTable from './ApplicationsTable';
 import LinkedInExtensionGuide from './LinkedInExtensionGuide';
 import ApplicationViewsMenu, { type ApplicationViewOption } from './ApplicationViewsMenu';
@@ -19,8 +18,7 @@ import ApplicationColumnsMenu from './ApplicationColumnsMenu';
 import { ApplicationBulkStatusSelect, APPLICATION_STATUS_STYLES, ApplicationStatusIcon } from './ApplicationStatusSelect';
 import AlertModal from '@/components/ui/AlertModal';
 import { Button } from '@/components/ui/Button';
-import { ModalScrim } from '@/components/ui/ModalScrim';
-import { createJobOffer, updateJobOfferStatus, deleteJobOffer, getOwnedJobOffer } from '@/app/dashboard/applications/actions';
+import { updateJobOfferStatus, deleteJobOffer, getOwnedJobOffer } from '@/app/dashboard/applications/actions';
 import { queryApplicationIdsAction, queryApplicationsAction, querySelectedApplicationsAction } from '@/app/dashboard/applications/query-actions';
 import { createApplicationView, deleteApplicationView, setDefaultApplicationView, updateApplicationView } from '@/app/dashboard/applications/view-actions';
 import { replaceUrlQuery } from '@/lib/client-url';
@@ -45,11 +43,12 @@ import {
   type ApplicationViewConfig,
   type ApplicationViewFilters,
 } from '@/lib/application-views';
-import { ArrowDownWideNarrow, Plus, X, Briefcase, Building2, Link, FileText, CheckCircle2, Info, Search, ChevronLeft, ChevronRight, CalendarClock, Sparkles, Download, Star, Filter } from 'lucide-react';
+import { ArrowDownWideNarrow, Plus, X, Briefcase, CheckCircle2, Info, Search, CalendarClock, Sparkles, Download, Star, Filter } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { useAiPromptDebug } from '@/components/ai/AiPromptDebugContext';
 import { OfferDetailsModalSkeleton } from '@/components/skeletons';
 
+const AddOfferDialog = dynamic(() => import('./AddOfferDialog'), { ssr: false });
 const CurateWithAiModal = dynamic(() => import('./CurateWithAiModal'), { ssr: false });
 const DiscoverOffersModal = dynamic(() => import('./DiscoverOffersModal'), { ssr: false });
 const JobOfferDetailsModal = dynamic(() => import('./JobOfferDetailsModal'), { ssr: false });
@@ -149,8 +148,6 @@ export default function ApplicationsClient({
   const [offerToDelete, setOfferToDelete] = useState<ApplicationSummary | null>(null);
   const [isDeletingOffer, setIsDeletingOffer] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [selectedOfferForDetails, setSelectedOfferForDetails] = useState<JobOffer | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState(initialConfig.filters.search || '');
@@ -580,15 +577,6 @@ export default function ApplicationsClient({
     setQuickCounts(initialQuickCounts);
   }, [offers, initialFilteredTotal, initialQuickCounts]);
 
-  // Form State
-  const [formData, setFormData] = useState({
-    title: '',
-    company: '',
-    url: '',
-    platform: 'linkedin',
-    description: '',
-  });
-
   const pagination = useMemo(() => {
     const totalPages = Math.max(1, Math.ceil(filteredTotal / pageSize));
     const safePage = Math.min(Math.max(1, page), totalPages);
@@ -662,50 +650,6 @@ export default function ApplicationsClient({
       favoriteBusy.current = false;
       setPendingFavoriteIds(new Set());
       setFavoriteReload(count => count + 1);
-    }
-  };
-
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
-    const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    if (!formData.title || !formData.company) {
-      setError(t('applications.modal.requiredError'));
-      return;
-    }
-
-    setLoading(true);
-    const result = await createJobOffer(formData);
-    setLoading(false);
-
-    if (result.error) {
-      setError(result.error);
-    } else {
-      skipListFetch.current = false;
-      const refreshed = await queryApplicationsAction({
-        filters: viewFilters,
-        sort,
-        page: 1,
-        pageSize,
-      });
-      if (!('error' in refreshed)) {
-        setLocalOffers(hydrateOffers(refreshed.data.items));
-        setFilteredTotal(refreshed.data.total);
-        setQuickCounts(refreshed.data.quickCounts);
-        setPage(1);
-      }
-      setIsModalOpen(false);
-      setFormData({
-        title: '',
-        company: '',
-        url: '',
-        platform: 'linkedin',
-        description: '',
-      });
     }
   };
 
@@ -970,135 +914,12 @@ export default function ApplicationsClient({
 
         </div>
 
-      {/* Modal Premium para crear Candidatura */}
-      {isModalOpen && (
-        <ModalScrim>
-          <div className="relative w-full max-w-lg bg-surface border border-subtle rounded-2xl p-6 md:p-8 shadow-dialog overflow-hidden">
-            
-            {/* Adornos visuales */}
-            <div className="absolute top-0 right-0 w-64 h-64 bg-ai/3 dark:bg-ai/5 rounded-full filter blur-3xl pointer-events-none" />
-            <div className="absolute bottom-0 left-0 w-64 h-64 bg-ai/3 dark:bg-ai/5 rounded-full filter blur-3xl pointer-events-none" />
-
-            <div className="flex justify-between items-start mb-6 relative z-10">
-              <div>
-                <h3 className="text-lg font-bold text-text flex items-center gap-2 font-display">
-                  <Briefcase className="w-5 h-5 text-ai stroke-[1.75]" />
-                  {t('applications.modal.addTitle')}
-                </h3>
-                <p className="text-xs text-text-muted mt-1 font-sans">
-                  {t('applications.modal.addDesc')}
-                </p>
-              </div>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="text-text-muted hover:text-text dark:hover:text-white p-1 rounded-[8px] hover:bg-canvas dark:hover:bg-canvas/45 transition-all"
-              >
-                <X className="w-5 h-5 stroke-[1.75]" />
-              </button>
-            </div>
-
-            {error && (
-              <div className="mb-4 p-3.5 bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs rounded-[8px] font-medium font-sans">
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-4 relative z-10">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-text-muted dark:text-text flex items-center gap-1.5 font-display">
-                    <FileText className="w-3.5 h-3.5 text-text-muted stroke-[1.75]" />
-                    {t('applications.modal.jobField')}
-                  </label>
-                  <input
-                    type="text"
-                    name="title"
-                    required
-                    value={formData.title}
-                    onChange={handleInputChange}
-                    placeholder={t('applications.modal.jobPlaceholder')}
-                    className="w-full bg-canvas border border-control rounded-[8px] px-3.5 py-2.5 text-sm text-text placeholder-text-muted focus:outline-none focus:border-ai dark:focus:border-ai transition-all font-sans"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-text-muted dark:text-text flex items-center gap-1.5 font-display">
-                    <Building2 className="w-3.5 h-3.5 text-text-muted stroke-[1.75]" />
-                    {t('applications.modal.companyField')}
-                  </label>
-                  <CompanyLookupInput
-                    name="company"
-                    required
-                    value={formData.company}
-                    companies={companies}
-                    placeholder={t('applications.modal.companyPlaceholder')}
-                    onChange={(company) => setFormData((prev) => ({ ...prev, company }))}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-text-muted dark:text-text flex items-center gap-1.5 font-display">
-                    <Link className="w-3.5 h-3.5 text-text-muted stroke-[1.75]" />
-                    {t('applications.modal.linkField')}
-                  </label>
-                  <input
-                    type="url"
-                    name="url"
-                    value={formData.url}
-                    onChange={handleInputChange}
-                    placeholder="https://..."
-                    className="w-full bg-canvas border border-control rounded-[8px] px-3.5 py-2.5 text-sm text-text placeholder-text-muted focus:outline-none focus:border-ai dark:focus:border-ai transition-all font-sans"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-text-muted dark:text-text font-display">{t('applications.modal.platformField')}</label>
-                  <select
-                    name="platform"
-                    value={formData.platform}
-                    onChange={handleInputChange}
-                    className="w-full bg-canvas border border-control rounded-[8px] px-3.5 py-2.5 text-sm text-text focus:outline-none focus:border-ai dark:focus:border-ai transition-all cursor-pointer font-sans"
-                  >
-                    <option value="linkedin">LinkedIn</option>
-                    <option value="infojobs">InfoJobs</option>
-                    <option value="indeed">Indeed</option>
-                    <option value="other">{t('applications.modal.platformOther')}</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-text-muted dark:text-text font-display">
-                  {t('applications.modal.descField')}
-                </label>
-                <textarea
-                  name="description"
-                  value={formData.description}
-                  onChange={handleInputChange}
-                  rows={4}
-                  placeholder={t('applications.modal.descPlaceholder')}
-                  className="w-full bg-canvas border border-control rounded-[8px] px-3.5 py-2.5 text-sm text-text placeholder-text-muted focus:outline-none focus:border-ai dark:focus:border-ai transition-all resize-none font-sans"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-subtle font-display">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2.5 text-sm font-semibold text-text-muted hover:text-text dark:hover:text-white transition-colors"
-                >
-                  {t('common.cancel')}
-                </button>
-                <Button type="submit" disabled={loading} loading={loading}>
-                  {loading ? t('applications.modal.savingBtn') : t('applications.modal.saveBtn')}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </ModalScrim>
-      )}
+      {isModalOpen && <AddOfferDialog companies={companies} onClose={() => setIsModalOpen(false)} onSaved={() => {
+        setIsModalOpen(false);
+        setPage(1);
+        setFavoriteReload(count => count + 1);
+        showToast(language === 'es' ? 'Oferta guardada en Candidaturas.' : 'Job saved to your applications.');
+      }} />}
 
       {detailsLoading && <OfferDetailsModalSkeleton />}
 

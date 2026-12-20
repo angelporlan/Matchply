@@ -3,6 +3,10 @@ import { checkProductIp, consumeProductSession, rateLimitResponse } from '@/lib/
 import { publicErrorBody } from '@/lib/public-errors';
 import { NextResponse } from 'next/server';
 import { getActor, type RequestActor } from '@/lib/actor';
+import { requireUserFeature } from '@/lib/permissions';
+import { discoveryIdentity, existingOfferKeys } from '@/lib/offer-import/identity';
+import { normalizePastedOfferUrl } from '@/lib/offer-import/types';
+import { readPublicPosting } from '@/lib/offer-import/quick-read';
 import { assertPublicOfferUrl } from '@/lib/offer-import/public-page';
 import { enqueueImportOfferJob } from '@/lib/ai-jobs/queue';
 import { consumeRateLimit, RateLimitError } from '@/lib/rate-limit';
@@ -44,13 +48,30 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'OFFER_URL_INVALID' }, { status: 400 });
   }
   let url: string;
-  try { url = assertPublicOfferUrl(body.url).toString(); }
+  try { url = assertPublicOfferUrl(normalizePastedOfferUrl(body.url)).toString(); }
   catch { return NextResponse.json({ error: 'OFFER_URL_INVALID' }, { status: 400 }); }
   try {
     if (actor.kind === 'guest') {
       // The edge proxy supplies real-ip or appends the connecting client to the chain.
       const ip = clientIpKey(req);
       consumeRateLimit(`ai:offer-import-ip:${ip}`, 8, 10 * 60_000);
+    }
+    if (body.capture === true) {
+      await requireUserFeature(actor.userId, 'applications');
+      const headers = { 'Cache-Control': 'no-store' };
+      const existing = await existingOfferKeys(actor.userId, [{ url }]);
+      const offerId = existing.get(discoveryIdentity(url));
+      if (offerId) return NextResponse.json({ offerId }, { headers });
+      try {
+        const offer = await readPublicPosting(url, req.signal);
+        if (offer) return NextResponse.json({ offer }, { headers });
+      } catch (error) {
+        if (error instanceof Error && ['OFFER_URL_BLOCKED', 'OFFER_URL_INVALID', 'OFFER_PORTAL_BLOCKED'].includes(error.message)) {
+          return NextResponse.json({ code: 'OFFER_PORTAL_BLOCKED' }, { status: 422, headers });
+        }
+        // An unavailable or unstructured public page can still use the existing queued import.
+      }
+      if (req.signal.aborted) return new NextResponse(null, { status: 408 });
     }
     const job = await enqueueImportOfferJob(actor.userId, { url, requestId: body.requestId }, actor.realUserId);
     return NextResponse.json({ jobId: job.id }, { status: 202, headers: { 'Cache-Control': 'no-store' } });

@@ -1,7 +1,8 @@
 import { fetchWithAiUsage } from '@/lib/ai-usage-fetch';
-import { assertPublicOfferUrl } from '@/lib/offer-import/public-page';
+import { discoveryIdentity, discoveryUrl } from '@/lib/offer-import/identity';
+export { discoveryIdentity, discoveryUrl } from '@/lib/offer-import/identity';
 import { responseSources, responseText, type ResponsesResult } from '@/lib/offer-import/service';
-import { linkedInJobId, offerPlatform, usableOfferDescription } from '@/lib/offer-import/types';
+import { offerPlatform, usableOfferDescription } from '@/lib/offer-import/types';
 import { normalizeCompanyName } from '@/lib/company-service';
 import { DISCOVERY_MAX_CANDIDATES, DISCOVERY_MODEL, DiscoveryError } from './types';
 
@@ -11,21 +12,6 @@ export type DiscoveredOffer = {
   publishedAt: string | null; closingDate: string | null;
   sources: string[];
 };
-
-const TRACKING = /^(utm_.+|trk|trackingId|refId|ref|source|fbclid|gclid)$/i;
-/** Preserve job identifiers and functional parameters; discard tracking for deduplication. */
-export function discoveryUrl(raw: string): string {
-  const url = assertPublicOfferUrl(raw);
-  for (const key of Array.from(url.searchParams.keys())) if (TRACKING.test(key)) url.searchParams.delete(key);
-  url.searchParams.sort();
-  return url.toString();
-}
-export function discoveryIdentity(raw: string): string {
-  const id = linkedInJobId(raw);
-  if (id) return `linkedin:${id}`;
-  const url = new URL(discoveryUrl(raw));
-  return `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}${url.search}`;
-}
 
 const OFFER_SCHEMA = {
   type: 'object', additionalProperties: false,

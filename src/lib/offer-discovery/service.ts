@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { and, desc, eq, gt, inArray, or, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { aiJobs, cvs, jobOffers, users, usageOperations, type AiJob } from '@/db/schema';
 import { getCvAccess } from '@/lib/cv-access';
@@ -14,7 +14,7 @@ import { AIService } from '@/lib/ai-service';
 import { effectiveSubscriptionStatus } from '@/lib/subscription';
 import { saveAiJobProgress } from '@/lib/ai-jobs/queue';
 import { findOrCreateCompany } from '@/lib/company-service';
-import { linkedInJobId } from '@/lib/offer-import/types';
+import { existingOfferKeys, externalIdentity } from '@/lib/offer-import/identity';
 import { discoveryApiKey, discoveryIdentity, discoveredOfferDescription, offerPlatform, searchMatchingOffers, type DiscoveredOffer } from './search';
 import { DISCOVERY_MAX_OFFERS, DISCOVERY_MIN_SCORE, DISCOVERY_MODEL, DiscoveryError, initialDiscoveryProgress, type DiscoverOffersPayload, type DiscoveryProgress } from './types';
 
@@ -70,38 +70,6 @@ export async function latestDiscovery(userId: string) {
     .from(aiJobs).where(and(eq(aiJobs.userId, userId), eq(aiJobs.kind, 'discover_offers')))
     .orderBy(desc(aiJobs.createdAt)).limit(1);
   return job ?? null;
-}
-
-function externalIdentity(offer: DiscoveredOffer) {
-  const linkedinId = linkedInJobId(offer.url);
-  return linkedinId ? { externalSource: 'linkedin', externalId: linkedinId }
-    : { externalSource: 'offer_discovery', externalId: createHash('sha256').update(discoveryIdentity(offer.url)).digest('hex') };
-}
-
-/** Query only matching URL paths/identities, including archived offers; never load the user's whole board. */
-async function existingOfferKeys(userId: string, offers: DiscoveredOffer[], executor: typeof db = db) {
-  if (!offers.length) return new Set<string>();
-  const conditions = offers.map(offer => {
-    const identity = externalIdentity(offer);
-    const linkedinId = linkedInJobId(offer.url);
-    const url = new URL(offer.url);
-    const path = `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}`;
-    return or(and(eq(jobOffers.externalSource, identity.externalSource), eq(jobOffers.externalId, identity.externalId)),
-      ...(linkedinId ? [sql`${jobOffers.url} ~* ${`^https?://([^/]+\.)?linkedin\.com/jobs/view/([^/]*-)?${linkedinId}([/?#]|$)`}`] : []),
-      sql`rtrim(split_part(split_part(regexp_replace(${jobOffers.url}, '^https?://(www\.)?', ''), '?', 1), '#', 1), '/') = ${path}`);
-  });
-  const existing = await executor.select({ url: jobOffers.url, externalSource: jobOffers.externalSource, externalId: jobOffers.externalId })
-    .from(jobOffers).where(and(eq(jobOffers.userId, userId), or(...conditions)));
-  const keys = new Set<string>();
-  for (const row of existing) {
-    if (row.url) try { keys.add(discoveryIdentity(row.url)); } catch { /* Legacy URLs can be malformed. */ }
-    if (row.externalSource === 'linkedin' && row.externalId) keys.add(`linkedin:${row.externalId}`);
-    for (const offer of offers) {
-      const identity = externalIdentity(offer);
-      if (row.externalSource === identity.externalSource && row.externalId === identity.externalId) keys.add(discoveryIdentity(offer.url));
-    }
-  }
-  return keys;
 }
 
 export function selectDiscoveryMatches(items: CuratedMatchItem[]) {
