@@ -4,6 +4,11 @@ type Copy = { codes: string[]; action: ErrorAction; es: string; en: string };
 
 /** Only these messages may reach the UI. Never interpolate an exception or provider body. */
 const groups: Copy[] = [
+  { codes: ['FORM_NOT_PUBLIC'], action: 'paste', es: 'El formulario no está visible en la página pública. Abre la oferta y pega aquí las preguntas.', en: 'The application form is not visible on the public page. Open the job and paste the questions here.' },
+  { codes: ['FORM_CHANGED'], action: 'reload', es: 'Los datos han cambiado. Conserva tus cambios y vuelve a abrir el formulario para revisar la última versión.', en: 'The data changed. Keep a copy of your edits and reopen the form to review the latest version.' },
+  { codes: ['FORM_LIMIT'], action: 'review', es: 'Admitimos hasta 30 preguntas de 400 caracteres cada una. Divide el formulario en partes.', en: 'You can add up to 30 questions of 400 characters each. Split the form into sections.' },
+  { codes: ['FORM_EMPTY'], action: 'paste', es: 'Pega al menos una pregunta. Pon cada pregunta en una línea.', en: 'Paste at least one question. Use one line per question.' },
+  { codes: ['FORM_NO_EVIDENCE'], action: 'review', es: 'Faltan ejemplos en tu CV o perfil para preparar estas respuestas. Complétalas tú. No se ha gastado ninguna acción.', en: 'Your resume and profile do not have enough examples to support these answers. Fill them in yourself. No action was used.' },
   { codes: ['UNEXPECTED_ERROR'], action: 'retry', es: 'No se pudo completar esta acción. Vuelve a intentarlo. Si el problema continúa, contacta con soporte.', en: 'We could not complete this action. Try again. If the problem continues, contact support.' },
   { codes: ['AUTH_REQUIRED', 'ACCOUNT_REQUIRED', 'GUEST_SESSION_CHANGED'], action: 'sign-in', es: 'Tu sesión ha terminado o esta acción requiere una cuenta. Inicia sesión o regístrate para continuar.', en: 'Your session has ended or this action requires an account. Sign in or register to continue.' },
   { codes: ['GUEST_DOWNLOAD_LIMIT'], action: 'sign-in', es: 'Ya has usado la descarga de esta sesión invitada. Regístrate o inicia sesión para continuar con tu CV.', en: 'You have used this guest session’s download. Register or sign in to continue with your resume.' },

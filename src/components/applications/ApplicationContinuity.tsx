@@ -9,11 +9,12 @@ type Followup = { nextFollowupDate: Date | string | null; nextAction: string | n
 export default function ApplicationContinuity({ offerId, followup, onUpdated, onConfirmSent }: { offerId: string; followup: Followup; onConfirmSent: () => void; onUpdated: (value: Followup) => void }) {
   const { language } = useLanguage(); const es = language === 'es'; const router = useRouter();
   const [date, setDate] = useState(''); const [action, setAction] = useState(followup.nextAction || '');
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [events, setEvents] = useState<Awaited<ReturnType<typeof getApplicationTimeline>>>([]);
   const [page, setPage] = useState(0); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const command = useRef<{ signature: string; id: string }>();
   useEffect(() => { setDate(followup.nextFollowupDate ? new Date(followup.nextFollowupDate).toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }) : ''); setAction(followup.nextAction || ''); }, [followup.nextFollowupDate, followup.nextAction]);
-  useEffect(() => { let active = true; void getApplicationTimeline(offerId, page).then(value => { if (active) setEvents(value); }).catch(() => { if (active) setError(es ? 'No se pudo cargar el historial.' : 'Could not load the history.'); }); return () => { active = false; }; }, [offerId, page, busy, es]);
+  useEffect(() => { if (!historyOpen || busy) return; let active = true; void getApplicationTimeline(offerId, page).then(value => { if (active) setEvents(value); }).catch(() => { if (active) setError(es ? 'No se pudo cargar el historial.' : 'Could not load the history.'); }); return () => { active = false; }; }, [offerId, page, busy, es, historyOpen]);
   async function run(kind: 'complete' | 'postpone' | 'schedule' | 'response') {
     if (busy) return; setBusy(true); setError('');
     const signature = JSON.stringify({ kind, date, action, version: followup.followupVersion });
@@ -26,10 +27,10 @@ export default function ApplicationContinuity({ offerId, followup, onUpdated, on
     finally { setBusy(false); }
   }
   const labels: Record<string, string> = es ? { sent: 'Envío confirmado', status_changed: 'Cambio de fase', followup_scheduled: 'Seguimiento programado', followup_completed: 'Acción completada', followup_postponed: 'Acción pospuesta', response: 'Respuesta registrada', reviewed: 'Adaptación revisada', document_viewed: 'Documento consultado' } : { sent: 'Submission confirmed', status_changed: 'Stage changed', followup_scheduled: 'Follow-up scheduled', followup_completed: 'Action completed', followup_postponed: 'Action postponed', response: 'Response recorded', reviewed: 'Tailoring reviewed', document_viewed: 'Document viewed' };
-  return <section className="rounded-xl border border-subtle bg-surface p-5 space-y-4">
+  return <section className="space-y-4 border-t border-subtle p-4 [overflow-wrap:anywhere]">
     <h2 className="font-display text-lg font-semibold">{es ? 'Próximo paso' : 'Next step'}</h2>
     <div className="flex flex-wrap items-end gap-3">
-      <label className="min-w-48 flex-1 text-sm">{es ? 'Acción' : 'Action'}<input value={action} onChange={event => setAction(event.target.value)} maxLength={1000} placeholder={es ? 'Hacer seguimiento' : 'Follow up'} className="mt-1 min-h-11 w-full rounded-lg border border-control bg-canvas px-3" /></label>
+      <label className="min-w-0 basis-48 grow text-sm">{es ? 'Acción' : 'Action'}<input value={action} onChange={event => setAction(event.target.value)} maxLength={1000} placeholder={es ? 'Hacer seguimiento' : 'Follow up'} className="mt-1 min-h-11 w-full rounded-lg border border-control bg-canvas px-3" /></label>
       <label className="text-sm">{es ? 'Fecha' : 'Date'}<input type="date" value={date} onChange={event => setDate(event.target.value)} className="mt-1 block min-h-11 rounded-lg border border-control bg-canvas px-3" /></label>
       <Button disabled={busy || !date} onClick={() => void run('schedule')}>{es ? 'Guardar' : 'Save'}</Button>
       {followup.nextFollowupDate && <><Button variant="secondary" disabled={busy} onClick={() => void run('complete')}>{es ? 'Hecho' : 'Done'}</Button><Button variant="ghost" disabled={busy || !date} onClick={() => void run('postpone')}>{es ? 'Posponer' : 'Postpone'}</Button></>}
@@ -37,7 +38,7 @@ export default function ApplicationContinuity({ offerId, followup, onUpdated, on
     <Button variant="secondary" disabled={busy} onClick={onConfirmSent}>{es ? 'Registrar envío' : 'Record submission'}</Button>
     <Button variant="ghost" disabled={busy} onClick={() => void run('response')}>{es ? 'He recibido una respuesta' : 'I received a response'}</Button>
     {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
-    <details><summary className="cursor-pointer py-2 font-semibold">{es ? 'Historial y documentos enviados' : 'History and submitted documents'}</summary>
+    <details onToggle={event => setHistoryOpen(event.currentTarget.open)}><summary className="cursor-pointer py-2 font-semibold">{es ? 'Historial y documentos enviados' : 'History and submitted documents'}</summary>
       {!events.length && <p className="py-3 text-sm text-text-muted">{es ? 'Estado previo al registro de historial. Documento no conservado.' : 'State predates history tracking. Document not retained.'}</p>}
       <ol className="divide-y divide-subtle">{events.map(event => <li key={event.id} className="space-y-2 py-3 text-sm">
         <p><time>{new Date(event.createdAt).toLocaleString(es ? 'es-ES' : 'en-GB')}</time> · {labels[event.kind] || event.kind}{event.kind === 'status_changed' && ` · ${String(event.payload.from)} → ${String(event.payload.to)}`}</p>

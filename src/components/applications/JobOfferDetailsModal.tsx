@@ -1,5 +1,6 @@
 "use client";
 
+import { displayOfferPlatform } from '@/lib/offer-import/types';
 import { escapeHtml } from '@/lib/safe-html';
 import { shouldResetAiOperation } from '@/lib/ai-operation-retry';
 
@@ -121,7 +122,7 @@ export default function JobOfferDetailsModal({
     title: offer.title,
     company: offer.company,
     url: offer.url || '',
-    platform: offer.platform,
+    platform: displayOfferPlatform(offer),
     description: offer.description || '',
   });
 
@@ -139,7 +140,7 @@ export default function JobOfferDetailsModal({
         title: offer.title,
         company: offer.company,
         url: offer.url || '',
-        platform: offer.platform,
+        platform: displayOfferPlatform(offer),
         description: offer.description || '',
       });
       setSelectedCv(offer.cvId || '');
@@ -197,7 +198,8 @@ export default function JobOfferDetailsModal({
     }
   };
 
-  const platformStyle = getPlatformStyle(offer.platform);
+  const platform = displayOfferPlatform(offer);
+  const platformStyle = getPlatformStyle(platform);
 
   // Obtener estilo e icono del estado
   const getStatusConfig = (status: string) => {
@@ -279,7 +281,7 @@ export default function JobOfferDetailsModal({
         jobTitle: offer.title,
         company: offer.company,
         url: offer.url || undefined,
-        platform: offer.platform || 'linkedin',
+        platform: platform || 'other',
         jobDescription: offer.description || '',
         addToApplications: false,
         confirmOverwrite: confirmed || Boolean(replacementCvId) || Boolean(offer.cvId),
@@ -385,7 +387,7 @@ export default function JobOfferDetailsModal({
               <div className="space-y-3 pr-12 md:pr-16">
                 <div className="flex flex-wrap items-center gap-2 font-display">
                   <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${platformStyle.badge}`}>
-                    {offer.platform}
+                    {platform === 'other' ? t('offerImport.other') : platform}
                   </span>
                   <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border flex items-center gap-1 ${statusConfig.style}`}>
                     {statusConfig.icon}

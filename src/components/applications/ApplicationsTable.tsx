@@ -1,5 +1,6 @@
 "use client";
 
+import { displayOfferPlatform } from '@/lib/offer-import/types';
 import { RecordFeedback, type RecordNotice } from '@/components/crm/RecordFeedback';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import NextLink from 'next/link';
@@ -216,14 +217,15 @@ export default function ApplicationsTable({
   );
 
   const renderCell = (offer: ApplicationSummary, column: ApplicationColumnId) => {
+    const platform = column === 'title' || column === 'platform' ? displayOfferPlatform(offer) : null;
     switch (column) {
       case 'title':
         return (
           <div className="flex items-center gap-2 min-w-0">
             {offerTitle(offer)}
-            {offer.platform && offer.platform !== 'other' && (
+            {platform && platform !== 'other' && (
               <span className="text-[9px] font-bold text-slate-400 dark:text-text-muted uppercase tracking-wider shrink-0">
-                {offer.platform}
+                {platform}
               </span>
             )}
           </div>
@@ -280,8 +282,8 @@ export default function ApplicationsTable({
       }
       case 'followup': return <FollowupCell offer={offer} />;
       case 'platform':
-        return offer.platform
-          ? <span className="text-[10px] font-bold text-slate-400 dark:text-text-muted uppercase tracking-wider">{offer.platform}</span>
+        return platform
+          ? <span className="text-[10px] font-bold text-slate-400 dark:text-text-muted uppercase tracking-wider">{platform}</span>
           : <span className="text-slate-400 dark:text-text-muted">—</span>;
       case 'url':
         return offer.url
@@ -528,6 +530,7 @@ export default function ApplicationsTable({
       {/* Tarjetas en móvil */}
       <div className="md:hidden space-y-2.5">
         {offers.map((offer) => {
+          const platform = displayOfferPlatform(offer);
           const isSelected = selectedIds.has(offer.id);
           return (
             <div
@@ -575,9 +578,9 @@ export default function ApplicationsTable({
                     <span className="text-[11px] text-text-muted">
                       {formatDate(new Date(offer.updatedAt))}
                     </span>
-                    {offer.platform && offer.platform !== 'other' && (
+                    {platform && platform !== 'other' && (
                       <span className="text-[9px] font-bold text-slate-400 dark:text-text-muted uppercase tracking-wider">
-                        {offer.platform}
+                        {platform}
                       </span>
                     )}
                   </div>

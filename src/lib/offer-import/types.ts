@@ -19,6 +19,11 @@ export function offerPlatform(rawUrl: string): OfferPlatform {
   return 'other';
 }
 
+// Older manual captures defaulted to LinkedIn even with a link to a different portal.
+export function displayOfferPlatform(offer: { platform: string; url?: string | null; source?: string | null }) {
+  return !offer.source && offer.url && offer.platform === 'linkedin' ? offerPlatform(offer.url) : offer.platform;
+}
+
 export function linkedInJobId(rawUrl: string): string | null {
   if (offerPlatform(rawUrl) !== 'linkedin') return null;
   return new URL(rawUrl).pathname.match(/\/jobs\/view\/(?:[^/]*-)?(\d+)\/?$/)?.[1] || null;

@@ -68,6 +68,37 @@ test('application forms and answer memory stay private, editable and consistent 
       assert.equal((await prepareApplicationForm(owner, second, questions)).rows[1].answer, '');
       assert.equal((await listAnswerMemory(owner, 0)).items.length, 0);
     });
+    await t.test('drafting only spends an action for supported examples and retains no personal data in usage', async () => {
+      const { suggestFormDrafts } = await import('@/lib/application-form/suggest');
+      const setCv = async (value: string) => db.update(cvs).set({ content: value }).where(eq(cvs.userId, owner));
+      const prompt = [{ question: 'Describe tu experiencia con React' }, { question: 'Email' }, { question: 'Salario esperado' }];
+      const fact = 'Construí con React un editor accesible para una tienda online.';
+      await setCv('# Ana Vega\nana.personal@example.test\n## Experiencia\n- ' + fact);
+      const requestId = randomUUID();
+      let calls = 0;
+      const generate = async ({ userPrompt }: { userPrompt: string }) => {
+        calls++;
+        assert.doesNotMatch(userPrompt, /ana.personal|Ana Vega|Email|Salario|15 días/);
+        return JSON.stringify({ selections: [{ question: 0, facts: [0], answer: 'I invented a PhD' }] });
+      };
+      const drafts = await suggestFormDrafts(owner, first, prompt, 'es', requestId, generate);
+      assert.equal(drafts.length, 1);
+      assert.equal(drafts[0].answer, fact);
+      assert.deepEqual(await suggestFormDrafts(owner, first, prompt, 'es', requestId, generate), drafts);
+      assert.equal(calls, 1);
+      await assert.rejects(suggestFormDrafts(owner, third, prompt, 'es', randomUUID(), generate), /OFFER_NOT_FOUND/);
+      await assert.rejects(suggestFormDrafts(owner, first, prompt.slice(1), 'es', randomUUID(), generate), /FORM_NO_EVIDENCE/);
+      await assert.rejects(suggestFormDrafts(owner, first, prompt, 'es', randomUUID(), async () => '{"selections":[{"question":0,"facts":[888]}]}'), /FORM_NO_EVIDENCE/);
+      await assert.rejects(suggestFormDrafts(owner, first, prompt, 'es', randomUUID(), async () => {
+        await setCv('The CV changed while the suggestion was being drafted.');
+        return '{"selections":[{"question":0,"facts":[0]}]}';
+      }), /FORM_CHANGED/);
+      const operations = await db.select({ result: usageOperations.result, status: usageOperations.status }).from(usageOperations)
+        .where(eq(usageOperations.userId, owner));
+      assert.equal(operations.filter(o => o.status === 'consumed').length, 1);
+      assert.equal(operations.filter(o => o.status === 'released').length, 2);
+      assert.doesNotMatch(JSON.stringify(operations), /React|Ana Vega|invented|ana.personal/);
+    });
     await t.test('guest transfer preserves answers and never overwrites an existing account answer', async () => {
       await saveApplicationForm(owner, second, 0, [notice]);
       await saveApplicationForm(guest, guestOffer, 0, [{ ...notice, answer: 'Sin preaviso' }, { ...questions[0], answer: 'C2', remember: true }]);
