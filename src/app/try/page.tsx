@@ -8,7 +8,7 @@ import { resolveTryGate } from '@/lib/try-entry';
 import { readChannel } from '@/lib/acquisition';
 import TryEntry from './TryEntry';
 
-export default async function TryPage({ searchParams }: { searchParams?: { via?: string | string[] } }) {
+export default async function TryPage({ searchParams }: { searchParams?: { via?: string | string[]; capture?: string } }) {
   const viewer = await getDashboardViewer();
   let cvCount = 0;
   let offerCount = 0;
@@ -24,6 +24,7 @@ export default async function TryPage({ searchParams }: { searchParams?: { via?:
 
   const gate = resolveTryGate({ hasViewer: Boolean(viewer), cvCount, offerCount });
   if (gate.kind === 'redirect') {
+    if (gate.href === '/dashboard' && searchParams?.capture === 'linkedin') redirect('/dashboard/applications');
     const channel = readChannel(searchParams?.via);
     redirect(!viewer && channel ? `${gate.href}&via=${channel}` : gate.href);
   }

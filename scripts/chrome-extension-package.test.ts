@@ -28,7 +28,12 @@ test('store and development ZIPs contain complete, separate runtimes and no priv
     assert.equal(manifest.host_permissions.some((host: string) => /localhost|127\.0\.0\.1/.test(host)), dev);
     assert.equal(manifest.host_permissions.includes('https://matchply.com/*'), !dev);
     const names = execFileSync('unzip', ['-Z1', zip], { encoding: 'utf8' }).trim().split('\n');
-    assert.equal(names.length, 13);
+    assert.equal(names.length, 15);
+    assert.deepEqual(manifest.permissions, ['storage', 'activeTab', 'scripting']);
+    for (const name of ['application-form.js', 'form-panel.js']) {
+      assert.ok(read('popup.html').toString().includes('src="' + name + '"'));
+      assert.ok(read(name).length > 0);
+    }
     assert.ok(!names.some((name) => /\.env|\.pem|\.DS_Store|README|\.svg|node_modules|^\//.test(name)));
     for (const file of ['background.js', 'popup.js']) {
       const js = read(file).toString();

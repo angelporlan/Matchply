@@ -252,6 +252,31 @@ export const applicationEvents = pgTable('application_event', {
   createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow().notNull(),
 }, t => ({ owner: foreignKey({ columns: [t.offerId, t.userId], foreignColumns: [jobOffers.id, jobOffers.userId] }).onDelete('cascade'), command: uniqueIndex('application_event_command_idx').on(t.userId, t.offerId, t.commandId), timeline: index('application_event_timeline_idx').on(t.userId, t.offerId, t.createdAt, t.id), cohort: index('application_event_cohort_idx').on(t.userId, t.createdAt) }));
 
+// Private, explicit confirmations. A form references reusable answers without duplicating their contents.
+export const applicationAnswers = pgTable('application_answer', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  questionKey: text('questionKey').notNull(),
+  question: text('question').notNull(),
+  answer: text('answer').notNull(),
+  revision: integer('revision').notNull().default(1),
+  updatedAt: timestamp('updatedAt', { mode: 'date' }).defaultNow().notNull(),
+}, t => ({
+  question: uniqueIndex('application_answer_question_idx').on(t.userId, t.questionKey),
+  recent: index('application_answer_recent_idx').on(t.userId, t.updatedAt, t.id),
+}));
+
+export const applicationForms = pgTable('application_form', {
+  offerId: uuid('offerId').primaryKey(),
+  userId: uuid('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  questions: jsonb('questions').$type<import('@/lib/application-form/questions').StoredQuestion[]>().notNull(),
+  revision: integer('revision').notNull().default(1),
+  updatedAt: timestamp('updatedAt', { mode: 'date' }).defaultNow().notNull(),
+}, t => ({
+  owner: foreignKey({ columns: [t.offerId, t.userId], foreignColumns: [jobOffers.id, jobOffers.userId] }).onDelete('cascade'),
+  byOwner: index('application_form_owner_idx').on(t.userId, t.updatedAt),
+}));
+
 export const profileEvidence = pgTable('profile_evidence', {
   id: uuid('id').defaultRandom().primaryKey(), userId: uuid('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
   commandId: uuid('commandId').notNull(), inputHash: text('inputHash').notNull(),

@@ -19,6 +19,15 @@ export async function transferGuestCrm(tx: Pick<typeof db, 'execute'>, guestId: 
       update cv_export set "userId" = ${userId}::uuid where "userId" = ${guestId}::uuid returning id
     ), application_events as (
       update application_event set "userId" = ${userId}::uuid where "userId" = ${guestId}::uuid returning id
+    ), saved_forms as (
+      update application_form set "userId" = ${userId}::uuid where "userId" = ${guestId}::uuid returning "offerId"
+    ), remembered_answers as (
+      update application_answer as guest_answer set "userId" = ${userId}::uuid
+      where guest_answer."userId" = ${guestId}::uuid and not exists (
+        select 1 from application_answer as existing
+        where existing."userId" = ${userId}::uuid and existing."questionKey" = guest_answer."questionKey"
+      )
+      returning id
     ), evidence as (
       update profile_evidence set "userId" = ${userId}::uuid where "userId" = ${guestId}::uuid returning id
     ), contacts as (

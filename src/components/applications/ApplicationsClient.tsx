@@ -3,14 +3,20 @@
 import { useMemo, useState, useEffect, useDeferredValue, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
+import NextLink from 'next/link';
 import dynamic from 'next/dynamic';
 import { JobOffer } from '@/db/schema';
 import { CvListItem, ApplicationSummary, CompanyLookupItem } from '@/lib/job-offer-queries';
-import CompanyLookupInput from '@/components/companies/CompanyLookupInput';
 import ApplicationsTable from './ApplicationsTable';
 import LinkedInExtensionGuide from './LinkedInExtensionGuide';
 import ApplicationViewsMenu, { type ApplicationViewOption } from './ApplicationViewsMenu';
 import { setRowsFavoriteAction } from '@/app/dashboard/applications/crm-actions';
+import { getPreparationOffers } from '@/app/dashboard/applications/form-actions';
+import type { PreparationOffers } from './form/PreparationQueue';
+import { handleOfferPaste, type NewOfferSource } from './offerPaste';
+import { useLinkedInDraft } from './useLinkedInDraft';
+import { DISCOVERY_MAX_OFFERS } from '@/lib/offer-discovery/types';
+import { userErrorMessage } from '@/lib/user-errors';
 import { RecordFeedback, type RecordNotice } from '@/components/crm/RecordFeedback';
 import { CrmPagination } from '@/components/crm/CrmControls';
 import ApplicationColumnHeaderMenu from './ApplicationColumnHeaderMenu';
@@ -18,8 +24,7 @@ import ApplicationColumnsMenu from './ApplicationColumnsMenu';
 import { ApplicationBulkStatusSelect, APPLICATION_STATUS_STYLES, ApplicationStatusIcon } from './ApplicationStatusSelect';
 import AlertModal from '@/components/ui/AlertModal';
 import { Button } from '@/components/ui/Button';
-import { ModalScrim } from '@/components/ui/ModalScrim';
-import { createJobOffer, updateJobOfferStatus, deleteJobOffer, getOwnedJobOffer } from '@/app/dashboard/applications/actions';
+import { updateJobOfferStatus, deleteJobOffer, getOwnedJobOffer } from '@/app/dashboard/applications/actions';
 import { queryApplicationIdsAction, queryApplicationsAction, querySelectedApplicationsAction } from '@/app/dashboard/applications/query-actions';
 import { createApplicationView, deleteApplicationView, setDefaultApplicationView, updateApplicationView } from '@/app/dashboard/applications/view-actions';
 import { replaceUrlQuery } from '@/lib/client-url';
@@ -44,11 +49,13 @@ import {
   type ApplicationViewConfig,
   type ApplicationViewFilters,
 } from '@/lib/application-views';
-import { Plus, X, Briefcase, Building2, Link, FileText, CheckCircle2, Info, Search, ChevronLeft, ChevronRight, CalendarClock, Sparkles, Download, Star, Filter } from 'lucide-react';
+import { ArrowDownWideNarrow, Plus, X, Briefcase, CheckCircle2, Info, Search, CalendarClock, Sparkles, Download, Star, Filter } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { useAiPromptDebug } from '@/components/ai/AiPromptDebugContext';
 import { OfferDetailsModalSkeleton } from '@/components/skeletons';
 
+const AddOfferDialog = dynamic(() => import('./AddOfferDialog'), { ssr: false });
+const PreparationQueue = dynamic(() => import('./form/PreparationQueue'), { ssr: false });
 const CurateWithAiModal = dynamic(() => import('./CurateWithAiModal'), { ssr: false });
 const DiscoverOffersModal = dynamic(() => import('./DiscoverOffersModal'), { ssr: false });
 const JobOfferDetailsModal = dynamic(() => import('./JobOfferDetailsModal'), { ssr: false });
@@ -147,9 +154,7 @@ export default function ApplicationsClient({
   const [isSavingView, setIsSavingView] = useState(false);
   const [offerToDelete, setOfferToDelete] = useState<ApplicationSummary | null>(null);
   const [isDeletingOffer, setIsDeletingOffer] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [newOffer, setNewOffer] = useState<NewOfferSource | null>(null);
   const [selectedOfferForDetails, setSelectedOfferForDetails] = useState<JobOffer | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState(initialConfig.filters.search || '');
@@ -165,6 +170,19 @@ export default function ApplicationsClient({
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isDiscoveryModalOpen, setIsDiscoveryModalOpen] = useState(false);
   const [discoveryMounted, setDiscoveryMounted] = useState(false);
+  const [preparation, setPreparation] = useState<PreparationOffers | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [prepareIssue, setPrepareIssue] = useState('');
+  const prepareRequest = useRef(0);
+
+  useEffect(() => {
+    if (searchParams.get('discover') !== '1') return;
+    setDiscoveryMounted(true);
+    setIsDiscoveryModalOpen(true);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('discover');
+    router.replace(params.size ? `${pathname}?${params}` : pathname, { scroll: false });
+  }, [pathname, router, searchParams]);
 
 
   // Vistas guardadas, columnas y orden de la tabla
@@ -535,6 +553,36 @@ export default function ApplicationsClient({
     setFavoriteReload(count => count + 1);
   };
 
+  const closeDiscovery = () => {
+    prepareRequest.current++;
+    setPreparing(false);
+    setPrepareIssue('');
+    setIsDiscoveryModalOpen(false);
+  };
+  const openNewOffer = (source: NewOfferSource = { mode: 'link', value: '' }) => {
+    closeDiscovery();
+    setNewOffer(source);
+  };
+  useLinkedInDraft(!newOffer && !preparation && !isDiscoveryModalOpen && !selectedOfferForDetails,
+    (url, offer) => openNewOffer(offer ? { mode: 'review', offer } : { mode: 'link', value: url }));
+  const prepareOffers = async (ids: string[]) => {
+    if (!ids.length || preparing) return;
+    const request = ++prepareRequest.current;
+    setPrepareIssue('');
+    setPreparing(true);
+    const fail = (message: string) => isDiscoveryModalOpen ? setPrepareIssue(message) : showToast(message, 'info');
+    try {
+      const result = await getPreparationOffers(ids);
+      if (request !== prepareRequest.current) return;
+      if (!result.success) { fail(userErrorMessage(result.code, language)); return; }
+      if (!result.value.length) { fail(t('applicationForm.none')); return; }
+      setPreparation(result.value);
+      setIsDiscoveryModalOpen(false);
+    } catch {
+      if (request === prepareRequest.current) fail(userErrorMessage('NETWORK_ERROR', language));
+    } finally { if (request === prepareRequest.current) setPreparing(false); }
+  };
+
   const handleCurateSelected = async () => {
     if (selectedIds.size === 0 || isPreparingMatch) return;
     const ids = Array.from(selectedIds);
@@ -578,15 +626,6 @@ export default function ApplicationsClient({
     setFilteredTotal(initialFilteredTotal);
     setQuickCounts(initialQuickCounts);
   }, [offers, initialFilteredTotal, initialQuickCounts]);
-
-  // Form State
-  const [formData, setFormData] = useState({
-    title: '',
-    company: '',
-    url: '',
-    platform: 'linkedin',
-    description: '',
-  });
 
   const pagination = useMemo(() => {
     const totalPages = Math.max(1, Math.ceil(filteredTotal / pageSize));
@@ -664,78 +703,53 @@ export default function ApplicationsClient({
     }
   };
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
-    const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    if (!formData.title || !formData.company) {
-      setError(t('applications.modal.requiredError'));
-      return;
-    }
-
-    setLoading(true);
-    const result = await createJobOffer(formData);
-    setLoading(false);
-
-    if (result.error) {
-      setError(result.error);
-    } else {
-      skipListFetch.current = false;
-      const refreshed = await queryApplicationsAction({
-        filters: viewFilters,
-        sort,
-        page: 1,
-        pageSize,
-      });
-      if (!('error' in refreshed)) {
-        setLocalOffers(hydrateOffers(refreshed.data.items));
-        setFilteredTotal(refreshed.data.total);
-        setQuickCounts(refreshed.data.quickCounts);
-        setPage(1);
-      }
-      setIsModalOpen(false);
-      setFormData({
-        title: '',
-        company: '',
-        url: '',
-        platform: 'linkedin',
-        description: '',
-      });
-    }
-  };
+  const firstOffer = activeViewId === 'active' && !hasActiveFilters && !isDirty
+    && !listLoading && !deferredSearch && quickCounts.all === 0 && filteredTotal === 0 && !localOffers.length;
+  const byMatch = sort.key === 'score' && sort.direction === 'desc';
+  const actions = (
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+      <Button type="button" onClick={() => { setDiscoveryMounted(true); setIsDiscoveryModalOpen(true); }}>
+        <Search className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+        {t('offerDiscovery.button')}
+      </Button>
+      <Button type="button" variant="secondary" onClick={() => openNewOffer()}>
+        <Plus className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+        {t('applications.board.newApplicationBtn')}
+      </Button>
+    </div>
+  );
 
   return (
     <div className="w-full" aria-busy={listLoading || undefined}>
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-5">
+      <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-2xl font-bold text-text tracking-tight flex items-center gap-2 font-display">
-              <Briefcase className="w-6 h-6 text-ai stroke-[1.75]" />
-              {t('applications.title')}
-            </h2>
-            <LinkedInExtensionGuide storeUrl={extensionStoreUrl} label={language === 'es' ? 'Ayuda de LinkedIn' : 'LinkedIn help'} />
-          </div>
-          <p className="text-text-muted text-sm mt-1 font-sans">
-            {t('applications.subtitle')}
-          </p>
+          <h1 className="flex items-center gap-2 font-display text-2xl font-bold tracking-tight text-text">
+            <Briefcase className="h-6 w-6 stroke-[1.75]" aria-hidden="true" />
+            {t('applications.title')}
+          </h1>
+          {!firstOffer && <p className="mt-1 text-sm text-text-muted">{t('applications.subtitle')}</p>}
         </div>
-
-        <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-          <Button type="button" onClick={() => setIsModalOpen(true)} className="w-full sm:w-auto">
-            <Plus className="w-4 h-4 stroke-[1.75]" />
-            {t('applications.board.newApplicationBtn')}
-          </Button>
-          <Button type="button" variant="secondary" onClick={() => { setDiscoveryMounted(true); setIsDiscoveryModalOpen(true); }} className="w-full sm:w-auto">
-            <Search className="w-4 h-4 text-ai-text stroke-[1.75]" aria-hidden="true" />
-            {t('offerDiscovery.button')}
-          </Button>
-        </div>
+        {!firstOffer && actions}
       </div>
 
+      {firstOffer && (
+        <section className="mb-5 rounded-xl border border-subtle bg-surface p-5 shadow-sm sm:p-8" aria-labelledby="first-offer-title">
+          <h2 id="first-offer-title" className="font-display text-xl font-bold text-text">
+            {language === 'es' ? 'Encuentra tu primera oferta' : 'Find your first job opening'}
+          </h2>
+          <p className="mb-5 mt-2 max-w-xl text-sm leading-relaxed text-text-muted">
+            {language === 'es'
+              ? 'Busca ofertas según tu CV o añade una que ya tengas con su enlace o descripción. Puedes hacerlo sin instalar la extensión.'
+              : 'Search for jobs based on your resume or add a job with its link or description. No extension needed.'}
+          </p>
+          {actions}
+          {!userCvs.length && <NextLink href="/dashboard" className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">
+            {language === 'es' ? 'Añadir mi CV para comparar ofertas' : 'Add my resume to compare jobs'}
+          </NextLink>}
+        </section>
+      )}
+
+      {!firstOffer && (
       <div role="group" aria-label={language === 'es' ? 'Filtros rápidos de candidaturas' : 'Quick application filters'} className="mb-5 flex flex-wrap gap-2">
         {(['all', 'today', 'interested', 'applied', 'interview', 'offer', 'rejected'] as const).map(key => {
           const selected = !columnFilters.some(filter => filter.column === 'status') && (key === 'today' ? dateFilter === 'today' && statusFilter === 'all' : dateFilter === 'all' && statusFilter === key);
@@ -745,14 +759,15 @@ export default function ApplicationsClient({
             setStatusFilter(key === 'today' ? 'all' : key); setDateFilter(key === 'today' ? 'today' : 'all');
             setStartDate(''); setEndDate(''); setExcludedStatuses(['archived']);
             setColumnFilters(previous => previous.filter(filter => filter.column !== 'status')); resetPageAndSelection();
-          }} className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-3 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${style} ${selected ? 'ring-2 ring-focus ring-offset-2 ring-offset-canvas' : 'hover:brightness-95 dark:hover:brightness-110'}`}>
+          }} className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-2.5 py-2 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${style} ${selected ? 'ring-2 ring-focus ring-offset-2 ring-offset-canvas' : 'hover:brightness-95 dark:hover:brightness-110'}`}>
             {key === 'today' ? <CalendarClock className="h-4 w-4" aria-hidden="true" /> : key !== 'all' ? <span aria-hidden="true"><ApplicationStatusIcon status={key} className="h-4 w-4" /></span> : null}
-            {label}<span className="rounded-full bg-surface px-2 py-0.5 text-xs tabular-nums">{quickCounts[key]}</span>
+            {label}<span className="rounded-full bg-surface px-1.5 py-0.5 text-xs tabular-nums">{quickCounts[key]}</span>
           </button>;
         })}
       </div>
+      )}
 
-      <div className="flex flex-col md:flex-row gap-3 md:items-center md:justify-between mb-5">
+      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <ApplicationViewsMenu
             views={viewOptions}
@@ -768,6 +783,15 @@ export default function ApplicationsClient({
             onRevert={handleRevertView}
           />
 
+          {!firstOffer && (
+            <button type="button" aria-pressed={byMatch} onClick={() => {
+              if (!byMatch && !columns.includes('score')) setColumns(current => [...current, 'score']);
+              handleSetSort(byMatch ? 'updatedAt' : 'score', 'desc');
+            }} className={`inline-flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${byMatch ? 'border-control bg-surface-muted text-text' : 'border-subtle bg-surface text-text-muted hover:text-text'}`}>
+              <ArrowDownWideNarrow className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+              {language === 'es' ? 'Mejor encaje' : 'Best match'}
+            </button>
+          )}
           {followupFilter !== 'all' && (
             <button
               type="button"
@@ -784,7 +808,9 @@ export default function ApplicationsClient({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
+        <div className="flex w-full flex-wrap items-center justify-start gap-2 lg:w-auto">
+          <LinkedInExtensionGuide storeUrl={extensionStoreUrl} />
+          {!firstOffer && <>
           <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(value => !value)} className="md:hidden inline-flex items-center gap-2 px-3 py-2.5 border border-subtle rounded-[8px] bg-surface text-xs font-bold text-text-muted"><Filter className="w-3.5 h-3.5" />{t('applications.columns.headerMenu.filterBy')}</button>
           <ApplicationColumnsMenu
             visibleColumns={columns}
@@ -794,12 +820,14 @@ export default function ApplicationsClient({
             }}
           />
 
-          <div className="relative flex-1 basis-full md:basis-auto md:w-80 lg:w-96 min-w-0">
+          <div className="relative flex-1 basis-full sm:basis-auto sm:w-64 xl:w-72 min-w-0">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4.5 h-4.5 text-text-muted stroke-[1.75]" />
             <input
               type="search"
               value={searchQuery}
+              onPaste={event => handleOfferPaste(event, openNewOffer)}
               onChange={(event) => setSearchQuery(event.target.value)}
+              aria-label={t('applications.board.searchPlaceholder')}
               placeholder={t('applications.board.searchPlaceholder')}
               className="w-full bg-canvas border border-control rounded-[8px] pl-10 pr-10 py-3 text-sm text-text placeholder-text-muted focus:outline-none focus:border-ai dark:focus:border-ai transition-all font-sans"
             />
@@ -815,10 +843,11 @@ export default function ApplicationsClient({
               </button>
             )}
           </div>
+          </>}
         </div>
       </div>
 
-      {filtersOpen && <div className="md:hidden flex flex-wrap gap-3 p-3 mb-3 rounded-[12px] border border-subtle bg-surface">
+      {!firstOffer && filtersOpen && <div className="md:hidden flex flex-wrap gap-3 p-3 mb-3 rounded-[12px] border border-subtle bg-surface">
         <label className="flex gap-2 items-center text-sm text-text"><input type="checkbox" checked={favoritesOnly} onChange={event => { setFavoritesOnly(event.target.checked); resetPageAndSelection(); }} />{t('applications.views.system.favorites')}</label>
         {APPLICATION_COLUMN_IDS.map(column => <ApplicationColumnHeaderMenu key={column} column={column} label={t(`applications.columns.labels.${column}`)} sortable={['title', 'company', 'status', 'score', 'followup', 'createdAt', 'updatedAt'].includes(column)} groupable filterable sort={sort} grouping={grouping} columnFilter={columnFilters.find(filter => filter.column === column)} width={columnWidths[column] || 'auto'} canMoveLeft={false} canMoveRight={false} onSetSort={handleSetSort} onSetGrouping={handleSetGrouping} onSetColumnFilter={filter => handleSetColumnFilter(column, filter)} onSetWidth={width => handleSetColumnWidth(column, width)} onMove={() => {}} lookupOptions={column === 'company' ? companies : undefined} />)}
       </div>}
@@ -855,6 +884,11 @@ export default function ApplicationsClient({
                   <Sparkles className="w-3.5 h-3.5 stroke-[1.75]" />
                   <span>{t('applications.table.bulk.matchWithAi')}</span>
                 </button>
+
+                <Button variant="secondary" size="sm" loading={preparing} onClick={() => void prepareOffers(Array.from(selectedIds))}>
+                  {selectedIds.size === 1 ? t('applicationForm.cta') : selectedIds.size > DISCOVERY_MAX_OFFERS
+                    ? t('applicationForm.sequenceLimit', { count: DISCOVERY_MAX_OFFERS }) : t('applicationForm.sequence')}
+                </Button>
 
                 <ApplicationBulkStatusSelect
                   disabled={pendingStatusIds.length > 0}
@@ -899,7 +933,7 @@ export default function ApplicationsClient({
             </div>
           )}
 
-          <ApplicationsTable
+          {!firstOffer && <ApplicationsTable
             offers={pagination.items}
             allSelectableIds={pagination.items.map(offer => offer.id)}
             pendingFavoriteIds={pendingFavoriteIds}
@@ -928,143 +962,20 @@ export default function ApplicationsClient({
             statusNotice={noticeInRow ? statusNotice : null}
             hasActiveFilters={hasActiveFilters}
             onClearFilters={clearFilters}
-            onNewApplication={() => setIsModalOpen(true)}
+            onNewApplication={() => openNewOffer()}
             attachedFooter={localOffers.length > 0}
-          />
+          />}
 
           {localOffers.length > 0 && <CrmPagination total={pagination.total} page={pagination.page} pageSize={pageSize} itemsCount={localOffers.length} onPage={setPage} onPageSize={size => { setPageSize(size); resetPageAndSelection(); }} />}
 
         </div>
 
-      {/* Modal Premium para crear Candidatura */}
-      {isModalOpen && (
-        <ModalScrim>
-          <div className="relative w-full max-w-lg bg-surface border border-subtle rounded-2xl p-6 md:p-8 shadow-dialog overflow-hidden">
-            
-            {/* Adornos visuales */}
-            <div className="absolute top-0 right-0 w-64 h-64 bg-ai/3 dark:bg-ai/5 rounded-full filter blur-3xl pointer-events-none" />
-            <div className="absolute bottom-0 left-0 w-64 h-64 bg-ai/3 dark:bg-ai/5 rounded-full filter blur-3xl pointer-events-none" />
-
-            <div className="flex justify-between items-start mb-6 relative z-10">
-              <div>
-                <h3 className="text-lg font-bold text-text flex items-center gap-2 font-display">
-                  <Briefcase className="w-5 h-5 text-ai stroke-[1.75]" />
-                  {t('applications.modal.addTitle')}
-                </h3>
-                <p className="text-xs text-text-muted mt-1 font-sans">
-                  {t('applications.modal.addDesc')}
-                </p>
-              </div>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="text-text-muted hover:text-text dark:hover:text-white p-1 rounded-[8px] hover:bg-canvas dark:hover:bg-canvas/45 transition-all"
-              >
-                <X className="w-5 h-5 stroke-[1.75]" />
-              </button>
-            </div>
-
-            {error && (
-              <div className="mb-4 p-3.5 bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs rounded-[8px] font-medium font-sans">
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-4 relative z-10">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-text-muted dark:text-text flex items-center gap-1.5 font-display">
-                    <FileText className="w-3.5 h-3.5 text-text-muted stroke-[1.75]" />
-                    {t('applications.modal.jobField')}
-                  </label>
-                  <input
-                    type="text"
-                    name="title"
-                    required
-                    value={formData.title}
-                    onChange={handleInputChange}
-                    placeholder={t('applications.modal.jobPlaceholder')}
-                    className="w-full bg-canvas border border-control rounded-[8px] px-3.5 py-2.5 text-sm text-text placeholder-text-muted focus:outline-none focus:border-ai dark:focus:border-ai transition-all font-sans"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-text-muted dark:text-text flex items-center gap-1.5 font-display">
-                    <Building2 className="w-3.5 h-3.5 text-text-muted stroke-[1.75]" />
-                    {t('applications.modal.companyField')}
-                  </label>
-                  <CompanyLookupInput
-                    name="company"
-                    required
-                    value={formData.company}
-                    companies={companies}
-                    placeholder={t('applications.modal.companyPlaceholder')}
-                    onChange={(company) => setFormData((prev) => ({ ...prev, company }))}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-text-muted dark:text-text flex items-center gap-1.5 font-display">
-                    <Link className="w-3.5 h-3.5 text-text-muted stroke-[1.75]" />
-                    {t('applications.modal.linkField')}
-                  </label>
-                  <input
-                    type="url"
-                    name="url"
-                    value={formData.url}
-                    onChange={handleInputChange}
-                    placeholder="https://..."
-                    className="w-full bg-canvas border border-control rounded-[8px] px-3.5 py-2.5 text-sm text-text placeholder-text-muted focus:outline-none focus:border-ai dark:focus:border-ai transition-all font-sans"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-text-muted dark:text-text font-display">{t('applications.modal.platformField')}</label>
-                  <select
-                    name="platform"
-                    value={formData.platform}
-                    onChange={handleInputChange}
-                    className="w-full bg-canvas border border-control rounded-[8px] px-3.5 py-2.5 text-sm text-text focus:outline-none focus:border-ai dark:focus:border-ai transition-all cursor-pointer font-sans"
-                  >
-                    <option value="linkedin">LinkedIn</option>
-                    <option value="infojobs">InfoJobs</option>
-                    <option value="indeed">Indeed</option>
-                    <option value="other">{t('applications.modal.platformOther')}</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-text-muted dark:text-text font-display">
-                  {t('applications.modal.descField')}
-                </label>
-                <textarea
-                  name="description"
-                  value={formData.description}
-                  onChange={handleInputChange}
-                  rows={4}
-                  placeholder={t('applications.modal.descPlaceholder')}
-                  className="w-full bg-canvas border border-control rounded-[8px] px-3.5 py-2.5 text-sm text-text placeholder-text-muted focus:outline-none focus:border-ai dark:focus:border-ai transition-all resize-none font-sans"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-subtle font-display">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2.5 text-sm font-semibold text-text-muted hover:text-text dark:hover:text-white transition-colors"
-                >
-                  {t('common.cancel')}
-                </button>
-                <Button type="submit" disabled={loading} loading={loading}>
-                  {loading ? t('applications.modal.savingBtn') : t('applications.modal.saveBtn')}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </ModalScrim>
-      )}
+      {newOffer && <AddOfferDialog source={newOffer} companies={companies} onClose={() => setNewOffer(null)} onSaved={() => {
+        setNewOffer(null);
+        setPage(1);
+        setFavoriteReload(count => count + 1);
+        showToast(language === 'es' ? 'Oferta guardada en Candidaturas.' : 'Job saved to your applications.');
+      }} />}
 
       {detailsLoading && <OfferDetailsModalSkeleton />}
 
@@ -1093,13 +1004,26 @@ export default function ApplicationsClient({
         isPending={isDeletingOffer}
       />
 
+      {preparation && <PreparationQueue offers={preparation} onClose={() => setPreparation(null)} onFinish={() => {
+        setPreparation(null);
+        showToast(t('applicationForm.readyList'), 'info');
+      }} />}
       {discoveryMounted && <DiscoverOffersModal
         isOpen={isDiscoveryModalOpen}
-        onClose={() => setIsDiscoveryModalOpen(false)}
+        onClose={closeDiscovery}
+        preparing={preparing}
+        prepareIssue={prepareIssue}
+        onPrepare={ids => void prepareOffers(ids)}
+        onAdd={openNewOffer}
+        onCompare={() => {
+          closeDiscovery();
+          if (!columns.includes('score')) setColumns(current => [...current, 'score']);
+          handleSetSort('score', 'desc');
+        }}
         onCompleted={(result) => {
           setFavoriteReload(count => count + 1);
           router.refresh();
-          showToast(result.added.length ? t(result.added.length === 1 ? 'offerDiscovery.completedOne' : 'offerDiscovery.completed', { count: result.added.length }) : t('offerDiscovery.empty'), result.added.length ? 'success' : 'info');
+          if (!isDiscoveryModalOpen) showToast(result.added.length ? t(result.added.length === 1 ? 'offerDiscovery.completedOne' : 'offerDiscovery.completed', { count: result.added.length }) : t('offerDiscovery.empty'), result.added.length ? 'success' : 'info');
         }}
       />}
 

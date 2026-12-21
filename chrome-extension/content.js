@@ -39,6 +39,7 @@
     showHeader: false,
     showTitle: false,
     enabled: true,
+    paired: false,
     capturePeople: false,
     installationId: "",
     widgetPosition: { ...DEFAULT_WIDGET_POSITION },
@@ -638,6 +639,7 @@
       "matchplyShowHeader",
       "matchplyShowTitle",
       "matchplyExtensionEnabled",
+      "matchplyExtensionScope",
       "matchplyCapturePeople",
       "matchplyExtensionInstallation",
       "matchplyWidgetPosition",
@@ -650,6 +652,7 @@
     config.showHeader = surfaces.showHeader;
     config.showTitle = surfaces.showTitle;
     config.enabled = stored.matchplyExtensionEnabled !== false;
+    config.paired = stored.matchplyExtensionScope === "linkedin:ingest";
     config.capturePeople = stored.matchplyCapturePeople === true;
     config.installationId = stored.matchplyExtensionInstallation?.id || "";
     config.widgetPosition = normalizeWidgetPosition(stored.matchplyWidgetPosition);
@@ -701,6 +704,11 @@
       restart = true;
     }
     if (changes.matchplyCapturePeople) { config.capturePeople = changes.matchplyCapturePeople.newValue === true; restart = true; }
+    if (changes.matchplyExtensionScope) {
+      config.paired = changes.matchplyExtensionScope.newValue === "linkedin:ingest";
+      clearTimeout(captureRetryTimer);
+      restart = true;
+    }
     if (changes.matchplyExtensionInstallation) {
       config.installationId = changes.matchplyExtensionInstallation.newValue?.id || "";
       lastCompletedJobId = ""; capturedPeople.clear(); restart = true;
@@ -1054,13 +1062,13 @@
     return { company: "", location: "", workplace: "" };
   }
 
-  function buildPayload(jobId) {
+  function buildPayload(jobId, includePeople = config.capturePeople) {
     if (!detailMatches(jobId)) return null;
     const panelText = inPanelSearch() ? MatchplyJobList.detailDescription(document, jobId) : null;
     if (panelText !== null) {
       if (!panelText) return null;
       const offer = MatchplyJobList.read(document).offers.find(item => item.job_id === jobId);
-      if (offer) return { ...offerWithDetail(offer, panelText), ...(config.capturePeople ? { people: newPeople() } : {}) };
+      if (offer) return { ...offerWithDetail(offer, panelText), ...(includePeople ? { people: newPeople() } : {}) };
     }
     const titleBox = findJobTitleBox();
     const posting = jsonLdJob();
@@ -1096,7 +1104,7 @@
       employment_type: employmentType,
       description,
       raw_text: rawText,
-      ...(config.capturePeople ? { people: newPeople() } : {}),
+      ...(includePeople ? { people: newPeople() } : {}),
     };
   }
 
@@ -1614,7 +1622,7 @@
   }
 
   function currentKind(state = {}) {
-    if (!config.enabled) return "hidden";
+    if (!config.enabled || !config.paired) return "hidden";
     if (!config.showFloating && !config.showHeader && !config.showTitle) return "hidden";
     if (batchRunning || state.batch) return "batch";
     const jobId = currentJobId();
@@ -1943,6 +1951,7 @@
   }
 
   function startCountdown(jobId) {
+    if (!config.enabled || !config.paired) return;
     clearInterval(countdownInterval);
     clearTimeout(captureRetryTimer);
     countdownInterval = null;
@@ -2080,6 +2089,7 @@
 
   async function captureVisible() {
     if (!config.enabled) return { ok: false, error: "La extensión está apagada." };
+    if (!config.paired) return { ok: false, error: "Vincula la extensión para guardar una lista de ofertas." };
     if (captureInProgress || batchRunning) return { ok: false, error: "Captura en curso" };
     if (!onJobsSurface()) return { ok: false, error: "Abre la búsqueda de empleos en LinkedIn." };
     if (!globalThis.MatchplyJobList?.read) return { ok: false, error: "Recarga la extensión y esta pestaña de LinkedIn." };
@@ -2138,6 +2148,7 @@
 
   async function attemptCapture(jobId, force) {
     if (!config.enabled) return { ok: false, error: "La extensión está apagada." };
+    if (!config.paired) return { ok: false, error: "Abre la extensión y pulsa «Revisar en Matchply»." };
     if (captureInProgress) return { ok: false, error: "Captura en curso" };
     if (!jobId) return { ok: false, error: "No hay oferta visible" };
     if (!force && skippedJobs.has(jobId)) return { ok: false, error: "Oferta omitida" };
@@ -2148,6 +2159,7 @@
     clearTimeout(captureRetryTimer);
 
     const payload = await waitForPayload(jobId);
+    if (!config.enabled || !config.paired) return { ok: false, error: "Captura detenida." };
     if (captureInProgress) return { ok: false, error: "Captura en curso" };
     if (!payload || currentJobId() !== jobId) {
       const error = "La descripción aún no está visible.";
@@ -2192,7 +2204,7 @@
   }
 
   async function onJobMaybeChanged() {
-    if (!config.enabled) {
+    if (!config.enabled || !config.paired) {
       renderWidget();
       return;
     }
@@ -2273,7 +2285,7 @@
   }
 
   function syncJobWatchers() {
-    const jobs = onJobsSurface();
+    const jobs = config.enabled && config.paired && onJobsSurface();
     if (jobs && !jobsObserverAttached) {
       observer.observe(document.documentElement, { childList: true, subtree: true });
       jobsObserverAttached = true;
@@ -2292,6 +2304,18 @@
   }
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "matchply-preview-job") {
+      if (_sender?.url !== chrome.runtime.getURL("popup.html")) return false;
+      void configReady.then(() => {
+        const id = currentJobId();
+        if (!config.enabled || !id || id !== message.id) return sendResponse(null);
+        // A one-off review needs only the public posting text. Never extract people, fetch
+        // additional pages, change capture markers or start a save in this path.
+        const offer = buildPayload(id, false);
+        sendResponse(offer ? { id, title: offer.title, company: offer.company, description: offer.description } : { id });
+      }).catch(() => sendResponse(null));
+      return true;
+    }
     if (message?.type !== "trigger-manual-capture" && message?.type !== "trigger-visible-capture") return false;
     (async () => {
       await configReady;

@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { request as httpRequest } from 'node:http';
+import { readPublicPosting } from '@/lib/offer-import/quick-read';
 import { extractOffer, isOfferAccessWall } from '@/lib/offer-import/extract';
 import { assertPublicOfferUrl, downloadPublicPage, isPublicAddress, MAX_PAGE_BYTES } from '@/lib/offer-import/public-page';
 import { callOfferResponses, importOffer, OfferImportError, parseStructuredOffer, responseText, type ImportDependencies, type ResponsesResult } from '@/lib/offer-import/service';
-import { normalizeOfferUrl, offerPlatform, sameOfferUrl } from '@/lib/offer-import/types';
+import { normalizeOfferUrl, normalizePastedOfferUrl, offerPlatform, sameOfferUrl } from '@/lib/offer-import/types';
 
 const url = 'https://www.linkedin.com/jobs/view/4465816694/';
 const description = 'Responsabilidades: desarrollar soluciones de software, participar en revisiones y asegurar la calidad.\nRequisitos: mínimo 3 años de experiencia, Java, Angular, AWS y CI/CD.\nCondiciones: jornada completa y trabajo híbrido.';
@@ -216,4 +217,28 @@ test('Provider transport and body timeouts retry; invalid JSON and authorization
   await assert.rejects(callOfferResponses({}, controller.signal, 'test-only'), retryable);
   fetchMock.mock.mockImplementation(async () => { throw new TypeError('connection reset'); });
   await assert.rejects(callOfferResponses({}, new AbortController().signal, 'test-only'), retryable);
+});
+
+test('pasting a selected LinkedIn result keeps only the job ID and never validates the listing as evidence', () => {
+  const listing = 'https://es.linkedin.com/jobs/search/?keywords=react&currentJobId=4465816694&trackingId=private';
+  assert.equal(normalizePastedOfferUrl(listing), url);
+  assert.equal(normalizePastedOfferUrl('https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4465816694'), url);
+  assert.equal(sameOfferUrl(listing, url), false);
+  assert.equal(normalizePastedOfferUrl('https://example.test/jobs/?currentJobId=123'), 'https://example.test/jobs/?currentJobId=123');
+  for (const raw of [listing + '&currentJobId=5', listing.replace('4465816694', 'oops'), listing.replace('es.', 'a:b@es.'),
+    'https://www.linkedin.com/jobs/search/', 'https://www.linkedin.com/feed/?currentJobId=123']) {
+    assert.throws(() => normalizePastedOfferUrl(raw), /OFFER_URL_INVALID/);
+  }
+});
+
+test('quick capture accepts a single complete posting, never a listing, a wall or a different LinkedIn job', async () => {
+  const read = (content: string, finalUrl = url) => readPublicPosting(url, new AbortController().signal,
+    async () => ({ html: content, url: finalUrl, visitedUrls: [url] }));
+  const direct = await read(html(posting));
+  assert.equal(direct?.company, 'Example');
+  assert.equal(direct?.jobDescription, description);
+  assert.equal(await read(html({ ...posting, hiringOrganization: null })), null);
+  assert.equal(await read('<main>' + description + '</main>'), null);
+  assert.equal(await read(html(posting), 'https://www.linkedin.com/jobs/view/123/'), null);
+  await assert.rejects(read('<title>Access denied</title>' + html(posting)), /OFFER_PORTAL_BLOCKED/);
 });

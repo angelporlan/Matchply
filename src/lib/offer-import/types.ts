@@ -19,6 +19,11 @@ export function offerPlatform(rawUrl: string): OfferPlatform {
   return 'other';
 }
 
+// Older manual captures defaulted to LinkedIn even with a link to a different portal.
+export function displayOfferPlatform(offer: { platform: string; url?: string | null; source?: string | null }) {
+  return !offer.source && offer.url && offer.platform === 'linkedin' ? offerPlatform(offer.url) : offer.platform;
+}
+
 export function linkedInJobId(rawUrl: string): string | null {
   if (offerPlatform(rawUrl) !== 'linkedin') return null;
   return new URL(rawUrl).pathname.match(/\/jobs\/view\/(?:[^/]*-)?(\d+)\/?$/)?.[1] || null;
@@ -36,6 +41,18 @@ export function normalizeOfferUrl(rawUrl: string): string {
     return `https://www.linkedin.com/jobs/view/${jobId}/`;
   }
   return url.toString();
+}
+
+/** LinkedIn's results pane copies a search URL even when a single job is selected.
+ * Normalize only at user entry. A listing is never acceptable as fetched evidence. */
+export function normalizePastedOfferUrl(raw: string): string {
+  const url = new URL(raw.trim());
+  if (offerPlatform(url.href) === 'linkedin' && !linkedInJobId(url.href)
+    && /^\/jobs(?:\/(?:search|collections)(?:\/[^/]*)*)?\/?$/.test(url.pathname)) {
+    const ids = url.searchParams.getAll('currentJobId');
+    if (ids.length === 1 && /^\d{1,20}$/.test(ids[0])) url.pathname = `/jobs/view/${ids[0]}/`;
+  }
+  return normalizeOfferUrl(url.href);
 }
 
 export function sameOfferUrl(candidate: string, expected: string): boolean {

@@ -1,5 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { and, desc, eq, gt, inArray, or, sql } from 'drizzle-orm';
+import { acceptsWorkplace, parseDiscoveryCriteria } from './criteria';
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { aiJobs, cvs, jobOffers, users, usageOperations, type AiJob } from '@/db/schema';
 import { getCvAccess } from '@/lib/cv-access';
@@ -14,7 +15,7 @@ import { AIService } from '@/lib/ai-service';
 import { effectiveSubscriptionStatus } from '@/lib/subscription';
 import { saveAiJobProgress } from '@/lib/ai-jobs/queue';
 import { findOrCreateCompany } from '@/lib/company-service';
-import { linkedInJobId } from '@/lib/offer-import/types';
+import { existingOfferKeys, externalIdentity } from '@/lib/offer-import/identity';
 import { discoveryApiKey, discoveryIdentity, discoveredOfferDescription, offerPlatform, searchMatchingOffers, type DiscoveredOffer } from './search';
 import { DISCOVERY_MAX_OFFERS, DISCOVERY_MIN_SCORE, DISCOVERY_MODEL, DiscoveryError, initialDiscoveryProgress, type DiscoverOffersPayload, type DiscoveryProgress } from './types';
 
@@ -43,7 +44,13 @@ export async function enqueueDiscovery(userId: string, payload: DiscoverOffersPa
     const [existing] = await tx.select().from(aiJobs).where(and(eq(aiJobs.userId, userId), eq(aiJobs.kind, 'discover_offers'),
       sql`${aiJobs.payload}->>'requestId' = ${payload.requestId}`,
     )).limit(1);
-    if (existing) return existing;
+    if (existing) {
+      const previous = parseDiscoveryCriteria((existing.payload as DiscoverOffersPayload).criteria);
+      if (JSON.stringify(previous) !== JSON.stringify(parseDiscoveryCriteria(payload.criteria))) {
+        throw new DiscoveryError('DISCOVERY_REQUEST_CONFLICT');
+      }
+      return existing;
+    }
     // Double clicks and independent tabs join the ongoing search.
     const [active] = await tx.select().from(aiJobs).where(and(eq(aiJobs.userId, userId), eq(aiJobs.kind, 'discover_offers'),
       inArray(aiJobs.status, ['queued', 'running']),
@@ -59,7 +66,7 @@ export async function enqueueDiscovery(userId: string, payload: DiscoverOffersPa
     const ref = { provider: 'openai' as const, model: DISCOVERY_MODEL };
     const [job] = await tx.insert(aiJobs).values({ id, userId, initiatedByUserId, kind: 'discover_offers', payload,
       usageOperationId: operation.id, resolvedAiConfig: { ...runtime, overrides: { ...runtime.overrides, matching: { free: ref, pro: ref } } },
-      status: 'queued', nextAttemptAt: new Date(), result: initialDiscoveryProgress(),
+      status: 'queued', nextAttemptAt: new Date(), result: initialDiscoveryProgress(payload.criteria),
     }).returning();
     return job;
   });
@@ -70,38 +77,6 @@ export async function latestDiscovery(userId: string) {
     .from(aiJobs).where(and(eq(aiJobs.userId, userId), eq(aiJobs.kind, 'discover_offers')))
     .orderBy(desc(aiJobs.createdAt)).limit(1);
   return job ?? null;
-}
-
-function externalIdentity(offer: DiscoveredOffer) {
-  const linkedinId = linkedInJobId(offer.url);
-  return linkedinId ? { externalSource: 'linkedin', externalId: linkedinId }
-    : { externalSource: 'offer_discovery', externalId: createHash('sha256').update(discoveryIdentity(offer.url)).digest('hex') };
-}
-
-/** Query only matching URL paths/identities, including archived offers; never load the user's whole board. */
-async function existingOfferKeys(userId: string, offers: DiscoveredOffer[], executor: typeof db = db) {
-  if (!offers.length) return new Set<string>();
-  const conditions = offers.map(offer => {
-    const identity = externalIdentity(offer);
-    const linkedinId = linkedInJobId(offer.url);
-    const url = new URL(offer.url);
-    const path = `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}`;
-    return or(and(eq(jobOffers.externalSource, identity.externalSource), eq(jobOffers.externalId, identity.externalId)),
-      ...(linkedinId ? [sql`${jobOffers.url} ~* ${`^https?://([^/]+\.)?linkedin\.com/jobs/view/([^/]*-)?${linkedinId}([/?#]|$)`}`] : []),
-      sql`rtrim(split_part(split_part(regexp_replace(${jobOffers.url}, '^https?://(www\.)?', ''), '?', 1), '#', 1), '/') = ${path}`);
-  });
-  const existing = await executor.select({ url: jobOffers.url, externalSource: jobOffers.externalSource, externalId: jobOffers.externalId })
-    .from(jobOffers).where(and(eq(jobOffers.userId, userId), or(...conditions)));
-  const keys = new Set<string>();
-  for (const row of existing) {
-    if (row.url) try { keys.add(discoveryIdentity(row.url)); } catch { /* Legacy URLs can be malformed. */ }
-    if (row.externalSource === 'linkedin' && row.externalId) keys.add(`linkedin:${row.externalId}`);
-    for (const offer of offers) {
-      const identity = externalIdentity(offer);
-      if (row.externalSource === identity.externalSource && row.externalId === identity.externalId) keys.add(discoveryIdentity(offer.url));
-    }
-  }
-  return keys;
 }
 
 export function selectDiscoveryMatches(items: CuratedMatchItem[]) {
@@ -153,7 +128,11 @@ export async function publishDiscovery(job: AiJob, candidateHash: string, offers
         tldr: match.fitReason || null,
       }).onConflictDoNothing().returning({ id: jobOffers.id });
       if (created) {
-        result.added.push({ id: created.id, title: offer.title, company: offer.company, url: offer.url, score: match.score });
+        const matched = match.evidence.requirements
+          .filter(req => req.status === 'met' && req.candidateEvidence.length && req.name.length <= 60)
+          .map(req => req.name);
+        result.added.push({ id: created.id, title: offer.title, company: offer.company, url: offer.url, score: match.score,
+          location: offer.location, workplace: offer.workplace, matched: Array.from(new Set(matched)).slice(0, 3) });
         if (operation.bucket === 'discovery') await consumeUsageItem(tx, operation.id, created.id, result);
       }
       else result.duplicates++;
@@ -173,14 +152,17 @@ export async function processDiscovery(job: AiJob, signal: AbortSignal, dependen
   if (previous?.published) return previous;
   await requireUserFeature(job.userId, 'applications');
   const candidate = await loadCandidate(job.userId);
-  let progress = { ...initialDiscoveryProgress(), stage: 'searching' as const } as DiscoveryProgress;
+  const criteria = parseDiscoveryCriteria((job.payload as DiscoverOffersPayload).criteria);
+  let progress = { ...initialDiscoveryProgress(criteria), stage: 'searching' as const } as DiscoveryProgress;
   const save = async (stage: DiscoveryProgress['stage']) => {
     signal.throwIfAborted();
     progress = { ...progress, stage };
     if (!await saveAiJobProgress(job, progress)) throw new DiscoveryError('DISCOVERY_LEASE_LOST');
   };
   await save('searching');
-  const found = await (dependencies.search ?? searchMatchingOffers)(candidate.evidence.card, { signal });
+  const results = await (dependencies.search ?? searchMatchingOffers)(candidate.evidence.card, { signal, criteria });
+  const found = results.filter(offer => acceptsWorkplace(offer.workplace, criteria));
+  if (results.length !== found.length) progress.outsideWorkplace = results.length - found.length;
   signal.throwIfAborted();
   progress.found = found.length;
   const existing = await existingOfferKeys(job.userId, found);

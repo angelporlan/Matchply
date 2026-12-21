@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { DiscoveredOffer } from '@/lib/offer-discovery/search';
 import type { AIService } from '@/lib/ai-service';
 
 const testUrl = process.env.DISCOVERY_TEST_DATABASE_URL;
@@ -31,7 +32,7 @@ test('discovery queue publishes scored offers atomically, deduplicates and prote
   await db.insert(cvs).values([owner, other, free].map(userId => ({ userId, title: 'Base', content: cv, isBase: true })));
   const constraints = parseMatchConstraints(profile);
   const candidateEvidence = buildCandidateEvidence(profile, cv, constraints);
-  const foundOffer = (suffix: string) => ({ id: randomUUID(), title: `Frontend ${suffix}`, company,
+  const foundOffer = (suffix: string): DiscoveredOffer & { id: string } => ({ id: randomUUID(), title: `Frontend ${suffix}`, company,
     url: `https://jobs.example.com/${owner}/${suffix}`, description: 'Requirements\nReact is required for building customer interfaces. Responsibilities: develop and maintain web applications with the product team.',
     location: null, workplace: null, salary: null, publishedAt: null, closingDate: null, sources: [`https://jobs.example.com/${owner}/${suffix}`],
   });
@@ -126,6 +127,40 @@ test('discovery queue publishes scored offers atomically, deduplicates and prote
     });
     const scoreAll = async (input: Parameters<typeof AIService.curateOffersBatch>[0]) => ({
       curated: input.offers.map(item => calculate(item as unknown as ReturnType<typeof foundOffer>, 90, input.evaluationStartedAt)), errors: [],
+    });
+    await t.test('criteria survive reload, do not become evidence and exclude unconfirmed work modes before scoring', async () => {
+      const id = await fixtureUser();
+      const requestId = randomUUID();
+      const criteria = { role: 'Vue developer', location: 'Murcia', workplace: 'remote' as const };
+      const job = await enqueueDiscovery(id, { requestId, criteria }, id);
+      assert.equal((await enqueueDiscovery(id, { requestId, criteria }, id)).id, job.id);
+      await assert.rejects(enqueueDiscovery(id, { requestId, criteria: { ...criteria, location: 'Madrid' } }, id), /DISCOVERY_REQUEST_CONFLICT/);
+      const run = await queue.claimAiJobById(job.id);
+      assert.ok(run);
+      const remote = { ...foundOffer('remote'), workplace: 'Remoto', location: 'España' };
+      const result = await processDiscovery(run, new AbortController().signal, {
+        search: async (evidence, options) => {
+          assert.doesNotMatch(evidence, /Vue developer|Murcia/);
+          assert.deepEqual(options?.criteria, criteria);
+          return [remote,
+            { ...foundOffer('onsite'), workplace: 'Presencial' }, foundOffer('unknown')];
+        },
+        score: async input => {
+          assert.equal(input.offers.length, 1);
+          assert.equal(input.offers[0].title, 'Frontend remote');
+          assert.doesNotMatch(JSON.stringify(input.userCareerProfile), /Vue developer|Murcia/);
+          assert.equal(input.offers[0].description, discoveredOfferDescription(remote));
+          return { curated: [calculate({ ...remote, id: input.offers[0].id }, 90, input.evaluationStartedAt)], errors: [] };
+        },
+      });
+      assert.equal(result.outsideWorkplace, 2);
+      assert.equal(result.added.length, 1);
+      assert.deepEqual(result.added[0].matched, ['React']);
+      assert.equal(result.added[0].location, 'España');
+      assert.deepEqual(result.criteria, criteria);
+      await queue.completeAiJob(job.id, result, run);
+      assert.deepEqual(((await latestDiscovery(id))?.result as { criteria?: unknown })?.criteria, criteria);
+      assert.equal((await getUsageSnapshot(id)).usage.discovery.used, 1);
     });
     await t.test('five delivered jobs cost five discovery units; Free stops at ten', async () => {
       for (let batch = 0; batch < 2; batch++) {

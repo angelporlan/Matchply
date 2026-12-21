@@ -49,23 +49,32 @@ function GuideDialog({ onClose, storeUrl }: { onClose: () => void; storeUrl: str
         </div>
         <p id="extension-guide-description" className="mt-3 text-sm leading-relaxed text-text-muted">{t('applications.extensionGuide.description')}</p>
 
-        <ol className="my-6 space-y-5">
-          {['install', 'connect', 'capture', 'review'].map((step, index) => (
-            <li key={step} className="flex gap-3">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-muted text-sm font-bold" aria-hidden="true">{index + 1}</span>
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold">{t(`applications.extensionGuide.${step}Title`)}</h3>
-                <p className="mt-1 text-sm leading-relaxed text-text-muted">{t(`applications.extensionGuide.${step}Body`)}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-
-        <div className="rounded-xl border border-subtle bg-surface-muted p-4 text-sm leading-relaxed">
-          <p className="font-semibold">{t('applications.extensionGuide.batchTitle')}</p>
-          <p className="mt-1 text-text-muted">{t('applications.extensionGuide.batchBody')}</p>
+        <div className="mt-4 rounded-xl border border-subtle bg-surface-muted p-4 text-sm leading-relaxed">
+          <h3 className="font-semibold">{t('applications.extensionGuide.quickTitle')}</h3>
+          <p className="mt-1 text-text-muted">{t('applications.extensionGuide.quickBody')}</p>
+          <h3 className="mt-4 font-semibold">{t('applications.extensionGuide.formTitle')}</h3>
+          <p className="mt-1 text-text-muted">{t('applications.extensionGuide.formBody')}</p>
         </div>
-        <p className="mt-4 text-xs leading-relaxed text-text-muted">{t('applications.extensionGuide.controls')}</p>
+        <details className="my-4">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">{t('applications.extensionGuide.captureHelp')}</summary>
+          <ol className="mt-3 space-y-5">
+            {[...(storeUrl ? ['install'] : []), 'connect', 'capture', 'review'].map((step, index) => (
+              <li key={step} className="flex gap-3">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-muted text-sm font-bold" aria-hidden="true">{index + 1}</span>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold">{t(`applications.extensionGuide.${step}Title`)}</h3>
+                  <p className="mt-1 text-sm leading-relaxed text-text-muted">{t(`applications.extensionGuide.${step}Body`)}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+
+          <div className="mt-4 rounded-xl border border-subtle bg-surface-muted p-4 text-sm leading-relaxed">
+            <p className="font-semibold">{t('applications.extensionGuide.batchTitle')}</p>
+            <p className="mt-1 text-text-muted">{t('applications.extensionGuide.batchBody')}</p>
+          </div>
+          <p className="mt-4 text-xs leading-relaxed text-text-muted">{t('applications.extensionGuide.controls')}</p>
+        </details>
 
         {!storeUrl && <p role="status" className="mt-5 text-sm text-text-muted">{t('applications.extensionGuide.comingSoon')}</p>}
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">

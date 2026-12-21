@@ -33,11 +33,28 @@
   </header>
 
   <main>
-    <section id="pairingCard" class="panel pairing-panel" aria-labelledby="pairTitle" hidden>
+    <section id="draftPanel" class="panel" aria-labelledby="draftTitle" hidden>
       <div class="section-heading">
-        <span class="eyebrow">Conexión</span>
-        <h1 id="pairTitle">Vincula tu cuenta</h1>
-        <p>Conecta la extensión para guardar ofertas en tu espacio de Matchply.</p>
+        <h2 id="draftTitle">Guardar esta oferta sin código</h2>
+        <p id="draftHint" aria-live="polite">Lleva el enlace y la descripción disponible a Matchply. Allí decides si guardarla o ver el encaje con tu CV.</p>
+      </div>
+      <button id="reviewDraft" type="button" class="button button-full capture-button">Revisar en Matchply</button>
+    </section>
+    <section id="formPanel" class="panel form-panel" aria-labelledby="formTitle" hidden>
+      <div class="section-heading">
+        <h2 id="formTitle">Formulario de esta oferta</h2>
+        <p id="formHint" aria-live="polite"></p>
+      </div>
+      <button id="formRead" type="button" class="button button-full capture-button">Revisar campos</button>
+      <div id="formChoices" class="form-choices" hidden></div>
+      <button id="formFill" type="button" class="button button-full capture-button" hidden>Rellenar campos</button>
+      <button id="formPrepare" type="button" class="button button-full capture-list-button" hidden>Preparar preguntas pendientes</button>
+    </section>
+
+    <details id="pairingCard" class="panel pairing-panel" open hidden>
+      <summary>Vincular para captura automática o en lote</summary>
+      <div class="section-heading">
+        <p>Para una sola oferta, ábrela en LinkedIn y pulsa «Revisar en Matchply». Solo necesitas el código para la captura automática, en lote o de contactos.</p>
       </div>
 
       <ol class="steps">
@@ -63,7 +80,7 @@
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
         <span>Conectar extensión</span>
       </button>
-    </section>
+    </details>
 
     <section id="connectedPanel" class="connected-panel" aria-labelledby="connectedTitle" hidden>
       <div class="section-heading connected-heading">
@@ -173,6 +190,8 @@
   </main>
 
   <div id="statusMessage" class="feedback" role="status" aria-live="polite" aria-atomic="true"></div>
+  <script src="application-form.js"></script>
+  <script src="form-panel.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

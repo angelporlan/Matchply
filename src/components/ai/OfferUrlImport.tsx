@@ -1,113 +1,48 @@
 'use client';
-import { userError, userErrorMessage } from '@/lib/user-errors';
-
-import { shouldResetAiOperation } from '@/lib/ai-operation-retry';
-import { reportPlanRestriction, refreshPlanUsage } from '@/lib/plan-presentation';
-
+import { useOfferLink } from './useOfferLink';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link as LinkIcon, CheckCircle2, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
-import { normalizeOfferUrl, usableOfferDescription, type ImportedOffer, type OfferImportStage } from '@/lib/offer-import/types';
+import type { ImportedOffer } from '@/lib/offer-import/types';
 import { manualOffer } from '@/lib/offer-import/manual';
 import LinkedInExtensionGuide from '@/components/applications/LinkedInExtensionGuide';
 import { trackUmamiConversion } from '@/components/analytics/UmamiTracker';
 
-const wait = (signal: AbortSignal) => new Promise<void>((resolve, reject) => {
-  const done = () => { signal.removeEventListener('abort', abort); resolve(); };
-  const timer = setTimeout(done, 1_500);
-  const abort = () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); };
-  signal.addEventListener('abort', abort, { once: true });
-  if (signal.aborted) abort();
-});
-
-export default function OfferUrlImport({ value, onChange, disabled = false, extensionStoreUrl = null }: {
+export default function OfferUrlImport({ value, onChange, disabled = false, extensionStoreUrl = null, initialUrl = '' }: {
   value: ImportedOffer | null;
   onChange: (offer: ImportedOffer | null) => void;
   disabled?: boolean;
   extensionStoreUrl?: string | null;
+  initialUrl?: string;
 }) {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const id = useId();
-  const [url, setUrl] = useState(value?.url || '');
-  const [stage, setStage] = useState<OfferImportStage | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [url, setUrl] = useState(value?.url || initialUrl);
+  const { stage, error, reset, read, clearError } = useOfferLink();
   const [manual, setManual] = useState(false);
   const [manualText, setManualText] = useState('');
   const manualInput = useRef<HTMLTextAreaElement>(null);
-  const active = useRef<AbortController | null>(null);
-  const request = useRef<{ url: string; id: string } | null>(null);
   const manualReported = useRef<'success' | 'failed' | null>(null);
   const observing = stage !== null;
 
-  useEffect(() => () => { active.current?.abort(); }, []);
   useEffect(() => { if (manual) manualInput.current?.focus(); }, [manual]);
 
   const changeUrl = (next: string) => {
-    active.current?.abort();
-    active.current = null;
-    request.current = null;
+    reset();
     manualReported.current = null;
-    setUrl(next); setStage(null); setError(null);
+    setUrl(next);
     onChange(manual ? manualOffer(manualText, next) : null);
   };
 
-  const start = async () => {
-    if (disabled || observing || active.current) return;
-    let normalized: string;
-    try { normalized = normalizeOfferUrl(url); } catch {
-      trackUmamiConversion('offer_import_failed', { method: 'url', domain: url, error_code: 'OFFER_URL_INVALID' });
-      setError(t('offerImport.invalid')); return;
-    }
-    const controller = new AbortController();
-    active.current = controller;
-    const signal = controller.signal;
-    if (!request.current || request.current.url !== normalized) request.current = { url: normalized, id: crypto.randomUUID() };
+  const start = () => {
+    if (disabled || observing) return;
     const draft = manualText || value?.jobDescription || '';
-    setManualText(draft);
-    setStage('reading'); setError(null); setManual(false); onChange(null);
-    try {
-      const response = await fetch('/api/ai/offers/import', {
-        method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: normalized, requestId: request.current.id }),
-      });
-      const created = await response.json();
-      if (!response.ok) {
-        if (shouldResetAiOperation(created)) request.current = null;
-        if (reportPlanRestriction(created, 'offer-import')) throw Object.assign(new Error('planLimit'), { code: created.code });
-        if (response.status === 400) throw new Error('invalid');
-        if (response.status === 429) throw new Error('rateLimited');
-        throw new Error('failed');
-      }
-      const started = Date.now();
-      while (!signal.aborted && Date.now() - started < 8 * 60_000) {
-        const status = await fetch(`/api/ai/jobs/${created.jobId}`, { signal, cache: 'no-store' });
-        if (!status.ok) throw new Error('failed');
-        const job = await status.json();
-        signal.throwIfAborted();
-        if (job.status === 'failed') { request.current = null; throw new Error(job.errorCode === 'OFFER_PORTAL_BLOCKED' ? 'blocked' : 'failed'); }
-        if (job.status === 'completed') {
-          const offer = job.result as ImportedOffer;
-          if (!usableOfferDescription(offer?.jobDescription)) throw new Error('failed');
-          trackUmamiConversion('offer_imported', { method: 'url', domain: normalized });
-          refreshPlanUsage(); onChange(offer); setStage(null); return;
-        }
-        const nextStage = job.result?.stage;
-        if (['reading', 'searching', 'structuring'].includes(nextStage)) setStage(nextStage);
-        await wait(signal);
-      }
-      if (!signal.aborted) throw new Error('failed');
-    } catch (failure) {
-      if (signal.aborted) return;
-      const code = failure instanceof Error && ['invalid', 'rateLimited', 'blocked', 'planLimit'].includes(failure.message) ? failure.message : 'failed';
-      trackUmamiConversion('offer_import_failed', { method: 'url', domain: normalized,
-        error_code: userError(failure, 'es', ({ invalid: 'OFFER_URL_INVALID', rateLimited: 'RATE_LIMITED', blocked: 'OFFER_PORTAL_BLOCKED', planLimit: 'QUOTA_EXCEEDED', failed: 'OFFER_IMPORT_FAILED' } as Record<string, string>)[code]).code });
-      setError(code === 'planLimit' ? t('plans.quotaBody') : userErrorMessage(({ invalid: 'OFFER_URL_INVALID', rateLimited: 'RATE_LIMITED', blocked: 'OFFER_PORTAL_BLOCKED', failed: 'OFFER_IMPORT_FAILED' } as Record<string, string>)[code], language, 'OFFER_IMPORT_FAILED')); setStage(null);
-      if (['blocked', 'failed', 'rateLimited'].includes(code)) {
-        setManual(true);
-        onChange(manualOffer(draft, url));
-      }
-    } finally { if (active.current === controller) active.current = null; }
+    return read(url, {
+      onStart: () => { setManualText(draft); setManual(false); onChange(null); },
+      onOffer: onChange,
+      onFallback: () => { setManual(true); onChange(manualOffer(draft, url)); },
+    });
   };
 
   const changeManual = (description: string) => {
@@ -118,7 +53,7 @@ export default function OfferUrlImport({ value, onChange, disabled = false, exte
       trackUmamiConversion('offer_pasted', { method: 'paste', domain: url });
       manualReported.current = 'success';
     }
-    setError(null);
+    clearError();
     onChange(offer);
   };
 

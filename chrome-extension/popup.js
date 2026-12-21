@@ -111,6 +111,69 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  // Keep the draft in this popup until the new first-party tab is ready. Never put job data
+  // into a query string, the clipboard, extension storage or a previously opened tab.
+  globalThis.reviewMatchplyDraft = async (tabId, href, id) => {
+    const button = document.getElementById("reviewDraft");
+    const hint = document.getElementById("draftHint");
+    if (button.disabled || !extensionEnabled || !/^\d{6,20}$/.test(id)) return;
+    const stillOnJob = async () => {
+      const [active] = await chrome.tabs.query({ currentWindow: true, active: true });
+      return extensionEnabled && active?.id === tabId && active.url === href &&
+        globalThis.MatchplyApplicationForm.applicationIdentity(href) === "linkedin:" + id;
+    };
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    hint.textContent = "Abriendo Matchply…";
+    try {
+      if (!await stillOnJob()) throw new Error();
+      let posting;
+      if (await ensureLinkedInScript(tabId)) {
+        try { posting = await chrome.tabs.sendMessage(tabId, { type: "matchply-preview-job", id }); }
+        catch { /* The canonical link is still useful if the page has not loaded. */ }
+      }
+      const draft = { id };
+      if (posting?.id === id && typeof posting.description === "string" &&
+          posting.description.length >= 80 && posting.description.length <= 120000) {
+        draft.title = typeof posting.title === "string" ? posting.title.slice(0, 240) : "";
+        draft.company = typeof posting.company === "string" ? posting.company.slice(0, 160) : "";
+        draft.description = posting.description;
+      }
+      if (!await stillOnJob()) throw new Error();
+      const destination = await chrome.tabs.create({ url: API_BASE + "/try?capture=linkedin", active: false });
+      const deadline = Date.now() + 18000;
+      while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        if (!await stillOnJob()) throw new Error();
+        const tab = await chrome.tabs.get(destination.id);
+        if (!tab.url || tab.status === "loading" || tab.url === "about:blank") continue;
+        const url = new URL(tab.url);
+        if (url.origin !== API_BASE) throw new Error();
+        if (url.pathname !== "/try" && url.pathname !== "/dashboard/applications") continue;
+        const [result] = await chrome.scripting.executeScript({
+          target: { tabId: destination.id },
+          func: (base, data) => {
+            if (location.origin !== base || !["/try", "/dashboard/applications"].includes(location.pathname) ||
+                document.documentElement.dataset.matchplyReviewReady !== "1") return false;
+            return !window.dispatchEvent(new CustomEvent("matchply:review-linkedin", { cancelable: true, detail: JSON.stringify(data) }));
+          },
+          args: [API_BASE, draft],
+        }).catch(() => []); // A guest may still be redirecting to the trial.
+        if (result?.result) {
+          hint.textContent = "Revisa la oferta en Matchply antes de guardarla.";
+          await chrome.tabs.update(destination.id, { active: true });
+          return;
+        }
+      }
+      hint.textContent = "Matchply no ha podido recibir la oferta. Pega el enlace en Candidaturas o vuelve a intentarlo.";
+    } catch {
+      hint.textContent = "Comprueba que sigues en la misma oferta y vuelve a abrir la extensión.";
+    } finally {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+    }
+  };
+
   function updateDelayUI(sec) {
     if (delaySlider) delaySlider.value = String(sec);
     if (delaySlider) delaySlider.setAttribute("aria-valuetext", `${sec} ${sec === 1 ? "segundo" : "segundos"}`);
@@ -123,6 +186,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function applyPowerSwitch() {
+    void globalThis.prepareMatchplyFormPanel(API_BASE, extensionEnabled);
     if (powerToggle) powerToggle.checked = extensionEnabled;
     const label = extensionEnabled ? "Activa" : "Apagada";
     const hint = extensionEnabled

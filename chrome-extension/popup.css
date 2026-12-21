@@ -549,3 +549,14 @@ h2 {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
   .button:hover:not(:disabled), .button:active:not(:disabled) { transform: none; }
 }
+
+.pairing-panel summary { cursor: pointer; min-height: 44px; padding: 11px 0; font-size: 14px; font-weight: 650; }
+.pairing-panel:not([open]) { padding-block: 4px; }
+.form-panel { display: grid; gap: 12px; }
+.form-panel .section-heading { margin: 0; }
+.form-panel h2 { margin-bottom: 6px; }
+.form-choices { max-height: 240px; overflow-y: auto; }
+.form-choices label { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 0; border-top: 1px solid var(--border-subtle); cursor: pointer; }
+.form-choices input { flex: 0 0 auto; margin: 3px 0; accent-color: var(--action); }
+.form-choices span { color: var(--text-muted); overflow-wrap: anywhere; white-space: pre-line; font-size: 13px; }
+.form-choices strong { display: block; color: var(--text); margin-bottom: 4px; }

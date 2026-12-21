@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { ApplicationSummary } from '@/lib/job-offer-queries';
 import {
   DEFAULT_VIEW_CONFIG,
+  SYSTEM_VIEWS,
   filterApplications,
   formatApplicationTimestamp,
   groupApplications,
@@ -481,4 +482,13 @@ test('archived status participates in status ordering', () => {
     sortApplications(offers, { key: 'status', direction: 'asc' }).map(o => o.id),
     ['b', 'a'],
   );
+});
+
+test('the board exposes match scores and preserves personal column choices', () => {
+  assert.ok(DEFAULT_VIEW_CONFIG.columns.includes('score'));
+  const saved = SYSTEM_VIEWS.find(view => view.id === 'interested')!.config;
+  assert.ok(saved.columns.includes('score'));
+  assert.deepEqual(saved.sort, { key: 'score', direction: 'desc' });
+  assert.ok(SYSTEM_VIEWS.find(view => view.id === 'recent')!.config.columns.includes('createdAt'));
+  assert.deepEqual(normalizeViewConfig({ columns: ['title', 'createdAt'] }).columns, ['title', 'createdAt']);
 });
