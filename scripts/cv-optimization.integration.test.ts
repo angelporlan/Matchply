@@ -256,6 +256,24 @@ test('three variants preserve quota, ownership, revisions, sources and partial r
       assert.equal(kept.content,'Previous document'); assert.equal(kept.optimizationId,null); assert.equal(kept.pendingUsageOperationId,null);
       const snapshot=await usage.getUsageSnapshot(u.id); assert.equal(snapshot.usage.general.used,0); assert.equal(snapshot.usage.general.reserved,0);
     });
+    await t.test('outer fences on valid results need no extra AI call or usage and never reach the CV', async () => {
+      const u = await user();
+      const created = await service.enqueueCvOptimization(u.id, input(u.source.id));
+      const job = await queue.claimAiJobById(created.jobId);
+      assert.ok(job);
+      const calls: string[] = [];
+      await service.processCvOptimization(job, new AbortController().signal, async (...args) => {
+        calls.push(args[5]);
+        const format = args[5] === 'analysis' ? 'json' : 'markdown';
+        return '```' + format + '\n' + await call(...args) + '\n```';
+      });
+      assert.deepEqual(calls, ['analysis', 'optimize_adapted']);
+      const [stored] = await db.select({ content: cvs.content }).from(cvs).where(eq(cvs.id, created.cvId));
+      assert.equal(stored.content, cv);
+      const snapshot = await usage.getUsageSnapshot(u.id);
+      assert.equal(snapshot.usage.general.used, 1);
+      assert.equal(snapshot.usage.general.reserved, 0);
+    });
     await t.test('one repair per invalid output and no more than three simultaneous generation calls', async () => {
       const u=await user(); const c=await legacyAdmission(u.id,input(u.source.id)); const j=await queue.claimAiJobById(c.jobId); assert.ok(j);
       const calls:string[]=[]; let active=0, peak=0, entered=0; let unblock!:()=>void; const barrier=new Promise<void>(resolve=>{unblock=resolve;});
@@ -266,6 +284,7 @@ test('three variants preserve quota, ownership, revisions, sources and partial r
         active++; peak=Math.max(peak,active);
         try {
           if (!mode.endsWith(':repair')) { if (++entered===3) unblock(); await barrier; }
+          if (mode==='optimize_honest:repair') assert.match(args[2], /sin respaldo/);
           return mode==='optimize_honest' ? cv+'\nInvented metric 88%' : cv;
         } finally { active--; }
       });

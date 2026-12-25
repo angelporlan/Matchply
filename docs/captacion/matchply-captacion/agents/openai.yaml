@@ -1,0 +1,4 @@
+interface:
+  display_name: "Captación de Matchply"
+  short_description: "Revisar solicitudes, distribución y ventas en T3"
+  default_prompt: "Usa $matchply-captacion para revisar peticiones y preparar la siguiente acción de captación sin publicar ni enviar."

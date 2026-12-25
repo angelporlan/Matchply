@@ -60,3 +60,39 @@ test('trial attribution survives navigation without forwarding arbitrary input o
     ['via_capter_trial_started', 'via_capter_cv_optimized', 'via_capter_signup_completed']);
   assert.doesNotMatch(JSON.stringify([events, Array.from(saved)]), /private|community/);
 });
+
+test('example, comparison, selected job and another application are separate, fixed milestones', () => {
+  const events: UmamiPayload[] = [];
+  const page = { pathname: '/comparar-ofertas', via: 'workshop', title: 'Private job', referrer: '', doNotTrack: false };
+  const saved = new Map<string, string>();
+  const load = () => {
+    const client = createUmamiClient({ page: () => page, transport: () => transform => events.push(transform({})),
+      storage: () => ({ getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) }) });
+    client.configure({ enabled: true, administrator: false, impersonating: false, experiment: { enabled: false, variant: null } });
+    return client;
+  };
+  const client = load();
+  const privateData = { method: 'text', domain: 'private.org', mode: 'secret', skills: 'private' } as never;
+  client.conversion('comparison_demo', privateData);
+  client.conversion('comparison_completed', privateData);
+  client.conversion('comparison_completed', privateData);
+  client.conversion('guide_mail_opened', privateData);
+  client.conversion('comparison_selected', privateData);
+  page.pathname = '/try';
+  load().pageview();
+  page.pathname = '/editor/private';
+  page.via = '';
+  load().conversion('repeat_offer_submitted', privateData, 'secret-job-id');
+  load().conversion('repeat_offer_submitted', privateData, 'secret-job-id');
+  page.pathname = '/compare-jobs';
+  page.via = 'private@example.org';
+  load().conversion('comparison_completed', privateData);
+  page.doNotTrack = true;
+  load().conversion('comparison_selected', privateData);
+  assert.deepEqual(events.map(e => e.name).filter(n => String(n).startsWith('via_')), [
+    'via_workshop_comparison_demo', 'via_workshop_comparison_completed', 'via_workshop_guide_mail_opened',
+    'via_workshop_comparison_selected', 'via_workshop_trial_started', 'via_workshop_repeat_offer_submitted',
+    'via_compare_comparison_completed',
+  ]);
+  assert.doesNotMatch(JSON.stringify([events, Array.from(saved)]), /private|secret|skills|example\.org/i);
+});

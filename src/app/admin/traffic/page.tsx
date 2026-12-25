@@ -19,20 +19,21 @@ export default async function AdminTrafficPage({
   searchParams?: Record<string, string | string[] | undefined>;
 }) {
   await requireAdminContext();
-  const period = (['24h', '7d', '30d', '12m'].includes(String(searchParams?.period))
-    ? searchParams?.period
-    : '7d') as UmamiPeriod;
+  const requested = searchParams?.period;
+  const period: UmamiPeriod = requested === '24h' || requested === '30d' || requested === '12m' ? requested : '7d';
+  const cohortDays = searchParams?.cohort === '90' ? 90 : 30;
   const result = await fetchUmamiSummary(period);
 
   return (
     <div className="space-y-5">
-      <ActivationCohort />
+      <ActivationCohort days={cohortDays} period={period} />
       <h2 className="text-xl font-semibold font-display">Tráfico</h2>
       <p className="text-sm text-text-muted">
         Medición agregada. No hay recorridos individuales ni datos personales.
         Recogida {isUmamiCollectionEnabled() ? 'activa en producción' : 'desactivada hasta cumplir configuración y evaluación AEPD'}.
       </p>
       <form method="get" className="flex flex-wrap gap-2">
+        <input type="hidden" name="cohort" value={cohortDays} />
         {(['24h', '7d', '30d', '12m'] as const).map((value) => (
           <button
             key={value}

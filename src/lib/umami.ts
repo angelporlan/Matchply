@@ -43,6 +43,7 @@ export function umamiTitleForPath(pathname: string) {
   if (pathname.startsWith('/dashboard/subscription')) return 'Matchply | Suscripción';
   if (pathname.startsWith('/dashboard')) return 'Matchply | Panel';
   if (pathname === '/try') return 'Matchply | Prueba';
+  if (pathname === '/comparar-ofertas' || pathname === '/compare-jobs') return 'Matchply | Comparar ofertas';
   if (pathname === '/register') return 'Matchply | Registro';
   if (pathname === '/login') return 'Matchply | Acceso';
   return 'Matchply';
@@ -84,6 +85,12 @@ export function umamiPagePayload(input: {
 }
 
 export const UMAMI_CONVERSION_EVENTS = [
+  'comparison_demo',
+  'comparison_completed',
+  'comparison_selected',
+  'guide_mail_opened',
+  'repeat_offer_opened',
+  'repeat_offer_submitted',
   'landing_viewed',
   'trial_started',
   'example_viewed',

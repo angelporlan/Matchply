@@ -15,3 +15,16 @@ export const routes = (profile: string) => [
   '/dashboard/applications/companies', '/dashboard/applications/people',
   '/dashboard/profile?tab=account', `/editor/${fixtureId(`${profile}:cv:0`)}`,
 ];
+
+export async function captureFunnel(page: import('@playwright/test').Page) {
+  const events: Array<{ name?: string; data?: Record<string, unknown>; url?: string }> = [];
+  await page.exposeFunction('captureSyntheticFunnel', (event: typeof events[number]) => { events.push(event); });
+  await page.addInitScript(() => {
+    Object.assign(window, { umami: { track: (transform: (base: Record<string, unknown>) => unknown) => {
+      const capture = (window as unknown as { captureSyntheticFunnel: (event: unknown) => void }).captureSyntheticFunnel;
+      capture(transform({ website: '11111111-2222-4333-a444-555555555555', hostname: '127.0.0.1' }));
+    } } });
+  });
+  await page.route('**/__analytics-test.js', route => route.fulfill({ contentType: 'application/javascript', body: '/* isolated synthetic analytics */' }));
+  return events;
+}

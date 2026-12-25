@@ -21,6 +21,8 @@ import { useLanguage } from '@/lib/i18n/LanguageContext';
 import OfferUrlImport from '@/components/ai/OfferUrlImport';
 import type { ImportedOffer } from '@/lib/offer-import/types';
 import { trialCvMarkdown } from '@/lib/try-entry';
+import { COMPARISON_PATHS } from '@/lib/acquisition';
+import { keepNextJob, takeComparison } from '@/lib/job-comparison-draft';
 import { trackUmamiConversion } from '@/components/analytics/UmamiTracker';
 import { InlineAllowance } from '@/components/subscription/InlineAllowance';
 import { saveOffer } from '@/components/applications/saveOffer';
@@ -28,11 +30,10 @@ import { useLinkedInDraft } from '@/components/applications/useLinkedInDraft';
 
 type TrialAction = 'create' | 'adapt' | 'match' | 'discover';
 
-export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreUrl?: string | null }) {
+export default function TryEntry({ extensionStoreUrl = null, fromComparison = false }: { extensionStoreUrl?: string | null; fromComparison?: boolean }) {
   const { t, language } = useLanguage();
   const router = useRouter();
   const [interactive, setInteractive] = useState(false);
-  useEffect(() => { setInteractive(true); }, []);
 
   // Wizard step state (1: CV, 2: Offer)
   const [step, setStep] = useState<1 | 2>(1);
@@ -46,6 +47,22 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
   const [cvText, setCvText] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [importedOffer, setImportedOffer] = useState<ImportedOffer | null>(null);
+  const [otherJob, setOtherJob] = useState<string | null>(null);
+  const [comparisonMissing, setComparisonMissing] = useState(false);
+  const comparisonRead = useRef(false);
+  useEffect(() => {
+    if (fromComparison && !comparisonRead.current) {
+      comparisonRead.current = true;
+      const selection = takeComparison();
+      if (selection) {
+        setImportedOffer(selection.offer);
+        setOtherJob(selection.other);
+      } else {
+        setComparisonMissing(true);
+      }
+    }
+    setInteractive(true);
+  }, [fromComparison]);
   const [loading, setLoading] = useState(false);
   const [loadingMode, setLoadingMode] = useState<TrialAction>('adapt');
   const matchRequest = useRef<string | null>(null);
@@ -56,7 +73,8 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
   const hasCv = Boolean(file || cvText.trim());
   const hasJob = Boolean(importedOffer?.jobDescription.trim());
   const [linkedInUrl, setLinkedInUrl] = useState('');
-  useLinkedInDraft(step === 1 && !linkedInUrl && !hasCv && !loading && !importedOffer, (url, offer) => {
+  const reviewSelection = fromComparison && hasJob && !linkedInUrl;
+  useLinkedInDraft(interactive && step === 1 && !linkedInUrl && !hasCv && !loading && !importedOffer, (url, offer) => {
     setLinkedInUrl(url);
     setImportedOffer(offer);
   });
@@ -171,9 +189,10 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
         return;
       }
 
+      const requestId = crypto.randomUUID();
       sessionStorage.setItem('matchply_optimize_params', JSON.stringify({
         baseCvId: base.cvId,
-        requestId: crypto.randomUUID(),
+        requestId,
         jobTitle: identity.jobTitle,
         company: identity.company,
         url: identity.url,
@@ -181,6 +200,16 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
         jobDescription: description,
         addToApplications: true,
       }));
+      if (otherJob && otherJob.trim() !== description && !keepNextJob(base.cvId, requestId, otherJob)) {
+        sessionStorage.removeItem('matchply_optimize_params');
+        setError(language === 'es'
+          ? 'No se pudo conservar la segunda oferta en esta pestaña. Copia el texto antes de continuar con la primera.'
+          : 'This tab could not keep the second job. Copy its text before continuing with the first one.');
+        setOtherJob(null);
+        processPending.current = false;
+        setLoading(false);
+        return;
+      }
       router.push(`/editor/${base.cvId}?optimize=true`);
     } catch (err: unknown) {
       trackUmamiConversion('cv_import_failed', { method: file ? 'pdf' : 'text', error_code: userError(err, language, 'CV_IMPORT_FAILED').code });
@@ -249,17 +278,31 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
               </p>
             </div>
 
+            {comparisonMissing && <p className="mb-4 text-sm text-text-muted" role="status">
+              {language === 'es' ? 'La selección ya no está disponible. Puedes pegar la oferta en el segundo paso.' : 'Your selection is no longer available. You can paste the job in step two.'}
+            </p>}
+            {fromComparison && importedOffer && !linkedInUrl && <div className="mb-4 rounded-lg border border-subtle bg-success-surface p-3 text-sm leading-6 text-success-text [overflow-wrap:anywhere]">
+              <p role="status">{language === 'es' ? 'Oferta elegida. Podrás revisarla en el paso 2.' : 'Job selected. Review it in step 2.'}</p>
+              <strong className="block">{importedOffer.jobDescription.split('\n')[0].slice(0, 100)}</strong>
+              {otherJob && <p>{language === 'es' ? 'Al adaptar tu CV, podrás revisar la segunda oferta en esta pestaña durante 30 minutos.' : 'After tailoring, you can review the second job in this tab for 30 minutes.'}</p>}
+              <button type="button" className="min-h-11 font-semibold underline underline-offset-4" onClick={() => {
+                setImportedOffer(null); setOtherJob(null); setSavedOfferId(null); matchRequest.current = null;
+              }}>{language === 'es' ? 'Quitar selección' : 'Remove selection'}</button>
+            </div>}
             {linkedInUrl && <p role="status" className="mb-4 rounded-lg border border-subtle bg-surface-muted p-3 text-sm [overflow-wrap:anywhere]">
               <strong className="mb-1 block">{importedOffer ? [importedOffer.jobTitle, importedOffer.company].join(' · ') : 'LinkedIn'}</strong>
               {t(importedOffer ? 'offerImport.fromLinkedIn' : 'offerImport.linkFromLinkedIn')}
             </p>}
-            {!linkedInUrl && !hasCv && <details className="mb-4 rounded-lg border border-subtle bg-surface-muted px-4 text-sm text-text"
+            {!linkedInUrl && !hasCv && !importedOffer && <details className="mb-4 rounded-lg border border-subtle bg-surface-muted px-4 text-sm text-text"
               onToggle={event => { if (event.currentTarget.open) trackUmamiConversion('example_viewed', {}, 'try'); }}>
               <summary className="cursor-pointer py-3 font-semibold leading-5">{language === 'es' ? 'Ver un ejemplo antes de subir mi CV' : 'See an example before uploading'}</summary>
               <div className="space-y-2 pb-4 leading-5">
                 <p className="text-text-muted">{language === 'es' ? 'Ejemplo ficticio para una oferta de frontend con React' : 'Illustration for a React frontend role'}</p>
                 <p><strong>{language === 'es' ? 'Antes' : 'Before'}</strong> · {language === 'es' ? 'Proyecto de clase en equipo. Hice los filtros de búsqueda en React para una tienda.' : 'Group coursework. I built search filters in React for a store.'}</p>
                 <p><strong>{language === 'es' ? 'Adaptado' : 'Tailored'}</strong> · {language === 'es' ? 'Desarrollé filtros de búsqueda con React para una tienda en un proyecto académico en equipo.' : 'Built React search filters for an online store as part of a team course project.'}</p>
+                <a className="inline-flex min-h-11 items-center font-semibold text-ai-action underline underline-offset-4" href={COMPARISON_PATHS[language]}>
+                  {language === 'es' ? 'Comparar dos ofertas antes de elegir' : 'Compare two jobs before choosing'}
+                </a>
               </div>
             </details>}
             <input
@@ -336,7 +379,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
                   disabled={loading}
                   className="w-full"
                 >
-                  <span>{t('try.entry.next')}</span>
+                  <span>{reviewSelection ? t('try.entry.review') : t('try.entry.next')}</span>
                   <ArrowRight className="w-4 h-4" />
                 </Button>
 
@@ -392,7 +435,7 @@ export default function TryEntry({ extensionStoreUrl = null }: { extensionStoreU
                         disabled={loading}
                         className="w-full text-xs"
                       >
-                        <span>{t('try.entry.next')}</span>
+                        <span>{reviewSelection ? t('try.entry.review') : t('try.entry.next')}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </Button>
                       <button

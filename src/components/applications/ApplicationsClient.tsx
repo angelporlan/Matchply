@@ -15,6 +15,7 @@ import { getPreparationOffers } from '@/app/dashboard/applications/form-actions'
 import type { PreparationOffers } from './form/PreparationQueue';
 import { handleOfferPaste, type NewOfferSource } from './offerPaste';
 import { useLinkedInDraft } from './useLinkedInDraft';
+import { takeComparison } from '@/lib/job-comparison-draft';
 import { DISCOVERY_MAX_OFFERS } from '@/lib/offer-discovery/types';
 import { userErrorMessage } from '@/lib/user-errors';
 import { RecordFeedback, type RecordNotice } from '@/components/crm/RecordFeedback';
@@ -174,6 +175,15 @@ export default function ApplicationsClient({
   const [preparing, setPreparing] = useState(false);
   const [prepareIssue, setPrepareIssue] = useState('');
   const prepareRequest = useRef(0);
+
+  useEffect(() => {
+    if (searchParams.get('capture') !== 'compare') return;
+    const selection = takeComparison();
+    if (selection) setNewOffer(current => current ?? { mode: 'review', offer: selection.offer });
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('capture');
+    router.replace(params.size ? `${pathname}?${params}` : pathname, { scroll: false });
+  }, [pathname, router, searchParams]);
 
   useEffect(() => {
     if (searchParams.get('discover') !== '1') return;

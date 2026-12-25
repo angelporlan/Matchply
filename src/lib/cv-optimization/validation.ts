@@ -37,10 +37,20 @@ export function validateAnalysis(raw: unknown, cv: string, profile: string): CvA
   return { ...a, keywords, top5: a.top5.slice(0,5), gaps, contenido_a_priorizar: a.contenido_a_priorizar.filter(quoted), sugerencias_metricas: a.sugerencias_metricas.slice(0,5) };
 }
 
+/** Strip only a single enclosing transport fence. All contents still have to pass validation. */
+export function unwrapAiDocument(raw: string, format: 'json' | 'markdown'): string {
+  const lines = raw.replace(/\r\n?/g, '\n').trim().split('\n');
+  const opener = lines[0].trimEnd().toLowerCase();
+  if (lines.length < 3 || !['```', '```' + format, ...(format === 'markdown' ? ['```md'] : [])].includes(opener)
+    || lines.at(-1) !== '```') return raw;
+  const inner = lines.slice(1, -1).join('\n');
+  return inner.includes('```') ? raw : inner;
+}
+
 /** Never pass a JSON parser error to logs: it can include candidate text. */
 export function parseAnalysisResponse(response: string, cv: string, profile: string): CvAnalysis {
   let raw: unknown;
-  try { raw = JSON.parse(response); } catch { throw new CvOptimizationError('INVALID_ANALYSIS'); }
+  try { raw = JSON.parse(unwrapAiDocument(response, 'json')); } catch { throw new CvOptimizationError('INVALID_ANALYSIS'); }
   return validateAnalysis(raw,cv,profile);
 }
 
@@ -61,7 +71,10 @@ export function validateVariant(markdown: string, cv: string, profile: string, a
   if (!/^#\s+\S/.test(lines[0] || '') || /^#\s+(CV|CURRICULUM VITAE|RESUME)\s*$/i.test(lines[0] || '')) issues.push('INVALID_NAME');
   if (/```|\[\s*(?:COMPLETAR|INSERT|PENDIENTE|TODO|TBD)[^\]]*\]|\{\{[^}]+\}\}|<\s*(?:insert|completar)[^>]*>/i.test(markdown)) issues.push('PLACEHOLDER_OR_FENCE');
   if (!/^##\s+.+/m.test(markdown)) issues.push('MISSING_SECTIONS');
-  if (/(habilidad|skills|competencia)/i.test(cv) && !/^##\s+.*(?:habilidad|skills|competencia)/im.test(markdown)) issues.push('MISSING_SKILLS');
+  // A sentence like "analicé a la competencia" does not establish a skills section.
+  const skillsHeading = /^##[ \t]+.*(?:habilidad|skills|competencia)/im;
+  const skillsLabel = /^\s*\**(?:habilidades|skills|competencias)\b/im;
+  if ((skillsHeading.test(cv) || skillsLabel.test(cv)) && !skillsHeading.test(markdown)) issues.push('MISSING_SKILLS');
   const sourceDoc = parseCvDocument(cv); const out = parseCvDocument(markdown);
   const sourceEntries = sourceDoc.sections.flatMap(s => s.entries);
   const outputEntries = out.sections.flatMap(s => s.entries);
@@ -73,7 +86,10 @@ export function validateVariant(markdown: string, cv: string, profile: string, a
   // Check facts in their entry, not just anywhere in the source document.
   for (const section of out.sections) for (const entry of section.entries) {
     const sameTitle = sourceEntries.filter(e => fold(e.heading) === fold(entry.heading));
-    const original = sameTitle.find(e => fold(e.subheading) === fold(entry.subheading)) || (sameTitle.length === 1 ? sameTitle[0] : undefined);
+    // A person can return to the same employer in the same role after a break.
+    const sameEmployer = sameTitle.filter(e => fold(e.subheading) === fold(entry.subheading));
+    const original = sameEmployer.find(e => plain(e.date) === plain(entry.date))
+      ?? sameEmployer[0] ?? (sameTitle.length === 1 ? sameTitle[0] : undefined);
     if (entry.subheading && !(original ? fold(original.subheading) === fold(entry.subheading) : fold(source).includes(fold(entry.subheading)))) issues.push('CHANGED_COMPANY');
     if (entry.date && !(original ? plain(original.date) === plain(entry.date) : source.includes(plain(entry.date)))) issues.push('CHANGED_DATES');
     if (!original && !fold(source).includes(fold(entry.heading))) issues.push('UNSUPPORTED_ENTRY');

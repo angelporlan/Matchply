@@ -1,4 +1,4 @@
-import { readChannel } from '@/lib/acquisition';
+import { comparisonLanguage, readChannel } from '@/lib/acquisition';
 import { RateLimitError } from '@/lib/rate-limit';
 import { checkProductIp, consumeProductSession, rateLimitResponse } from '@/lib/product-rate-limit';
 import { NextResponse } from 'next/server';
@@ -19,8 +19,11 @@ export async function GET(request: Request) {
   const protocol = host.includes('localhost') || host.includes('127.0.0.1') ? 'http' : 'https';
   const redirectUrl = new URL(redirectTo, `${protocol}://${host}`);
 
-  const via = new URL(request.url).searchParams.getAll('via');
+  const params = new URL(request.url).searchParams;
+  const via = params.getAll('via');
   const channel = via.length === 1 && readChannel(via[0]);
   if (channel) redirectUrl.searchParams.set('via', channel);
+  const capture = params.getAll('capture');
+  if (capture.length === 1 && comparisonLanguage(capture[0])) redirectUrl.searchParams.set('capture', capture[0]);
   return NextResponse.redirect(redirectUrl);
 }

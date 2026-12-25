@@ -4,6 +4,8 @@ import { isUmamiAdminEnabled } from '@/lib/flags';
 import { UMAMI_CONVERSION_EVENTS } from '@/lib/umami';
 
 export type UmamiPeriod = '24h' | '7d' | '30d' | '12m';
+// Include small channels even when landing experiments and product events fill the first 100 rows.
+const EVENT_LIMIT = 250;
 
 function websiteId() {
   return process.env.UMAMI_WEBSITE_ID || process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID || '';
@@ -67,7 +69,7 @@ export async function fetchUmamiSummary(period: UmamiPeriod = '7d') {
     url.searchParams.set('startAt', String(startAt));
     url.searchParams.set('endAt', String(endAt));
     url.searchParams.set('type', type);
-    if (type === 'event') url.searchParams.set('limit', '100');
+    if (type === 'event') url.searchParams.set('limit', String(EVENT_LIMIT));
     return url;
   };
 
@@ -77,9 +79,10 @@ export async function fetchUmamiSummary(period: UmamiPeriod = '7d') {
       fetchJson(statsUrl(prevStart, prevEnd)).catch(() => null),
       fetchJson(metricsUrl('referrer')).catch(() => []),
       fetchJson(metricsUrl('device')).catch(() => []),
-      fetchJson(metricsUrl('event')).catch(() => []),
+      fetchJson(metricsUrl('event')).catch(() => null),
     ]);
-    const conversions = metricList(events, 100).filter((item) =>
+    const metrics = metricList(events, EVENT_LIMIT);
+    const conversions = metrics.filter((item) =>
       (UMAMI_CONVERSION_EVENTS as readonly string[]).includes(item.x),
     );
     return {
@@ -96,7 +99,7 @@ export async function fetchUmamiSummary(period: UmamiPeriod = '7d') {
       referrers: metricList(referrers),
       devices: metricList(devices),
       conversions,
-      channels: metricList(events, 100).filter(item => CHANNEL_EVENTS.has(item.x)),
+      channels: Array.isArray(events) ? metrics.filter(item => CHANNEL_EVENTS.has(item.x)) : null,
     };
   } catch (error: any) {
     return { ok: false as const, error: error.message || 'No se pudo consultar Umami.' };

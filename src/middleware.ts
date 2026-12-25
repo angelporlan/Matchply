@@ -4,6 +4,7 @@ import { validRequestId } from '@/lib/request-id';
 import { diagnosticRoute } from '@/lib/diagnostics-schema';
 import { isUmamiCollectionEnabled } from '@/lib/flags';
 import { isUmamiDoNotTrack } from '@/lib/umami';
+import { COMPARISON_PATHS, comparisonLanguage } from '@/lib/acquisition';
 import {
   LANDING_EXPERIMENT_COOKIE_NAME,
   LANDING_EXPERIMENT_HEADER_NAME,
@@ -22,7 +23,10 @@ export function middleware(request: NextRequest) {
   requestHeaders.set('x-matchply-route', diagnosticRoute(request.nextUrl.pathname));
   requestHeaders.delete('x-matchply-blog-language');
   const blogLocale = request.nextUrl.pathname.match(/^\/blog\/(es|en)(?:\/|$)/)?.[1];
-  if (blogLocale) requestHeaders.set('x-matchply-blog-language', blogLocale);
+  const path = request.nextUrl.pathname;
+  const publicLocale = path === COMPARISON_PATHS.es ? 'es' : path === COMPARISON_PATHS.en ? 'en'
+    : path === '/try' ? comparisonLanguage(request.nextUrl.searchParams.get('capture')) : blogLocale;
+  if (publicLocale) requestHeaders.set('x-matchply-blog-language', publicLocale);
   // Never trust a visitor-supplied experiment assignment.
   requestHeaders.delete(LANDING_EXPERIMENT_HEADER_NAME);
 
