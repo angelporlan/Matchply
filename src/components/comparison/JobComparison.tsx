@@ -26,9 +26,9 @@ const examples = {
 const field = 'w-full rounded-lg border border-control bg-canvas px-3.5 py-3 text-base leading-6 text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-focus aria-[invalid=true]:border-danger-text';
 const link = 'inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-ai-action underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 type Result = { demo: boolean; custom: boolean; mentions: Mention[] };
-type Props = { language: Language; channel: Channel; newVisitor: boolean };
+type Props = { language: Language; channel: Channel; startsTrial: boolean };
 
-export default function JobComparison({ language, channel, newVisitor }: Props) {
+export default function JobComparison({ language, channel, startsTrial }: Props) {
   const es = language === 'es';
   const [values, setValues] = useState({ a: '', b: '', terms: '' });
   const [result, setResult] = useState<Result | null>(null);
@@ -115,7 +115,7 @@ export default function JobComparison({ language, channel, newVisitor }: Props) 
       {result.demo
         ? <Button type="button" variant="secondary" onClick={() => { setResult(null); document.getElementById('job-a')?.focus(); }}>
           {es ? 'Comparar mis ofertas' : 'Compare my jobs'}</Button>
-        : <Selection language={language} channel={channel} newVisitor={newVisitor} values={values} />}
+        : <Selection language={language} channel={channel} startsTrial={startsTrial} values={values} />}
     </section>}
     <div className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
       <div>
@@ -181,7 +181,7 @@ function Evidence({ result, es }: { result: Result; es: boolean }) {
   </div>;
 }
 
-function Selection({ language, channel, newVisitor, values }: Props & { values: { a: string; b: string } }) {
+function Selection({ language, channel, startsTrial, values }: Props & { values: { a: string; b: string } }) {
   const es = language === 'es';
   const [selected, setSelected] = useState<'a' | 'b' | null>(null);
   const [keepNext, setKeepNext] = useState(false);
@@ -209,15 +209,15 @@ function Selection({ language, channel, newVisitor, values }: Props & { values: 
         </label>)}
       </div>
     </fieldset>
-    <p className="mt-4 text-sm leading-6 text-text-muted">{newVisitor
+    <p className="mt-4 text-sm leading-6 text-text-muted">{startsTrial
       ? es ? 'Revisa la oferta elegida, añade tu CV y descarga un PDF gratis sin cuenta ni tarjeta.' : 'Review your selected job, add your resume and download one PDF for free without an account or card.'
       : es ? 'Podrás revisar y editar la oferta antes de guardarla en Matchply.' : 'You can review and edit the job before saving it in Matchply.'}</p>
-    {newVisitor && <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-3 text-sm leading-6">
+    {startsTrial && <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-3 text-sm leading-6">
       <input type="checkbox" checked={keepNext} onChange={event => setKeepNext(event.target.checked)} className="h-5 w-5 shrink-0 accent-ai-action" />
       {es ? 'Conservar también la segunda oferta en esta pestaña para revisarla tras adaptar mi CV.' : 'Keep the second job in this tab for review after I tailor my resume.'}
     </label>}
     <Button className="mt-4" type="button" disabled={!selected} loading={leaving} onClick={proceed}>
-      {newVisitor ? es ? 'Preparar mi CV' : 'Prepare my resume' : es ? 'Revisar la oferta' : 'Review the job'}<ArrowRight size={17} aria-hidden />
+      {startsTrial ? es ? 'Preparar mi CV' : 'Prepare my resume' : es ? 'Revisar la oferta' : 'Review the job'}<ArrowRight size={17} aria-hidden />
     </Button>
     {failed && <p className="mt-4 text-sm text-danger-text" role="alert">{es
       ? 'El navegador ha bloqueado el almacenamiento de esta pestaña. Copia el texto de la oferta y pégalo al continuar.'

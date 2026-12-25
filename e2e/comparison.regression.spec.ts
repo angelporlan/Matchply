@@ -1,3 +1,8 @@
+import { execFile } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
+import pg from 'pg';
+import { cv as syntheticCv } from './full-flow-fixture';
 import { test, expect, type Page } from '@playwright/test';
 import { captureFunnel, login } from './support';
 import mail from '../src/lib/acquisition-mail.json';
@@ -98,4 +103,92 @@ test('existing account receives an editable offer on the board without saving or
   await expect(dialog.locator('textarea').first()).toHaveValue(jobB);
   expect(JSON.stringify(sent)).not.toMatch(/OfertaPrivada|InvisiblePrivateTerm/);
   expect(await page.evaluate(() => sessionStorage.getItem('matchply:comparison:selection'))).toBeNull();
+});
+
+test('returning from an empty trial can still keep the other job', async ({ context, page }) => {
+  await context.request.get('/api/guest?redirect=/try');
+  await page.goto('/comparar-ofertas');
+  await fillComparison(page);
+  await expect(page.getByRole('checkbox', { name: /Conservar también/ })).toBeVisible();
+});
+
+test('compare, tailor, download a real guest PDF, sign up and reuse the original for the second job', async ({ context, page, baseURL }) => {
+  const database = process.env.INTEGRATION_TEST_DATABASE_URL!;
+  const target = new URL(database);
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) || !target.pathname.includes('test')) {
+    throw new Error('Isolated database required');
+  }
+  const client = new pg.Client({ connectionString: database });
+  const email = 'compare-' + randomUUID() + '@example.test';
+  const analytics = await captureFunnel(page);
+  const admitted: Array<{ baseCvId: string; jobDescription: string }> = [];
+  let guestKey: string | null = null;
+  await client.connect();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/comparar-ofertas?via=linkedin');
+    await fillComparison(page);
+    await page.getByRole('checkbox', { name: /Conservar también/ }).check();
+    await page.getByRole('button', { name: 'Preparar mi CV' }).click();
+    await expect(page.getByText('Oferta elegida.', { exact: false })).toBeVisible();
+    const guest = (await context.cookies(baseURL)).find(item => item.name === 'matchply_guest');
+    guestKey = createHash('sha256').update(guest!.value).digest('hex');
+    await page.getByRole('button', { name: '¿No tienes PDF? Pega el texto' }).click();
+    await page.locator('#trial-cv-text').fill(syntheticCv);
+    await page.getByRole('button', { name: 'Revisar la oferta', exact: true }).click();
+    const optimize = async (label: string) => {
+      const queued = page.waitForResponse(response => response.url().endsWith('/api/ai/optimize') && response.request().method() === 'POST');
+      await page.getByRole('button', { name: label, exact: true }).click();
+      const response = await queued;
+      expect(response.status()).toBe(202);
+      admitted.push(response.request().postDataJSON());
+      const { jobId, cvId } = await response.json();
+      await promisify(execFile)(process.execPath, ['--import', 'tsx', 'e2e/synthetic-worker.ts', jobId],
+        { env: { ...process.env, DATABASE_URL: database }, timeout: 30_000 });
+      await expect(page).toHaveURL(new RegExp('/editor/' + cvId + '$'));
+      return cvId;
+    };
+    const firstId = await optimize('Adaptar mi CV');
+    expect(admitted[0].jobDescription).toBe(jobB);
+    expect(JSON.stringify(admitted)).not.toContain('OfertaPrivadaUno');
+    const review = page.getByRole('button', { name: 'Revisar la segunda oferta', exact: true });
+    await expect(review).toBeEnabled();
+    const downloaded = page.waitForEvent('download');
+    await page.getByRole('link', { name: /Descargar PDF/ }).click();
+    expect((await downloaded).suggestedFilename()).toMatch(/\.pdf$/i);
+    await expect(page.getByRole('region', { name: '¿Ya la enviaste?' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Continuar con email', exact: true }).click();
+    await page.locator('#register-name').fill('Persona ficticia');
+    await page.locator('#register-email').fill(email);
+    await page.locator('#register-password').fill(randomUUID());
+    await page.locator('form button[type=submit]').click();
+    await expect(page).toHaveURL(new RegExp('/editor/' + firstId + '$'));
+    await expect(review).toBeVisible();
+    const sentQuestion = page.getByRole('region', { name: '¿Ya la enviaste?' });
+    await expect(sentQuestion).toBeVisible();
+    await sentQuestion.getByRole('button', { name: 'Ahora no' }).click();
+    await page.reload();
+    await review.click();
+    const dialog = page.getByRole('dialog', { name: /otra oferta|segunda oferta/ });
+    const text = dialog.getByRole('textbox', { name: 'Descripción y requisitos' });
+    await expect(text).toHaveValue(jobA);
+    expect(admitted).toHaveLength(1);
+    await text.fill(jobA + ' Cambio manual.');
+    const nextId = await optimize('Adaptar a esta oferta');
+    expect(nextId).not.toBe(firstId);
+    expect(admitted[1]).toMatchObject({ baseCvId: admitted[0].baseCvId, jobDescription: jobA + ' Cambio manual.' });
+    await expect(review).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.getItem('matchply:comparison:next'))).toBeNull();
+    const saved = await client.query('select count(*)::int as total, count(*) filter (where "isBase")::int as bases from cv where "userId"=(select id from "user" where email=$1)', [email]);
+    expect(saved.rows[0]).toEqual({ total: 3, bases: 1 });
+    const offers = await client.query('select count(*)::int as total from job_offer where "userId"=(select id from "user" where email=$1)', [email]);
+    expect(offers.rows[0].total).toBe(2);
+    for (const stage of ['cv_imported', 'cv_optimized', 'cv_downloaded', 'signup_completed', 'repeat_offer_submitted']) {
+      expect(analytics.filter(event => event.name === 'via_linkedin_' + stage)).toHaveLength(1);
+    }
+    expect(JSON.stringify(analytics)).not.toMatch(/OfertaPrivada|InvisiblePrivateTerm|@example|EquipoA|EquipoB/);
+  } finally {
+    await client.query('delete from "user" where email=$1 or "guestTokenHash"=$2', [email, guestKey]);
+    await client.end();
+  }
 });

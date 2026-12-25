@@ -3,7 +3,7 @@ import BlogShell from '@/components/blog/BlogShell';
 import { COMPARISON_PATHS, readChannel } from '@/lib/acquisition';
 import { publicOrigin } from '@/lib/blog-metadata';
 import type { Language } from '@/lib/i18n/types';
-import { getDashboardViewer } from '@/lib/session';
+import { getTryGate } from '@/lib/try-gate';
 import JobComparison from './JobComparison';
 
 export function comparisonMetadata(language: Language): Metadata {
@@ -25,7 +25,8 @@ export async function ComparisonPage({ language, via }: { language: Language; vi
   const es = language === 'es';
   const channel = readChannel(via);
   const alternate = COMPARISON_PATHS[es ? 'en' : 'es'] + (channel ? `?via=${channel}` : '');
-  const viewer = await getDashboardViewer();
+  const gate = await getTryGate();
+  const startsTrial = gate.kind === 'entry' || gate.href !== '/dashboard';
   return <BlogShell language={language} alternate={alternate}>
     <div lang={language} className="mx-auto max-w-5xl">
       <div className="max-w-3xl">
@@ -38,7 +39,7 @@ export async function ComparisonPage({ language, via }: { language: Language; vi
             : 'Compare two job descriptions. Mark the requirements you can back up with examples and choose what to highlight on your resume.'}
         </p>
       </div>
-      <JobComparison language={language} channel={channel ?? 'compare'} newVisitor={!viewer} />
+      <JobComparison language={language} channel={channel ?? 'compare'} startsTrial={startsTrial} />
       <section className="mt-12 grid gap-6 border-t border-subtle pt-8 text-sm leading-6 text-text-muted sm:grid-cols-2">
         <div>
           <h2 className="font-display text-lg font-semibold text-text">{es ? 'Cómo interpretar las coincidencias' : 'How to read the comparison'}</h2>

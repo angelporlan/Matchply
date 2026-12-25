@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compareJobs, MAX_JOB_TEXT } from '@/lib/job-comparison';
-import { passComparison, takeComparison, keepNextJob, takeNextJob } from '@/lib/job-comparison-draft';
+import { passComparison, takeComparison, keepNextJob, bindNextJob, readNextJob, forgetNextJob } from '@/lib/job-comparison-draft';
 
 const a = 'Puesto: Soporte de producto\nResolverás incidencias en Zendesk. Se valora el inglés y el manejo de SQL, C++ y Power BI con el equipo técnico.';
 const b = 'Puesto: Calidad\nBuscamos a alguien que documente incidencias y revise pruebas de regresión en Playwright. Usamos MySQL, JavaScript y C# con .NET.';
@@ -53,11 +53,27 @@ test('handoff to the trial is explicit, editable and consumed once, with the oth
   assert.equal(takeComparison(storage), null);
   assert.ok(passComparison({ selected: b, other: a }, storage));
   assert.equal(takeComparison(storage)?.other, a);
-  assert.ok(keepNextJob('base-1', b, storage));
-  assert.equal(takeNextJob('another-account', storage), null);
-  assert.equal(takeNextJob('base-1', storage), null);
-  assert.ok(keepNextJob('base-1', b, storage));
-  assert.equal(takeNextJob('base-1', storage)?.jobDescription, b);
+  assert.equal(storage.values.size, 0);
+});
+
+test('only the first adaptation can reopen the second job, even through signup and reload', () => {
+  const storage = tab();
+  assert.ok(keepNextJob('base-1', 'request', b, storage));
+  bindNextJob('base-1', 'wrong-request', 'result', storage);
+  assert.equal(readNextJob('base-1', 'result', storage), null);
+  bindNextJob('base-1', 'request', 'result', storage);
+  assert.equal(readNextJob('another-account', 'result', storage), null);
+  assert.equal(readNextJob('base-1', 'other-result', storage), null);
+  assert.equal(readNextJob('base-1', 'result', storage)?.jobDescription, b);
+  assert.equal(readNextJob('base-1', 'result', storage)?.jobDescription, b);
+  forgetNextJob(storage);
+  assert.equal(readNextJob('base-1', 'result', storage), null);
+  assert.ok(keepNextJob('base-1', 'request', b, storage));
+  const key = Array.from(storage.values.keys())[0];
+  const stale = JSON.parse(storage.getItem(key)!);
+  storage.setItem(key, JSON.stringify({ ...stale, created: Date.now() - 31 * 60_000 }));
+  bindNextJob('base-1', 'request', 'result', storage);
+  assert.equal(readNextJob('base-1', 'result', storage), null);
   assert.equal(storage.values.size, 0);
 });
 

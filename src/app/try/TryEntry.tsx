@@ -188,9 +188,10 @@ export default function TryEntry({ extensionStoreUrl = null, fromComparison = fa
         return;
       }
 
+      const requestId = crypto.randomUUID();
       sessionStorage.setItem('matchply_optimize_params', JSON.stringify({
         baseCvId: base.cvId,
-        requestId: crypto.randomUUID(),
+        requestId,
         jobTitle: identity.jobTitle,
         company: identity.company,
         url: identity.url,
@@ -198,7 +199,16 @@ export default function TryEntry({ extensionStoreUrl = null, fromComparison = fa
         jobDescription: description,
         addToApplications: true,
       }));
-      if (otherJob && otherJob !== description) keepNextJob(base.cvId, otherJob);
+      if (otherJob && otherJob.trim() !== description && !keepNextJob(base.cvId, requestId, otherJob)) {
+        sessionStorage.removeItem('matchply_optimize_params');
+        setError(language === 'es'
+          ? 'No se pudo conservar la segunda oferta en esta pestaña. Copia el texto antes de continuar con la primera.'
+          : 'This tab could not keep the second job. Copy its text before continuing with the first one.');
+        setOtherJob(null);
+        processPending.current = false;
+        setLoading(false);
+        return;
+      }
       router.push(`/editor/${base.cvId}?optimize=true`);
     } catch (err: unknown) {
       trackUmamiConversion('cv_import_failed', { method: file ? 'pdf' : 'text', error_code: userError(err, language, 'CV_IMPORT_FAILED').code });

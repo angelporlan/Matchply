@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { CV } from '@/db/schema';
 import OfferUrlImport from '@/components/ai/OfferUrlImport';
 import type { ImportedOffer } from '@/lib/offer-import/types';
-import { takeNextJob } from '@/lib/job-comparison-draft';
+import { bindNextJob, forgetNextJob, readNextJob } from '@/lib/job-comparison-draft';
 import MarkdownEditor from './MarkdownEditor';
 import PdfViewer, { PdfDownloadLink, type PdfZoom } from './PdfViewer';
 import ResumeSheet from './ResumeSheet';
@@ -253,12 +253,12 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
   }
 
   useEffect(() => {
-    if (!baseCvId || cv.id === baseCvId || !initialOptimization) return;
-    const other = takeNextJob(baseCvId);
+    if (!baseCvId || cv.id === baseCvId || !initialOptimization?.id) return;
+    const other = readNextJob(baseCvId, cv.id);
     if (!other) return;
     changeNextOffer(other);
     setComparisonDraft(true);
-  }, [baseCvId, cv.id, initialOptimization]);
+  }, [baseCvId, cv.id, initialOptimization?.id]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -370,6 +370,7 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
 
         const admission = await response.clone().json();
         params.jobId = admission.jobId; params.resultCvId = admission.cvId;
+        if (params.baseCvId === cv.id) bindNextJob(cv.id, params.requestId, admission.cvId);
         sessionStorage.setItem('matchply_optimize_params', JSON.stringify(params));
         const result = await consumeCvOptimization(response, receiveProgress);
         const refreshed = await fetchOptimizationResponse(`/api/cv/${result.cvId}/optimization`, { cache: 'no-store' });
@@ -495,11 +496,11 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
     }
     const mark = sessionStorage.getItem(offerKey);
     const requested = new URLSearchParams(window.location.search).get('sent') === '1';
-    if (shouldOpenSentPrompt({ status: linkedOffer.status, mark, requested })) {
+    if ((!isGuest || requested) && shouldOpenSentPrompt({ status: linkedOffer.status, mark, requested })) {
       setSentExportId(sessionStorage.getItem(`matchply_export_cv_${cv.id}`));
       setSentPromptOpen(true);
     }
-  }, [linkedOffer?.id, linkedOffer?.status, cv.id]);
+  }, [linkedOffer?.id, linkedOffer?.status, cv.id, isGuest]);
 
   const notePdfDownloaded = (exportId?: string) => {
     setSentExportId(exportId || null);
@@ -511,7 +512,9 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
     });
     if (decision.scope === 'none') return;
     sessionStorage.setItem(decision.key, decision.mark);
-    if (decision.open) setSentPromptOpen(true);
+    // The guest already has a save-account prompt at the bottom of the screen.
+    // Keep the pending mark so the question can open after claiming or in the offer.
+    if (decision.open) setSentPromptOpen(!isGuest);
   };
 
   const sentCommand = useRef<{ signature: string; id: string }>();
@@ -651,6 +654,7 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
         if (pendingCvRequest.current?.signature !== signature) pendingCvRequest.current = { signature, id: crypto.randomUUID() };
         const params = { ...input, requestId: pendingCvRequest.current.id };
         sessionStorage.setItem('matchply_optimize_params', JSON.stringify(params));
+        if (comparisonDraft) { forgetNextJob(); setComparisonDraft(false); }
         trackUmamiConversion('repeat_offer_submitted', {}, params.requestId);
         setIsAiOpen(false);
         await runOptimizeStream(params);
@@ -961,7 +965,7 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
       {/* Cajón Lateral / Modal de Optimización por IA */}
       <CvVariantConfirm mode={confirmVariant} onClose={()=>setConfirmVariant(null)} onConfirm={()=>{ const mode=confirmVariant; setConfirmVariant(null); if (mode) void generateVariant(mode); }} />
       <ApplicationSentPrompt
-        open={sentPromptOpen}
+        open={sentPromptOpen && !isAiOpen && !replacement}
         context={`${linkedOffer?.title || ''} · ${linkedOffer?.company || ''}`}
         exportId={sentExportId}
         hasDocument={Boolean(sentExportId)}
@@ -976,11 +980,15 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
           <div ref={repeatDialogRef} role="dialog" aria-modal="true" aria-labelledby="repeat-offer-title" tabIndex={-1}
             className="w-full max-w-2xl bg-surface border border-subtle rounded-2xl max-h-[90dvh] p-5 sm:p-6 flex flex-col shadow-dialog">
             <div className="flex justify-between items-start gap-3 mb-4">
-              <div><h2 id="repeat-offer-title" className="text-lg font-semibold text-text">{t('editor.repeatOffer.title')}</h2>
+              <div><h2 id="repeat-offer-title" className="text-lg font-semibold text-text">{t(comparisonDraft ? 'editor.repeatOffer.second' : 'editor.repeatOffer.title')}</h2>
                 <p className="mt-2 text-sm text-text-muted">{t(comparisonDraft ? 'editor.repeatOffer.review' : 'editor.repeatOffer.help')}</p></div>
               <Button variant="ghost" aria-label={t('editor.aiModal.close')} disabled={aiLoading} onClick={() => setIsAiOpen(false)}><X className="h-4 w-4" aria-hidden /></Button>
             </div>
             <div className="min-h-0 overflow-y-auto space-y-4">
+              {comparisonDraft && <button type="button" className="min-h-11 text-sm font-medium underline underline-offset-4"
+                disabled={aiLoading} onClick={() => { forgetNextJob(); setComparisonDraft(false); changeNextOffer(null); }}>
+                {language === 'es' ? 'Quitar la segunda oferta de esta pestaña' : 'Remove the second job from this tab'}
+              </button>}
               {!baseCvId ? <p role="alert" className="text-sm text-danger-text">{t('editor.repeatOffer.missingBase')} <LinkNext href="/dashboard" className="underline">{t('editor.header.backToDashboard')}</LinkNext></p> :
                 <OfferUrlImport key={comparisonDraft ? 'comparison' : 'standard'} value={nextOffer} disabled={aiLoading} onChange={changeNextOffer} />}
               <label className="flex min-h-11 items-center gap-3 text-sm text-text">
