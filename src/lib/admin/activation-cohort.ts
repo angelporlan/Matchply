@@ -6,6 +6,8 @@ export type ActivationMetrics = {
   accounts: number; adapted: number; downloaded: number; viewed: number; cta: number;
   checkout: number; trials: number; paid: number; mature: number; repeated: number;
   repeatCheckout: number; repeatPaid: number;
+  firstSuccess: number; firstFailure: number; firstPending: number; noVariant: number;
+  notConfigured: number; recovered: number;
 };
 
 /** Use account creation for membership only. A guest may adapt and download before signup.
@@ -13,12 +15,24 @@ export type ActivationMetrics = {
  */
 export async function getActivationCohort(days: CohortDays, database: Pick<typeof db, 'execute'> = db) {
   const result = await database.execute(sql`
-    with cohort as (
-      select id, "firstValueAt", "stripeTrialUsedAt",
+    with recent as (
+      select id, "isGuest", "firstValueAt", "stripeTrialUsedAt",
         "firstValueAt" + interval '7 days' as deadline
       from "user"
       where "createdAt" >= now() - ${days}::int * interval '1 day' and "createdAt" <= now()
-        and not "isGuest" and role = 'user'
+        and role = 'user'
+    ), cohort as (
+      select * from recent where not "isGuest"
+    ), first_attempt as (
+      -- Users can fail before signup. Keep their first original job, even if a later one succeeds.
+      select a.status, a."lastError", u."firstValueAt" >= a."createdAt" as recovered
+      from recent u cross join lateral (
+        select j.status, j."lastError", j."createdAt" from ai_job j
+        where j."userId" = u.id and j.kind = 'optimize_cv_variants' and j."createdAt" <= now()
+          and (j."initiatedByUserId" is null or j."initiatedByUserId" = u.id)
+          and j.payload->>'retry' is distinct from 'true'
+        order by j."createdAt", j.id limit 1
+      ) a
     ), events as (
       select e."userId", bool_or(event = 'paywall_view') as viewed, bool_or(event = 'paywall_cta') as cta,
         bool_or(event = 'checkout_started') as checkout, bool_or(event = 'subscription_paid') as paid
@@ -39,7 +53,13 @@ export async function getActivationCohort(days: CohortDays, database: Pick<typeo
       count("stripeTrialUsedAt")::int as trials, count(*) filter (where paid)::int as paid,
       count(*) filter (where deadline <= now())::int as mature, count(r."userId")::int as repeated,
       count(r."userId") filter (where checkout)::int as "repeatCheckout",
-      count(r."userId") filter (where paid)::int as "repeatPaid"
+      count(r."userId") filter (where paid)::int as "repeatPaid",
+      (select count(*)::int from first_attempt where status = 'completed') as "firstSuccess",
+      (select count(*)::int from first_attempt where status = 'failed') as "firstFailure",
+      (select count(*)::int from first_attempt where status in ('queued', 'running')) as "firstPending",
+      (select count(*)::int from first_attempt where status = 'failed' and "lastError" = 'NO_USABLE_VARIANTS') as "noVariant",
+      (select count(*)::int from first_attempt where status = 'failed' and "lastError" = 'AI_NOT_CONFIGURED') as "notConfigured",
+      (select count(*)::int from first_attempt where status = 'failed' and recovered) as recovered
     from cohort c left join events e on e."userId" = c.id left join repeated r on r."userId" = c.id
   `);
   return result.rows[0] as ActivationMetrics;

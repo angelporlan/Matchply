@@ -9,7 +9,7 @@ test('activation counts accounts once, including claimed work, after seven full 
   assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) && target.pathname.includes('test'));
   process.env.DATABASE_URL = url;
   const { db, pool } = await import('@/db');
-  const { users, jobOffers, auditLogs, monetizationEvents } = await import('@/db/schema');
+  const { users, jobOffers, auditLogs, monetizationEvents, aiJobs } = await import('@/db/schema');
   const { getActivationCohort } = await import('@/lib/admin/activation-cohort');
   const rollback = new Error('test complete');
   try {
@@ -41,13 +41,25 @@ test('activation counts accounts once, including claimed work, after seven full 
       await tx.insert(monetizationEvents).values([claimed, claimed, admin, guest].flatMap(owner => events.map(event => ({
         userId: owner.id, event, source: 'test', experimentVersion: 1, variant: 'a', createdAt: age(2),
       }))));
+      const job = (owner: { id: string }, days: number, status: string, lastError: string | null = null) => ({
+        userId: owner.id, kind: 'optimize_cv_variants', createdAt: age(days), status, payload: {}, lastError,
+      });
+      await tx.insert(aiJobs).values([
+        job(claimed, 10, 'failed', 'NO_USABLE_VARIANTS'), job(claimed, 9, 'completed'),
+        job(guest, 9, 'completed'), job(guest, 8, 'failed'), job(admin, 9, 'failed'),
+        job(inactive, 8, 'failed', 'AI_NOT_CONFIGURED'), job(before, 2, 'running'),
+        { ...job(last, 10, 'failed'), payload: { retry: true } },
+        { ...job(early, 4, 'completed'), initiatedByUserId: admin.id },
+        { ...job(boundary, 6, 'failed'), kind: 'import_offer' }, job(prior, 59, 'completed'),
+      ]);
       const expected = { accounts: 6, adapted: 5, downloaded: 1, viewed: 1, cta: 1, checkout: 1, trials: 1,
-        paid: 1, mature: 4, repeated: 2, repeatCheckout: 1, repeatPaid: 1 };
+        paid: 1, mature: 4, repeated: 2, repeatCheckout: 1, repeatPaid: 1,
+        firstSuccess: 1, firstFailure: 2, firstPending: 1, noVariant: 1, notConfigured: 1, recovered: 1 };
       for (const days of [30, 90] as const) {
         const data = await getActivationCohort(days, tx);
         const initial = days === 30 ? start : older;
         for (const key of Object.keys(expected) as Array<keyof typeof expected>) {
-          const extra = days === 90 && ['accounts', 'adapted', 'mature', 'repeated'].includes(key) ? 1 : 0;
+          const extra = days === 90 && ['accounts', 'adapted', 'mature', 'repeated', 'firstSuccess'].includes(key) ? 1 : 0;
           assert.equal(data[key] - initial[key], expected[key] + extra, days + 'd ' + key);
         }
       }

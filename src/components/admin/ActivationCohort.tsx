@@ -11,6 +11,7 @@ function percent(value: number, total: number) {
 
 export default async function ActivationCohort({ days, period }: { days: CohortDays; period: UmamiPeriod }) {
   const data = await getActivationCohort(days);
+  const finished = data.firstSuccess + data.firstFailure;
   return <section className="space-y-4 rounded-xl border border-subtle bg-surface p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-display text-lg font-semibold">De registro a pago · cuentas de los últimos {days} días</h2>
@@ -39,5 +40,22 @@ export default async function ActivationCohort({ days, period }: { days: CohortD
       <p className="mt-1 text-text-muted">Solo cuentan las fichas que se conservan de esa primera semana o anteriores. Guardar una oferta no demuestra que se haya enviado la candidatura.</p>
     </div>
     <p className="text-xs leading-5 text-text-muted">Una sola observación por cuenta e hito, sin invitados ni administradores. Se incluye el trabajo anterior al registro que se guardó con la cuenta. Los hitos pueden ocurrir en otro orden. La oferta, el clic, la compra y el pago dependen de la medición del experimento. Solo cuenta como pago una factura con importe positivo confirmada por Stripe. Sin atribución individual al canal.</p>
+    <div className="space-y-1 border-t border-subtle pt-4 text-sm leading-6">
+      <h3 className="font-display text-base font-semibold">Primera adaptación · incluidos los invitados</h3>
+      {finished > 0 ? <p>Primer intento con éxito en <strong>{data.firstSuccess} de {finished} perfiles ({percent(data.firstSuccess, finished)})</strong>.</p>
+        : <p>Aún no hay primeras solicitudes finalizadas.</p>}
+      {data.firstFailure > 0 && <dl className="flex flex-wrap gap-x-6 gap-y-2 py-2">
+        {([
+          ['Sin versión válida', data.noVariant],
+          ['Fallo de configuración', data.notConfigured],
+          ['Otros fallos', data.firstFailure - data.noVariant - data.notConfigured],
+          ['Éxito posterior tras un fallo', data.recovered],
+        ] as const).map(([label, count]) => <div key={label}>
+          <dt className="text-xs text-text-muted">{label}</dt>
+          <dd className="font-semibold tabular-nums">{count}</dd>
+        </div>)}
+      </dl>}
+      <p className="text-xs leading-5 text-text-muted">En curso o en cola · {data.firstPending}. Se toma la primera solicitud de cada perfil creado en estos {days} días, aunque se registrara después de empezar. Se excluyen administradores y versiones adicionales. Una persona puede tener varios perfiles invitados.</p>
+    </div>
   </section>;
 }

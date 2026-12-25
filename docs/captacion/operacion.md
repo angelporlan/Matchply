@@ -79,6 +79,10 @@ Tras actuar, ejecutar `npm run -s captacion -- resultado ID sent` con `{"receipt
 
 ## Revisión semanal
 
+Empezar por **Primera adaptación**. Cuenta el primer trabajo principal de cada perfil conservado del periodo, incluidos los invitados y el trabajo que transfirieron al registrarse. Excluye perfiles administradores, solicitudes realizadas por otra cuenta y versiones adicionales. Los trabajos pendientes no entran en la tasa hasta terminar. «Éxito posterior» significa que se registró una primera adaptación después de solicitar el trabajo fallido. No demuestra qué cambio resolvió el problema. Los perfiles invitados pueden corresponder a una misma persona.
+
+Si hay un fallo de configuración, revisar la disponibilidad del proveedor antes de distribuir. Si faltan versiones válidas, consultar las categorías agregadas de `cv_variant_repair` y reproducir con un CV ficticio. Conservar todas las validaciones de hechos. No pegar CV, ofertas ni mensajes de error del proveedor en el informe. Separar las pruebas sintéticas de la actividad de clientes.
+
 En `/admin/traffic`, usar las cuentas de los últimos 30 días para revisar el piloto y las de 90 días para incluir el histórico reciente. El filtro de tráfico tiene su propio periodo. El indicador semanal solo incluye cuentas que ya dispusieron de siete días desde la primera adaptación, aunque adaptasen como invitadas. Cuenta las que conservan al menos dos fichas creadas antes de ese plazo y al menos una creada desde la adaptación. No prueba un regreso en otro día. Un guion en un evento del canal indica un dato ausente.
 
 Separar visitantes, eventos, personas, pruebas con tarjeta y facturas pagadas. Guardar los agregados en un informe privado. Cada informe adicional se abre con `npm run -s gtm:run -- start --bot "Captación T3" --title "Revisión semanal"`, se escribe en la carpeta devuelta y se cierra con `npm run -s gtm:run -- finish --run ID --status completed --summary "Conclusión"`. El panel normal ya lo hace por sí solo. No sobrescribir informes anteriores ni subir `docs/gtm` a Git.
