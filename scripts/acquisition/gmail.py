@@ -9,12 +9,13 @@ import os
 import re
 from email.message import EmailMessage
 from email.policy import SMTP
-from email.utils import parseaddr
+from email.utils import getaddresses
 from pathlib import Path
 from urllib.parse import urlencode
 
 from .history import MADRID, address
-from .replies import WINDOW, reserve, settle, stage
+from .ledger import WINDOW
+from .replies import reserve, settle, stage
 
 INVITE = json.loads((Path(__file__).resolve().parents[2] / "src/lib/acquisition-mail.json").read_text())
 BASE = "/gmail/v1/users/me/"
@@ -99,10 +100,13 @@ def verified_request(data, thread, now):
             if key in headers or key not in {"from", "to", "subject", "message-id"}:
                 return None
             headers[key] = header["value"]
-    sender = parseaddr(headers.get("from", ""))[1].lower()
+    senders, recipients = (getaddresses([headers.get(name, "")]) for name in ("from", "to"))
+    if len(senders) != 1 or len(recipients) != 1:
+        return None
+    sender = senders[0][1].lower()
     if not address(sender) or address(sender) == address(INVITE["to"]) or not re.fullmatch(r"[\w.+-]+@[\w.-]+", sender):
         return None
-    if parseaddr(headers.get("to", ""))[1].lower() != INVITE["to"]:
+    if recipients[0][1].lower() != INVITE["to"]:
         return None
     reference = headers.get("message-id", "")
     if not re.fullmatch(r"<[a-zA-Z0-9._+=-]+@[a-zA-Z0-9.-]+>", reference):

@@ -13,6 +13,7 @@ from pathlib import Path
 from .history import MADRID, Snapshot, address, thread_id
 
 HOME = Path.home() / ".local/share/matchply-acquisition"
+WINDOW = dt.timedelta(days=7)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS contact(
@@ -36,6 +37,10 @@ CREATE TABLE IF NOT EXISTS history(
     event TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS history_day ON history(day, event);
+CREATE TABLE IF NOT EXISTS channel_event(
+    id INTEGER PRIMARY KEY, channel TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL,
+    UNIQUE(channel, state)
+);
 """
 
 
@@ -52,7 +57,11 @@ class Ledger:
         if root.is_symlink() or path.is_symlink() or root.stat().st_mode & 0o077:
             raise ValueError("El registro necesita un directorio privado (0700) sin enlaces.")
         fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-        os.close(fd)
+        try:
+            if os.fstat(fd).st_mode & 0o077:
+                raise ValueError("El registro debe ser privado (0600).")
+        finally:
+            os.close(fd)
         self.db = sqlite3.connect(path, isolation_level=None, timeout=5)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
@@ -152,8 +161,14 @@ class Ledger:
                 "remaining": 0 if pauses else limit - used, "pauses": pauses}
 
     def status(self, now):
+        cutoff = (now.astimezone(dt.timezone.utc) - WINDOW).isoformat(timespec="microseconds")
         queue = [dict(row) for row in self.db.execute("""
-            SELECT contact, state, mailbox, language, received FROM request
-            WHERE state IN ('draft','reserved','unknown') ORDER BY received""")]
+            SELECT contact, CASE WHEN state='draft' AND julianday(received)<julianday(?) THEN 'expired' ELSE state END AS state,
+                   mailbox, language, received FROM request
+            WHERE state IN ('draft','reserved','unknown') ORDER BY received""", (cutoff,))]
+        totals = dict(self.db.execute("SELECT state,count(*) FROM request GROUP BY state"))
+        expired = sum(row["state"] == "expired" for row in queue)
+        if expired:
+            totals.update(expired=expired, draft=totals["draft"] - expired)
         return {"snapshot": json.loads(self.get("snapshot") or "{}"), "capacity": self.capacity(now),
-                "queue": queue, "totals": dict(self.db.execute("SELECT state,count(*) FROM request GROUP BY state"))}
+                "queue": queue, "totals": totals}

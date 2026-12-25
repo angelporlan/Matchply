@@ -1,0 +1,90 @@
+[
+  {
+    "id": "linkedin-soporte",
+    "name": "LinkedIn del fundador · soporte",
+    "via": "linkedin",
+    "route": "Perfil propio. Usar dos ofertas ficticias, sin capturas de terceros.",
+    "title": "Dos vacantes de soporte, dos primeras líneas distintas",
+    "text": "¿A cuál enviarías tu CV hoy? La primera oferta pide documentar incidencias y escalar errores. La segunda pide llevar una cartera de clientes y presentar renovaciones. Si atendías tickets y reproducías fallos con el equipo técnico, cuenta un caso concreto en la primera. En la segunda, comprueba antes si la experiencia en renovaciones es imprescindible. Son dos ejemplos ficticios. He creado Matchply para hacer ese ejercicio con tus ofertas reales. Puedes comparar las dos en tu navegador y preparar una versión del CV gratis."
+  },
+  {
+    "id": "femcoders",
+    "name": "FemCoders Club",
+    "via": "workshop",
+    "source": "https://www.femcodersclub.com/contacto",
+    "route": "Propuesta de charla o taller en el formulario de colaboración. Acordar quién facilita y si se permite enlazar materiales.",
+    "title": "De una incidencia a dos candidaturas de soporte y QA",
+    "text": "Propongo un taller de 30 minutos para quienes cambian de rol. Partiremos de un informe de error ficticio y dos vacantes. En parejas, separaremos qué evidencia sirve para soporte y qué falta para acreditar pruebas de regresión. Cada persona saldrá con una frase defendible en entrevista y una pregunta para la empresa."
+  },
+  {
+    "id": "uam",
+    "name": "Conecta Empresa · Universidad Autónoma de Madrid",
+    "via": "workshop",
+    "source": "https://www.uam.es/uam/oficina-practicas-externas/conecta-empresas",
+    "route": "Vía institucional de colaboración. Verificar encaje de la entidad y calendario de talleres para últimos cursos. Sin ofrecer prácticas ficticias.",
+    "title": "Convertir un trabajo de curso en una candidatura demostrable",
+    "text": "Propongo una simulación de 35 minutos para últimos cursos. Con un proyecto de análisis de ventas y dos ofertas de operaciones y datos, cada estudiante construirá una ficha que conecte un requisito, su aportación personal y una evidencia comprobable. Cierre con una defensa oral de un minuto."
+  },
+  {
+    "id": "python-valencia",
+    "name": "Python Valencia",
+    "via": "workshop",
+    "source": "https://python-valencia.es/",
+    "route": "Apartado Colaborar con PyVlc, modalidad taller. Validar que el ejercicio de código responde a la convocatoria.",
+    "title": "Qué demuestra de verdad tu script de Python",
+    "text": "En 30 minutos probaremos un importador de CSV con columnas ausentes, fechas ambiguas y filas repetidas. Revisaremos las pruebas y traduciremos ese trabajo a dos descripciones verificables para puestos de datos y de backend. Se entrega el ejercicio para repetirlo en local."
+  },
+  {
+    "id": "linkedin-datos",
+    "name": "LinkedIn del fundador · datos",
+    "via": "linkedin",
+    "route": "Perfil propio. Compartir la ficha resuelta y medir la continuidad a la segunda candidatura.",
+    "title": "Saber SQL puede significar dos cosas distintas",
+    "text": "Una vacante de analista pide explicar por qué bajan las ventas. Otra busca a alguien que evite duplicados al cargar pedidos. En las dos aparece SQL. Para la primera enseñaría una consulta y la decisión que permitió tomar. Para la segunda, una prueba que detecta un pedido repetido. ¿Qué prueba tienes tú? Soy el creador de Matchply y he preparado un comparador para decidir por qué oferta empezar. Funciona incluso con dos ejemplos si todavía no has elegido las tuyas."
+  },
+  {
+    "id": "codemotion",
+    "name": "Codemotion España · Speaker Matching",
+    "via": "community",
+    "source": "https://community-es.codemotion.it/iniciativas/speaker-matching-program",
+    "route": "Comprobar el plazo de la convocatoria enlazada y los requisitos de Sessionize. Una propuesta por tema.",
+    "title": "Cuando una coincidencia de palabras engaña al buscar trabajo",
+    "text": "Charla técnica de 25 minutos. Compararemos SQL con MySQL, Java con JavaScript y requisitos obligatorios con opciones deseables. Diseñaremos pruebas de falsos positivos y acabaremos con una revisión humana de qué experiencia se puede defender en dos vacantes."
+  },
+  {
+    "id": "node-madrid",
+    "name": "Node.js Madrid",
+    "via": "community",
+    "source": "https://www.meetup.com/es-es/node-js-madrid/",
+    "route": "Repositorio público de charlas enlazado desde Meetup. Revisar la plantilla y las propuestas abiertas antes de presentar una.",
+    "title": "Un webhook duplicado y dos maneras de contar cómo lo resolviste",
+    "text": "Demostración con Node.js de dos entregas del mismo evento. Añadiremos una clave de idempotencia y una prueba concurrente. El cierre muestra cómo explicar el resultado verificable en una candidatura de backend y otra de QA sin inventar cifras de producción."
+  },
+  {
+    "id": "gdg-bcn",
+    "name": "GDG Barcelona",
+    "via": "community",
+    "source": "https://gdg.barcelona/",
+    "route": "Vía de propuestas de la comunidad. Confirmar idioma, fecha y formato del encuentro.",
+    "title": "Comparar vacantes en el navegador sin enviar su texto a analítica",
+    "text": "Propongo una sesión práctica sobre privacidad en formularios de empleo. Haremos una comparación local de dos anuncios ficticios y comprobaremos con las herramientas del navegador qué sale por la red. Cada asistente se llevará una prueba de regresión para detectar fugas de texto libre."
+  },
+  {
+    "id": "angular-malaga",
+    "name": "Angular Málaga",
+    "via": "community",
+    "source": "https://www.meetup.com/es-es/angular-malaga/",
+    "route": "Propuesta de charla técnica de 30 a 40 minutos con preguntas. Solo si hay ponente con experiencia en Angular.",
+    "title": "Un formulario accesible como evidencia para dos puestos de frontend",
+    "text": "En 35 minutos, incluidas preguntas, revisaremos un formulario de Angular con validación y foco por teclado. Escribiremos una prueba y separaremos la evidencia de accesibilidad y la de mantenimiento para dos vacantes distintas."
+  },
+  {
+    "id": "medellinjs",
+    "name": "MedellínJS",
+    "via": "community",
+    "source": "https://www.medellinjs.org/",
+    "route": "Formulario de charlas del grupo. Verificar participación de la comunidad, modalidad y huso horario.",
+    "title": "Cómo explicar tus pruebas de JavaScript en una postulación remota",
+    "text": "Taller de 30 minutos con dos vacantes ficticias en español e inglés. Partimos de una prueba de una interfaz que falla con una conexión lenta. Cada asistente documentará la reproducción del problema, el cambio y su comprobación, y usará esos hechos para preparar dos versiones breves de su experiencia."
+  }
+]

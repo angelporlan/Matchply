@@ -6,9 +6,8 @@ import re
 import unicodedata
 
 from .history import address
-from .ledger import Ledger, madrid_day
+from .ledger import Ledger, WINDOW, madrid_day
 
-WINDOW = dt.timedelta(days=7)
 FRESH = dt.timedelta(minutes=5)
 MAILBOXES = ("founder", "support")
 COPY = {

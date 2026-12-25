@@ -12,6 +12,7 @@ from pathlib import Path
 from .history import MADRID, read_snapshot
 from .gmail import Gmail, GmailError, review, send_one
 from .ledger import Ledger
+from .panel import CHANNELS, STATES, advance, channels, report
 from .replies import reserve, settle, stage, suppress
 
 
@@ -28,6 +29,11 @@ def main():
     parser = argparse.ArgumentParser(description="Captación de Matchply en T3")
     commands = parser.add_subparsers(dest="action")
     commands.add_parser("estado", help="Ver el histórico, la cola y el cupo de Madrid")
+    commands.add_parser("informe", help="Preparar archivos para el visor de captación")
+    commands.add_parser("canales", help="Consultar oportunidades de distribución")
+    channel = commands.add_parser("canal", help="Registrar un cambio en una propuesta o publicación")
+    channel.add_argument("id", choices=CHANNELS)
+    channel.add_argument("state", choices=STATES)
     commands.add_parser("importar", help="Conciliar el Excel de Capter").add_argument("file", type=Path)
     commands.add_parser("borrador", help="Preparar una petición recibida en Gmail (JSON por stdin)")
     commands.add_parser("reservar", help="Verificar el hilo de nuevo y descontar un hueco").add_argument("contact")
@@ -47,6 +53,12 @@ def main():
         answer = None
         if args.action == "importar":
             ledger.import_history(read_snapshot(args.file))
+        elif args.action == "informe":
+            answer = report(ledger, now)
+        elif args.action == "canales":
+            answer = channels(ledger)
+        elif args.action == "canal":
+            answer = advance(ledger, args.id, args.state, now)
         elif args.action == "borrador":
             answer = stage(ledger, input_data(), now)
         elif args.action == "bandeja":
