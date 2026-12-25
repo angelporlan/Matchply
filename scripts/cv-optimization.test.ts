@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { factualProfile, parseAnalysisResponse, validateAnalysis, validateVariant } from '@/lib/cv-optimization/validation';
-import { CV_GENERATION_BASE, CV_MODE_BLOCKS, generationPrompts } from '@/lib/cv-optimization/prompts';
+import { factualProfile, parseAnalysisResponse, unwrapAiDocument, validateAnalysis, validateVariant } from '@/lib/cv-optimization/validation';
+import { CV_GENERATION_BASE, CV_MODE_BLOCKS, generationPrompts, repairGroups, repairPrompt } from '@/lib/cv-optimization/prompts';
 import { OPTIMIZE_MODE_IDS } from '@/lib/optimize-modes';
 
 export const cvFixture = '# Ana Pérez\n\n**Email:** ana@example.test | **Teléfono:** +34 600 123 456\n\n## Perfil Profesional\nDesarrolladora de APIs con Python.\n\n## Experiencia Profesional\n### Desarrolladora Backend\n**Acme** | *2022 – Presente*\n- Desarrollé APIs con Python y reduje el tiempo un 20%.\n\n## Habilidades\n- **Backend:** Python, PostgreSQL\n';
@@ -46,4 +46,37 @@ test('only facts enter profile context; only faithful limits substantive rewriti
   assert.doesNotMatch(CV_GENERATION_BASE, /máximo 6/); assert.match(CV_MODE_BLOCKS.optimize_honest, /máximo 6/);
   const analysis = validateAnalysis(analysisFixture, cvFixture, '');
   for (const mode of OPTIMIZE_MODE_IDS) { const p = generationPrompts(mode, cvFixture, profile, 'Python', analysis); assert.ok(p.userPrompt.includes(cvFixture)); assert.match(p.userPrompt, /ANÁLISIS JSON/); }
+});
+
+test('one outer format fence can be removed without accepting invented facts or surrounding prose', () => {
+  const fenced = (format: string, body: string) => '```' + format + '\r\n' + body + '\r\n```';
+  const a = parseAnalysisResponse(fenced('json', JSON.stringify(analysisFixture)), cvFixture, '');
+  assert.deepEqual(a, validateAnalysis(analysisFixture, cvFixture, ''));
+  assert.throws(() => parseAnalysisResponse(fenced('json', '{}'), cvFixture, ''), /INVALID_ANALYSIS/);
+  for (const language of ['', 'md', 'Markdown']) {
+    assert.equal(unwrapAiDocument(fenced(language, cvFixture), 'markdown'), cvFixture);
+  }
+  const unsafe = [fenced('html', cvFixture), 'Intro\n' + fenced('md', cvFixture),
+    fenced('md', cvFixture) + '\nOtro texto', fenced('md', fenced('md', cvFixture))];
+  for (const raw of unsafe) assert.ok(validateVariant(unwrapAiDocument(raw, 'markdown'), cvFixture, '', a).includes('PLACEHOLDER_OR_FENCE'));
+  const invented = unwrapAiDocument(fenced('md', cvFixture + '\nAhorro del 88%'), 'markdown');
+  assert.ok(validateVariant(invented, cvFixture, '', a).includes('UNSUPPORTED_NUMBER:88%'));
+});
+
+test('a second position at the same employer retains its own dates and incidental words do not imply skills', () => {
+  const a = validateAnalysis(analysisFixture, cvFixture, '');
+  const cv = cvFixture.split('## Habilidades')[0] + '### Desarrolladora Backend\n**Acme** | *2019 – 2020*\n- Analicé a la competencia.';
+  assert.deepEqual(validateVariant(cv, cv, '', a), []);
+  assert.ok(validateVariant(cv.replace('2019', '2018'), cv, '', a).includes('CHANGED_DATES'));
+  assert.ok(validateVariant(cv, cv + '\n## Habilidades\nPython', '', a).includes('MISSING_SKILLS'));
+  assert.ok(validateVariant(cv, cv + '\nSkills: Python', '', a).includes('MISSING_SKILLS'));
+});
+
+test('repair gives targeted guidance and logs only known categories without candidate values', () => {
+  const issues = ['CHANGED_COMPANY', 'MISSING_JOB', 'UNSUPPORTED_REQUIREMENT:private value', 'UNSUPPORTED_NUMBER:42%', 'unknown value'];
+  assert.deepEqual(repairGroups(issues), ['history', 'facts']);
+  const prompt = repairPrompt('Fuente', 'Borrador', issues);
+  assert.match(prompt, /Copia literalmente cargo/);
+  assert.match(prompt, /sin respaldo/);
+  assert.doesNotMatch(prompt, /Usa ##/);
 });

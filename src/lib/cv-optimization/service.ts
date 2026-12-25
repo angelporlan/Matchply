@@ -14,9 +14,9 @@ import { recordFirstValue } from '@/lib/monetization';
 import { createAuditLog } from '@/lib/audit';
 import { log } from '@/lib/logger';
 import type { PlanDb } from '@/lib/plan-store';
-import { ANALYSIS_PROMPT, CV_OPTIMIZATION_PROMPT_VERSION, analysisUserPrompt, generationPrompts } from './prompts';
+import { ANALYSIS_PROMPT, CV_OPTIMIZATION_PROMPT_VERSION, analysisUserPrompt, generationPrompts, repairGroups, repairPrompt } from './prompts';
 import { callCvAi } from './provider';
-import { CvOptimizationError, factualProfile, parseAnalysisResponse, validateAnalysis, validateVariant } from './validation';
+import { CvOptimizationError, factualProfile, parseAnalysisResponse, unwrapAiDocument, validateAnalysis, validateVariant } from './validation';
 import type { CvAnalysis, CvOptimizationView, CvVariant, OptimizeJobPayload, OptimizeOffer, OptimizeProgress, VariantSaveContext } from './types';
 
 type Admission = OptimizeOffer & { baseCvId: string; targetCvId?: string; confirmOverwrite?: boolean; requestId: string };
@@ -173,12 +173,18 @@ export async function processCvOptimization(job: AiJob, signal: AbortSignal, cal
     };
     try {
       const prompts = generationPrompts(mode, run.sourceMarkdown, run.sourceProfile, offer.jobDescription, analysis);
-      let content = await call(model, prompts.systemPrompt, prompts.userPrompt, temperature[mode], signal, mode, plan, onContent);
+      const generate = async (prompt: string, stage: string) => unwrapAiDocument(
+        await call(model, prompts.systemPrompt, prompt, temperature[mode], signal, stage, plan, onContent), 'markdown',
+      );
+      let content = await generate(prompts.userPrompt, mode);
       let issues = validateVariant(content, run.sourceMarkdown, run.sourceProfile, analysis);
       if (issues.length) {
         await onContent('');
-        content = await call(model, prompts.systemPrompt, `${prompts.userPrompt}\n\nCorrige tu propuesta inválida usando solo las fuentes. Errores: ${issues.join(', ')}\nPROPUESTA:\n${content}`, temperature[mode], signal, `${mode}:repair`, plan, onContent);
+        const before = repairGroups(issues);
+        content = await generate(repairPrompt(prompts.userPrompt, content, issues), `${mode}:repair`);
         issues = validateVariant(content, run.sourceMarkdown, run.sourceProfile, analysis);
+        log({ event: 'cv_variant_repair', requestId: payload.requestId, modeId: mode,
+          before, remaining: repairGroups(issues), valid: issues.length === 0 });
       }
       if (issues.length) throw new CvOptimizationError('INVALID_CV_VARIANT');
       await checkpoint(job, async tx => { await tx.update(cvVariants).set({ content, status: 'ready', error: null, updatedAt: new Date() }).where(modeFilter(run.id, mode)); });
