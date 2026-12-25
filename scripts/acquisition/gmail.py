@@ -11,7 +11,7 @@ from email.message import EmailMessage
 from email.policy import SMTP
 from email.utils import getaddresses
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from .history import MADRID, address
 from .ledger import WINDOW
@@ -19,6 +19,16 @@ from .replies import reserve, settle, stage
 
 INVITE = json.loads((Path(__file__).resolve().parents[2] / "src/lib/acquisition-mail.json").read_text())
 BASE = "/gmail/v1/users/me/"
+
+
+def inbox_search():
+    subjects = " ".join('subject:"' + INVITE[lang]["subject"] + '"' for lang in ("es", "en"))
+    return "in:inbox newer_than:7d {" + subjects + "}"
+
+
+def inbox_url():
+    account = urlencode({"authuser": INVITE["to"]})
+    return f"https://mail.google.com/mail/?{account}#search/{quote(inbox_search(), safe='')}"
 
 
 class GmailError(Exception):
@@ -52,9 +62,8 @@ class Gmail:
     def candidates(self):
         if self.call("profile").get("emailAddress", "").casefold() != INVITE["to"]:
             raise GmailError("La cuenta conectada no es la de atención de Matchply.")
-        subjects = " ".join('subject:"' + INVITE[lang]["subject"] + '"' for lang in ("es", "en"))
         # No unread filter: drafts survive a browser read. No access to other subjects.
-        query = {"q": "in:inbox newer_than:7d {" + subjects + "}", "maxResults": 25}
+        query = {"q": inbox_search(), "maxResults": 25}
         for _ in range(4):
             page = self.call("threads", query)
             for item in page.get("threads", []):

@@ -8,7 +8,7 @@ from email import message_from_bytes, policy
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.acquisition.gmail import Gmail, GmailError, INVITE, review, send_one
+from scripts.acquisition.gmail import Gmail, GmailError, INVITE, review, send_one, inbox_search, inbox_url
 from scripts.acquisition.ledger import Ledger
 from scripts.acquisition.replies import suppress
 from scripts.acquisition.test_history import book, row, NOW
@@ -125,6 +125,19 @@ class GmailTest(unittest.TestCase):
             self.inbox.headers.append({"name": key, "value": "unexpected@example.org"})
             self.assertFalse(self.intake())
             self.inbox.headers.pop()
+        for header in self.inbox.headers[1:3]:
+            value = header["value"]
+            header["value"] = value + ", other@example.org"
+            self.assertFalse(self.intake())
+            header["value"] = value
         self.inbox.original["payload"]["body"]["data"] = base64.urlsafe_b64encode(b"Pasame el link. Baja").decode()
         self.assertEqual(self.intake(), [])
         self.assertEqual(self.inbox.posts, [])
+
+    def test_browser_opens_only_the_guide_search(self):
+        from urllib.parse import unquote
+        url = unquote(inbox_url())
+        self.assertEqual(url, "https://mail.google.com/mail/?authuser=" + INVITE["to"] + "#search/" + inbox_search())
+        self.assertNotIn(self.inbox.address, url)
+        for lang in ("es", "en"):
+            self.assertIn(INVITE[lang]["subject"], url)
