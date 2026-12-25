@@ -73,6 +73,7 @@ export default function TryEntry({ extensionStoreUrl = null, fromComparison = fa
   const hasCv = Boolean(file || cvText.trim());
   const hasJob = Boolean(importedOffer?.jobDescription.trim());
   const [linkedInUrl, setLinkedInUrl] = useState('');
+  const reviewSelection = fromComparison && hasJob && !linkedInUrl;
   useLinkedInDraft(interactive && step === 1 && !linkedInUrl && !hasCv && !loading && !importedOffer, (url, offer) => {
     setLinkedInUrl(url);
     setImportedOffer(offer);
@@ -283,7 +284,7 @@ export default function TryEntry({ extensionStoreUrl = null, fromComparison = fa
             {fromComparison && importedOffer && !linkedInUrl && <div className="mb-4 rounded-lg border border-subtle bg-success-surface p-3 text-sm leading-6 text-success-text [overflow-wrap:anywhere]">
               <p role="status">{language === 'es' ? 'Oferta elegida. Podrás revisarla en el paso 2.' : 'Job selected. Review it in step 2.'}</p>
               <strong className="block">{importedOffer.jobDescription.split('\n')[0].slice(0, 100)}</strong>
-              {otherJob && <p>{language === 'es' ? 'Al adaptar tu CV, la otra oferta quedará disponible en el editor de esta pestaña.' : 'After tailoring, the other job will be available in the editor in this tab.'}</p>}
+              {otherJob && <p>{language === 'es' ? 'Al adaptar tu CV, podrás revisar la segunda oferta en esta pestaña durante 30 minutos.' : 'After tailoring, you can review the second job in this tab for 30 minutes.'}</p>}
               <button type="button" className="min-h-11 font-semibold underline underline-offset-4" onClick={() => {
                 setImportedOffer(null); setOtherJob(null); setSavedOfferId(null); matchRequest.current = null;
               }}>{language === 'es' ? 'Quitar selección' : 'Remove selection'}</button>
@@ -378,7 +379,7 @@ export default function TryEntry({ extensionStoreUrl = null, fromComparison = fa
                   disabled={loading}
                   className="w-full"
                 >
-                  <span>{hasJob ? t('try.entry.review') : t('try.entry.next')}</span>
+                  <span>{reviewSelection ? t('try.entry.review') : t('try.entry.next')}</span>
                   <ArrowRight className="w-4 h-4" />
                 </Button>
 
@@ -434,7 +435,7 @@ export default function TryEntry({ extensionStoreUrl = null, fromComparison = fa
                         disabled={loading}
                         className="w-full text-xs"
                       >
-                        <span>{hasJob ? t('try.entry.review') : t('try.entry.next')}</span>
+                        <span>{reviewSelection ? t('try.entry.review') : t('try.entry.next')}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </Button>
                       <button
