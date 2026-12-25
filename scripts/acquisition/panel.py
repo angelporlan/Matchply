@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 
+from .cycle import Check
 from .replies import reply_body
 
 CHANNELS = {item["id"]: item for item in json.loads(Path(__file__).with_name("channels.json").read_text())}
@@ -42,10 +43,21 @@ def advance(ledger, key, state, now):
     return {"id": key, "state": state}
 
 
-def opportunities(ledger):
+def destination(check: Check | None):
+    if not check:
+        return "Sin comprobar en esta ejecución. Usa el ciclo de captación para verificar los destinos."
+    if not check.trial:
+        return "Prueba no verificada. Se retiran los enlaces y borradores de respuesta hasta comprobar la web."
+    if not check.comparison:
+        return "Prueba directa verificada. El comparador aún no está disponible o no ha podido verificarse."
+    return "Comparador y acceso a la prueba verificados."
+
+
+def opportunities(ledger, check: Check | None = None):
     lines = ["# Distribución", "", "Borradores del 25 de diciembre de 2026. Revalidar la convocatoria, "
              "la capacidad de impartir la sesión y la URL antes de actuar. Una convocatoria abierta permite "
-             "evaluar una propuesta, nunca extraer su lista de asistentes.", ""]
+             "evaluar una propuesta, nunca extraer su lista de asistentes.", "", destination(check), ""]
+    comparison = bool(check and check.trial and check.comparison)
     for item in channels(ledger):
         title = item["name"]
         if item.get("source"):
@@ -54,11 +66,13 @@ def opportunities(ledger):
         if item["state"] in {"publicado", "descartado"}:
             lines.extend(["Cerrado. No repetir.", ""])
             continue
-        lines.extend([item["route"], "", f'**{item["title"]}**', "", item["text"], ""])
+        lines.extend([item["route"], "", f'**{item["title"]}**', "",
+                      item["text"] if comparison else item.get("direct", item["text"]), ""])
         if item["via"] != "linkedin":
             lines.extend([CLARIFY, "", "Material opcional para asistentes con permiso de la organización", ""])
-        lines.extend([f'https://matchply.com/comparar-ofertas?via={item["via"]}', "",
-                      f'Alternativa ya disponible [prueba directa](https://matchply.com/try?via={item["via"]}).', ""])
+        if check and check.trial:
+            path = "comparar-ofertas" if comparison else "try"
+            lines.extend([f'https://matchply.com/{path}?via={item["via"]}', ""])
     return "\n".join(lines)
 
 
@@ -85,15 +99,22 @@ def registry(ledger, status):
     return out.getvalue()
 
 
-def report(ledger, now):
+def report(ledger, now, check: Check | None = None):
     with ledger.transaction():
         status = ledger.status(now)
         cap, snapshot = status["capacity"], status["snapshot"]
         drafts = status["totals"].get("draft", 0)
-        pending = [i["id"] for i in channels(ledger) if i["state"] == "pendiente"]
+        items = channels(ledger)
+        pending = [i["id"] for i in items if i["state"] == "pendiente"]
+        current = [i["id"] for i in items if i["state"] in {"en_revision", "presentado", "aceptado"}]
         summary = (f'Por comprobar · {drafts} | Respuestas confirmadas hoy · {cap["sent"]} | '
                    f'Cupo máximo restante · {cap["remaining"]} | Acciones de difusión pendientes · {len(pending)}')
+        if check:
+            summary += " | " + destination(check)
         lines = [f'# Captación del {cap["day"]} · Madrid', "", summary, "",
+                 "## Bandeja y enlaces", "",
+                 check.inbox if check else destination(check), "",
+                 "Esta ejecución no publica ni envía mensajes.", "",
                  "## Control de salida", "",
                  f'Límite compartido de {cap["limit"]} al día. El histórico incluye {cap["legacy"]} actuaciones '
                  f'con fecha de hoy. Hay {cap["reserved"]} reservas de T3 y {cap["bounced"]} rebotes registrados hoy.',
@@ -104,18 +125,19 @@ def report(ledger, now):
         for item in status["queue"]:
             lines.extend([f'### {item["contact"]} · {item["state"]} · {item["mailbox"]}', "",
                           f'Recibida el {item["received"]}', ""])
-            if item["state"] == "draft":
+            if item["state"] == "draft" and (not check or check.trial):
                 lines.extend(["Borrador local sujeto a una nueva lectura del hilo", "",
                               reply_body(item["mailbox"], item["language"]), ""])
-            else:
+            elif item["state"] != "draft":
                 lines.extend(["Conciliar sin enviar.", ""])
         if not status["queue"]:
             lines.extend(["Sin solicitudes pendientes.", ""])
         lines.extend(["## Distribución", "", "Revisar el archivo de oportunidades. "
                       "Registrar cada actuación por su código antes y después de usar el canal.", "",
+                      "En curso · " + (", ".join(current) or "ninguna"), "",
                       "Próximas acciones · " + (", ".join(pending[:3]) or "investigar nuevas convocatorias"), "",
                       "## Procedencia", "", f'Última importación de {snapshot.get("rows", 0)} fichas. '
                       f'{snapshot.get("touched", 0)} con rastro de contacto y {snapshot.get("access", 0)} con entrega anotada. '
                       "El registro CSV refleja las exclusiones acumuladas. Conservar el Excel original por separado.", ""])
-        return {"summary": summary, "panel": "\n".join(lines), "opportunities": opportunities(ledger),
+        return {"summary": summary, "panel": "\n".join(lines), "opportunities": opportunities(ledger, check),
                 "registry": registry(ledger, status)}

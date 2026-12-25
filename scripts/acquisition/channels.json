@@ -4,8 +4,9 @@
     "name": "LinkedIn del fundador · soporte",
     "via": "linkedin",
     "route": "Perfil propio. Usar dos ofertas ficticias, sin capturas de terceros.",
-    "title": "Dos vacantes de soporte, dos primeras líneas distintas",
-    "text": "¿A cuál enviarías tu CV hoy? La primera oferta pide documentar incidencias y escalar errores. La segunda pide llevar una cartera de clientes y presentar renovaciones. Si atendías tickets y reproducías fallos con el equipo técnico, cuenta un caso concreto en la primera. En la segunda, comprueba antes si la experiencia en renovaciones es imprescindible. Son dos ejemplos ficticios. He creado Matchply para hacer ese ejercicio con tus ofertas reales. Puedes comparar las dos en tu navegador y preparar una versión del CV gratis."
+    "title": "Un fallo de Safari y dos maneras de contarlo en tu CV",
+    "text": "Una clienta no puede descargar una factura en Safari. Reproduces el fallo, compruebas que en Chrome sí funciona, avisas al equipo y vuelves a probar la corrección. ¿Qué pondrías en tu CV?\n\nPara soporte, «Documenté la incidencia de facturación y expliqué a la clienta cómo descargar el documento».\n\nPara QA, «Reproduje el fallo en Safari, contrasté el resultado con Chrome y comprobé la corrección».\n\nEs un caso ficticio. Lo que cambia es el trabajo que haces visible. Si la oferta de QA pide automatización, esta prueba manual no acredita que sepas automatizar.\n\nSoy Ángel, creador de Matchply. Puedes comparar dos vacantes en tu navegador sin subir el CV y elegir por cuál empezar.",
+    "direct": "Una clienta no puede descargar una factura en Safari. Reproduces el fallo, compruebas que en Chrome sí funciona, avisas al equipo y vuelves a probar la corrección. ¿Qué pondrías en tu CV?\n\nPara soporte, «Documenté la incidencia de facturación y expliqué a la clienta cómo descargar el documento».\n\nPara QA, «Reproduje el fallo en Safari, contrasté el resultado con Chrome y comprobé la corrección».\n\nEs un caso ficticio. Lo que cambia es el trabajo que haces visible. Si la oferta de QA pide automatización, esta prueba manual no acredita que sepas automatizar.\n\nSoy Ángel, creador de Matchply. Elige una oferta real, pega el texto y revisa cómo quedaría tu CV para ese puesto. La primera descarga en PDF es gratis y no necesitas cuenta."
   },
   {
     "id": "femcoders",
@@ -40,7 +41,8 @@
     "via": "linkedin",
     "route": "Perfil propio. Compartir la ficha resuelta y medir la continuidad a la segunda candidatura.",
     "title": "Saber SQL puede significar dos cosas distintas",
-    "text": "Una vacante de analista pide explicar por qué bajan las ventas. Otra busca a alguien que evite duplicados al cargar pedidos. En las dos aparece SQL. Para la primera enseñaría una consulta y la decisión que permitió tomar. Para la segunda, una prueba que detecta un pedido repetido. ¿Qué prueba tienes tú? Soy el creador de Matchply y he preparado un comparador para decidir por qué oferta empezar. Funciona incluso con dos ejemplos si todavía no has elegido las tuyas."
+    "text": "En dos ofertas aparece SQL. Una pide explicar por qué han bajado las ventas y la otra busca detectar pedidos duplicados. ¿Usarías la misma frase en tu CV?\n\nPara análisis, «Comparé las ventas por canal y detecté que la caída se concentraba en la tienda online».\n\nPara calidad de datos, «Escribí una consulta que detectaba pedidos duplicados antes de cargar el informe».\n\nSon ejemplos ficticios. Elige un caso que hayas resuelto tú y piensa qué resultado podrías enseñar.\n\nSoy Ángel, creador de Matchply. Puedes comparar los requisitos de dos vacantes sin subir el CV y decidir qué trabajo destacar.",
+    "direct": "En dos ofertas aparece SQL. Una pide explicar por qué han bajado las ventas y la otra busca detectar pedidos duplicados. ¿Usarías la misma frase en tu CV?\n\nPara análisis, «Comparé las ventas por canal y detecté que la caída se concentraba en la tienda online».\n\nPara calidad de datos, «Escribí una consulta que detectaba pedidos duplicados antes de cargar el informe».\n\nSon ejemplos ficticios. Elige un caso que hayas resuelto tú y piensa qué resultado podrías enseñar.\n\nSoy Ángel, creador de Matchply. Prueba con una vacante de esta semana. Pega la descripción, revisa los cambios y descarga el primer PDF gratis."
   },
   {
     "id": "codemotion",
@@ -86,5 +88,32 @@
     "route": "Formulario de charlas del grupo. Verificar participación de la comunidad, modalidad y huso horario.",
     "title": "Cómo explicar tus pruebas de JavaScript en una postulación remota",
     "text": "Taller de 30 minutos con dos vacantes ficticias en español e inglés. Partimos de una prueba de una interfaz que falla con una conexión lenta. Cada asistente documentará la reproducción del problema, el cambio y su comprobación, y usará esos hechos para preparar dos versiones breves de su experiencia."
+  },
+  {
+    "id": "linkedin-proyectos",
+    "name": "LinkedIn del fundador · primer empleo",
+    "via": "linkedin",
+    "route": "Tercera semana. Caso ficticio para una persona con un proyecto académico. Si hubo taller, evitar repetir el mismo contenido.",
+    "title": "¿Qué pongo en el CV si el proyecto era de clase?",
+    "text": "«Hicimos una tienda online» dice poco sobre lo que hiciste tú.\n\nPrueba a completar tres frases. ¿Qué parte del proyecto era tuya? ¿Qué fallo encontraste? ¿Cómo comprobaste que estaba resuelto?\n\nUn ejemplo ficticio para frontend sería «Programé en React el filtro de precios de una tienda de clase». Para QA, «Probé qué ocurría al cambiar el precio máximo con el carrito abierto y documenté el fallo para el equipo».\n\nConserva el contexto académico. Cuenta solo lo que puedas explicar.\n\nSoy Ángel, creador de Matchply. Elige la oferta que te interesa y revisa cómo quedaría tu CV antes de descargar un PDF gratis.",
+    "direct": "«Hicimos una tienda online» dice poco sobre tu aportación. En un ejercicio de clase podrías haber creado los filtros o haber detectado que fallaban al modificar el precio máximo. ¿Qué hiciste tú y cómo lo comprobaste?\n\nMantén el contexto académico y cuenta lo que puedas defender. Soy Ángel, creador de Matchply. Puedes adaptar tu CV a una vacante y descargar el primer PDF gratis."
+  },
+  {
+    "id": "linkedin-versiones",
+    "name": "LinkedIn del fundador · continuidad",
+    "via": "linkedin",
+    "route": "Cuarta semana. Caso práctico de organización de candidaturas. Mantener el recurso útil por sí solo.",
+    "title": "Te llaman para una entrevista. ¿Qué CV recibieron?",
+    "text": "Antes de enviar una candidatura, anota el puesto, la empresa, la fecha y el nombre del archivo. Guarda una copia exacta del PDF junto a la descripción de la oferta. Si te llaman la semana que viene, abre ambos documentos y prepara un ejemplo para cada requisito importante.\n\nPara la siguiente oferta, vuelve al original. Así evitas arrastrar el nombre de otra empresa o una frase que servía para un puesto distinto.\n\nSoy Ángel, creador de Matchply. La versión gratuita permite empezar con dos adaptaciones. Pro puede compensarte si necesitas conservar más o analizar varias ofertas juntas. Prueba la primera con una vacante real.",
+    "direct": "¿Qué CV recibió la empresa que acaba de llamarte? Guarda una copia del PDF junto al puesto, la fecha y el anuncio. Antes de la entrevista, revisa qué experiencia destacaste. Al preparar la siguiente candidatura, vuelve al original.\n\nSoy Ángel, creador de Matchply. Puedes probarlo gratis con una oferta real. Pro puede compensarte cuando quieras gestionar más versiones y comparar varias ofertas en lote."
+  },
+  {
+    "id": "upct-2027",
+    "name": "SIPEM · Universidad Politécnica de Cartagena",
+    "via": "workshop",
+    "source": "https://sipem.upct.es/",
+    "route": "Exploración. Consultar al servicio de empleo si admite propuestas formativas para preparar el foro de los días 17 y 18 de febrero de 2027. El formulario para empresas que contratan no es un canal de promoción. No reservar estand, plazas ni presupuesto. Si no hay vía formativa o la fecha ha pasado, descartar.",
+    "title": "Antes del foro de empleo, una práctica de ingeniería para dos vacantes",
+    "text": "¿Admitís propuestas para preparar las entrevistas del foro? Propongo un ejercicio de 25 minutos con una práctica ficticia de sensores, una oferta de desarrollo y otra de control de calidad. Cada participante elegirá una evidencia técnica, escribirá una frase para el CV y ensayará una respuesta breve. Se puede hacer en papel, sin compartir datos del alumnado."
   }
 ]

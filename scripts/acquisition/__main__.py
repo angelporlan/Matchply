@@ -12,6 +12,7 @@ from contextlib import closing
 from pathlib import Path
 
 from .history import MADRID, read_snapshot
+from .cycle import run_cycle
 from .gmail import Gmail, GmailError, inbox_url, review, send_one
 from .ledger import Ledger
 from .panel import CHANNELS, STATES, advance, channels, report
@@ -32,6 +33,7 @@ def main():
     commands = parser.add_subparsers(dest="action")
     commands.add_parser("estado", help="Ver el histórico, la cola y el cupo de Madrid")
     commands.add_parser("informe", help="Preparar archivos para el visor de captación")
+    commands.add_parser("ciclo", help="Verificar enlaces públicos, revisar la bandeja si hay API y preparar el panel")
     commands.add_parser("canales", help="Consultar oportunidades de distribución")
     channel = commands.add_parser("canal", help="Registrar un cambio en una propuesta o publicación")
     channel.add_argument("id", choices=CHANNELS)
@@ -58,6 +60,9 @@ def main():
             ledger.import_history(read_snapshot(args.file))
         elif args.action == "informe":
             answer = report(ledger, now)
+        elif args.action == "ciclo":
+            check = run_cycle(ledger)
+            answer = report(ledger, dt.datetime.now(MADRID), check)
         elif args.action == "canales":
             answer = channels(ledger)
         elif args.action == "canal":

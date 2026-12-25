@@ -27,6 +27,7 @@
     "gtm:run": "tsx scripts/gtm-run.ts",
     "captacion": "python3 -m scripts.acquisition",
     "captacion:panel": "tsx scripts/acquisition-panel.ts",
+    "captacion:ciclo": "tsx scripts/acquisition-panel.ts --ciclo",
     "test:captacion": "python3 -m unittest discover -s scripts/acquisition -p 'test_*.py'",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",

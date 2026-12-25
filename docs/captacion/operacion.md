@@ -4,10 +4,11 @@
 
 ## Abrir el ciclo
 
-En el proyecto de Matchply, ejecutar **Captación · Panel y Excel** o invocar `$matchply-captacion`. En una copia nueva con las dependencias del repositorio y Python 3.9 o posterior con zonas horarias, la skill se puede instalar con `ln -s ../../docs/captacion/matchply-captacion .agents/skills/matchply-captacion` si la carpeta de destino aún no existe y el directorio padre está creado. El registro de este Mac se comparte entre las ejecuciones del mismo usuario. No usar varias máquinas de envío.
+En el proyecto de Matchply, ejecutar **Captación · Ciclo comercial** o invocar `$matchply-captacion`. En una copia nueva con las dependencias del repositorio y Python 3.9 o posterior con zonas horarias, la skill se puede instalar con `ln -s ../../docs/captacion/matchply-captacion .agents/skills/matchply-captacion` si la carpeta de destino aún no existe y el directorio padre está creado. El registro de este Mac se comparte entre las ejecuciones del mismo usuario. No usar varias máquinas de envío.
 
 | Acción de T3 | Equivalente en la raíz del proyecto | Resultado |
 | --- | --- | --- |
+| Ciclo comercial | `npm run -s captacion:ciclo` | Verifica los enlaces públicos, revisa las solicitudes si hay acceso de API, carga el cupo y genera panel, borradores, oportunidades y CSV en el visor |
 | Panel y Excel | `npm run -s captacion:panel` | Nueva ejecución en el visor local, cola de solicitudes, oportunidades y CSV con separador punto y coma y UTF-8 |
 | Solicitudes de Gmail | `npm run -s captacion -- bandeja --abrir-si-falta-api` | Con API, revisa y prepara borradores locales. Sin API, abre la búsqueda de la guía en Chrome en macOS |
 | Propuestas y publicaciones | `npm run -s captacion -- canales` | Lista las piezas, su vía de presentación y el estado actual |
@@ -16,6 +17,8 @@ En el proyecto de Matchply, ejecutar **Captación · Panel y Excel** o invocar `
 | Pruebas sin envíos | `npm run -s test:captacion` | Usa Excel, Gmail y SQLite de prueba |
 
 Todos los controles son puntuales. Ninguno envía mensajes, programa una tarea o cambia el estado de Openbot. Comprobar si el flujo antiguo sigue actuando antes de utilizar una salida. Para el relevo, coordinar su pausa, conciliar el último Excel y los hilos abiertos, y comprobar que T3 es el único emisor. El registro local desconoce las acciones posteriores de otros sistemas hasta que se concilian. Un límite de volumen no protege frente a quejas ni garantiza la entrega.
+
+El ciclo comprueba dos rutas públicas fijas de Matchply, sin cookies ni datos de los contactos. Reconoce la entrada a la prueba sin seguir la redirección que crea al invitado. Si el comparador no responde con los campos de los dos anuncios, prepara publicaciones para la prueba directa. Si la prueba tampoco está disponible, retira los enlaces y los textos de respuesta del informe. Estas comprobaciones no sustituyen el ensayo de la descarga ni la comprobación del buzón. Sin API, el panel incluye un enlace a la búsqueda exacta en Gmail. La acción **Panel y Excel** funciona sin conexión.
 
 ## Registro y exclusiones
 
@@ -76,4 +79,6 @@ Tras actuar, ejecutar `npm run -s captacion -- resultado ID sent` con `{"receipt
 
 ## Revisión semanal
 
-Consultar en administración los hitos por canal y la cohorte de cuentas. Separar visitantes, eventos, personas, pruebas con tarjeta y facturas pagadas. Guardar los agregados en un informe privado. Cada informe adicional se abre con `npm run -s gtm:run -- start --bot "Captación T3" --title "Revisión semanal"`, se escribe en la carpeta devuelta y se cierra con `npm run -s gtm:run -- finish --run ID --status completed --summary "Conclusión"`. El panel normal ya lo hace por sí solo. No sobrescribir informes anteriores ni subir `docs/gtm` a Git.
+En `/admin/traffic`, usar las cuentas de los últimos 30 días para revisar el piloto y las de 90 días para incluir el histórico reciente. El filtro de tráfico tiene su propio periodo. El indicador semanal solo incluye cuentas que ya dispusieron de siete días desde la primera adaptación, aunque adaptasen como invitadas. Cuenta las que conservan al menos dos fichas creadas antes de ese plazo y al menos una creada desde la adaptación. No prueba un regreso en otro día. Un guion en un evento del canal indica un dato ausente.
+
+Separar visitantes, eventos, personas, pruebas con tarjeta y facturas pagadas. Guardar los agregados en un informe privado. Cada informe adicional se abre con `npm run -s gtm:run -- start --bot "Captación T3" --title "Revisión semanal"`, se escribe en la carpeta devuelta y se cierra con `npm run -s gtm:run -- finish --run ID --status completed --summary "Conclusión"`. El panel normal ya lo hace por sí solo. No sobrescribir informes anteriores ni subir `docs/gtm` a Git.

@@ -6,7 +6,8 @@ import { createGtmRun, finishGtmRun } from '../src/lib/gtm-runner';
 async function main() {
   // Runs contain local customer references. Never publish them or inherit permissive defaults.
   process.umask(0o077);
-  const output = execFileSync('python3', ['-m', 'scripts.acquisition', 'informe'], {
+  const command = process.argv.includes('--ciclo') ? 'ciclo' : 'informe';
+  const output = execFileSync('python3', ['-m', 'scripts.acquisition', command], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit'],
     maxBuffer: 8 * 1024 * 1024,
