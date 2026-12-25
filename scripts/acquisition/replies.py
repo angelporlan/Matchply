@@ -32,6 +32,36 @@ COPY = {
         "Ángel · Matchply\nThis is a one-off reply. You can opt out by replying “stop”."
     ),
 }
+GUIDE = {
+    "es": (
+        "Tu guía para elegir entre dos ofertas\n\n"
+        "1. Separa en cada oferta los requisitos imprescindibles de los que solo suman puntos.\n"
+        "2. Escribe una prueba por requisito. Por ejemplo, «automaticé el informe de ventas con SQL». "
+        "Si no tienes un ejemplo, deja ese punto pendiente.\n"
+        "3. Comprueba los requisitos que descartan una opción, como horario o ubicación. "
+        "Empieza por la oferta en la que puedas demostrar mejor lo imprescindible.\n\n"
+        "Aquí tienes el enlace que pediste. Pega tu CV y esa oferta para revisar los cambios y descargar "
+        "un PDF sin cuenta ni tarjeta.\nhttps://matchply.com/try?via=capter\n\n"
+        "Para la segunda, guarda tu versión y usa «Adaptar a otra oferta» con el original.\n\n"
+        "Ángel · Matchply\nEste es el único correo de la guía. Puedes responder «baja» en este hilo."
+    ),
+    "en": (
+        "Your guide to choosing between two jobs\n\n"
+        "1. Separate each job’s requirements from its nice-to-haves.\n"
+        "2. Write down one example per requirement, such as “I automated the sales report with SQL.” "
+        "Leave gaps blank.\n"
+        "3. Check deal breakers such as location or working hours. Start with the role for which "
+        "you can show the strongest evidence of the essentials.\n\n"
+        "Here’s the link you requested. Paste your resume and that job, review the edits and download "
+        "one PDF without an account or a card.\nhttps://matchply.com/try?via=capter\n\n"
+        "Save that version and reuse your original resume for the second job.\n\n"
+        "Ángel · Matchply\nThis guide is a one-off email. Reply “stop” to opt out."
+    ),
+}
+
+
+def reply_body(mailbox, language):
+    return (GUIDE if mailbox == "support" else COPY)[language]
 
 
 def timestamp(value):
@@ -111,7 +141,7 @@ def stage(ledger, data, now):
             ledger.db.execute("INSERT INTO request VALUES(?,?,?,?,?,'draft',?,NULL)",
                               (contact, proof, received.isoformat(), data["mailbox"], language, now.isoformat()))
             ledger.record(contact, "draft", now)
-    return {"contact": contact, "state": "draft", "body": COPY[language]}
+    return {"contact": contact, "state": "draft", "body": reply_body(data["mailbox"], language)}
 
 
 def reserve(ledger, contact, data, now):
@@ -127,7 +157,7 @@ def reserve(ledger, contact, data, now):
         if result.rowcount != 1:
             raise ValueError("Petición distinta, retenida o ya tramitada. No repetir.")
         ledger.record(contact, "reserved", now)
-    return {"contact": contact, "state": "reserved", "body": COPY[language]}
+    return {"contact": contact, "state": "reserved", "body": reply_body(data["mailbox"], language)}
 
 
 def settle(ledger, contact, outcome, now, receipt=None):

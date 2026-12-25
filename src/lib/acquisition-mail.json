@@ -1,0 +1,11 @@
+{
+  "to": "matchplyapp@gmail.com",
+  "es": {
+    "subject": "Matchply - Dos ofertas",
+    "body": "Quiero recibir el enlace y la guía de Matchply para comparar dos ofertas en un único correo."
+  },
+  "en": {
+    "subject": "Matchply - Two jobs",
+    "body": "Please send me the link and the Matchply guide to comparing two jobs in a single email."
+  }
+}

@@ -10,6 +10,7 @@ from contextlib import closing
 from pathlib import Path
 
 from .history import MADRID, read_snapshot
+from .gmail import Gmail, GmailError, review, send_one
 from .ledger import Ledger
 from .replies import reserve, settle, stage, suppress
 
@@ -35,6 +36,10 @@ def main():
     result.add_argument("outcome", choices=("sent", "unknown", "closed", "external"))
     commands.add_parser("excluir", help="Registrar baja, rechazo, queja o rebote (JSON por stdin)")
     commands.add_parser("pausar", help="Detener las reservas")
+    commands.add_parser("bandeja", help="Revisar las peticiones de guía en Gmail, sin enviar")
+    send = commands.add_parser("responder", help="Responder una petición de guía por su ID en Gmail")
+    send.add_argument("contact")
+    send.add_argument("--autorizar-envio", action="store_true", required=True)
     commands.add_parser("reanudar", help="Retirar la pausa local tras revisar la causa")
     args = parser.parse_args()
     now = dt.datetime.now(MADRID)
@@ -44,6 +49,10 @@ def main():
             ledger.import_history(read_snapshot(args.file))
         elif args.action == "borrador":
             answer = stage(ledger, input_data(), now)
+        elif args.action == "bandeja":
+            answer = review(ledger, Gmail())
+        elif args.action == "responder":
+            answer = send_one(ledger, Gmail(), args.contact)
         elif args.action == "reservar":
             answer = reserve(ledger, args.contact, input_data(), now)
         elif args.action == "resultado":
@@ -61,6 +70,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except GmailError as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, sqlite3.Error, zipfile.BadZipFile, ET.ParseError) as error:
         # Never echo third-party rows, paths or SQLite messages.
         print(str(error) if type(error) is ValueError else
