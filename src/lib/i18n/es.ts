@@ -192,6 +192,7 @@ const es = {
     },
     try: {
       entry: {
+        review: 'Revisar la oferta',
         title: 'Adapta tu CV a una oferta',
         subtitle: 'Pega tu currículum, o sube el PDF, y la descripción del puesto. Verás los cambios y podrás descargar el PDF.',
         cvLabel: 'Tu CV',
@@ -1503,7 +1504,7 @@ const es = {
         saving: 'Guardando cambios...',
         error: 'Error de conexión',
       },
-      repeatOffer: { title: 'Adaptar a otra oferta', help: 'Reutilizaremos tu CV original. Añade el enlace o pega la descripción de la nueva oferta.', missingBase: 'El CV original ya no está disponible. Elige o importa un CV base en el panel.' },
+      repeatOffer: { second: 'Revisar la segunda oferta', review: 'Revisa la segunda oferta antes de adaptarla. Usaremos el CV original y mantendremos la primera versión.', title: 'Adaptar a otra oferta', help: 'Reutilizaremos tu CV original. Añade el enlace o pega la descripción de la nueva oferta.', missingBase: 'El CV original ya no está disponible. Elige o importa un CV base en el panel.' },
       aiModal: {
         title: 'Optimización Inteligente por IA',
         subtitle: 'Adaptaremos una copia de este currículum para que coincida con los requisitos exactos de la oferta.',

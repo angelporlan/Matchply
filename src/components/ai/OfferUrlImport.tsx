@@ -20,13 +20,17 @@ export default function OfferUrlImport({ value, onChange, disabled = false, exte
   const id = useId();
   const [url, setUrl] = useState(value?.url || initialUrl);
   const { stage, error, reset, read, clearError } = useOfferLink();
-  const [manual, setManual] = useState(false);
-  const [manualText, setManualText] = useState('');
+  const [manual, setManual] = useState(value?.sourceMethod === 'manual' && !value.url);
+  const [manualText, setManualText] = useState(manual ? value?.jobDescription ?? '' : '');
   const manualInput = useRef<HTMLTextAreaElement>(null);
   const manualReported = useRef<'success' | 'failed' | null>(null);
   const observing = stage !== null;
 
-  useEffect(() => { if (manual) manualInput.current?.focus(); }, [manual]);
+  const previousManual = useRef(manual);
+  useEffect(() => {
+    if (manual && !previousManual.current) manualInput.current?.focus();
+    previousManual.current = manual;
+  }, [manual]);
 
   const changeUrl = (next: string) => {
     reset();

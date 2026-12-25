@@ -67,8 +67,9 @@ export function createUmamiClient(input: {
   const channelKey = 'matchply:trial-channel';
   function channelMilestone(stage: typeof CHANNEL_STAGES[number]) {
     if (!allowed()) return;
-    if (stage === 'trial_started') {
-      channel = readChannel(input.page().via);
+    const comparison = stage.startsWith('comparison_') || stage === 'guide_mail_opened';
+    if (stage === 'trial_started' || comparison) {
+      channel = readChannel(input.page().via) ?? (comparison ? 'compare' : null);
       try { input.storage()?.setItem(channelKey, channel ?? ''); } catch { /* Keep in memory. */ }
     } else if (!channel) {
       try { channel = readChannel(input.storage()?.getItem(channelKey)); } catch { return; }

@@ -5,7 +5,7 @@ import { db } from '@/db';
 import { cvs, jobOffers } from '@/db/schema';
 import { getDashboardViewer } from '@/lib/session';
 import { resolveTryGate } from '@/lib/try-entry';
-import { readChannel } from '@/lib/acquisition';
+import { comparisonLanguage, readChannel } from '@/lib/acquisition';
 import TryEntry from './TryEntry';
 
 export default async function TryPage({ searchParams }: { searchParams?: { via?: string | string[]; capture?: string } }) {
@@ -23,12 +23,16 @@ export default async function TryPage({ searchParams }: { searchParams?: { via?:
   }
 
   const gate = resolveTryGate({ hasViewer: Boolean(viewer), cvCount, offerCount });
+  const comparison = comparisonLanguage(searchParams?.capture);
   if (gate.kind === 'redirect') {
     if (gate.href === '/dashboard' && searchParams?.capture === 'linkedin') redirect('/dashboard/applications');
+    if (gate.href === '/dashboard' && comparison) redirect('/dashboard/applications?capture=compare');
     const channel = readChannel(searchParams?.via);
-    redirect(!viewer && channel ? `${gate.href}&via=${channel}` : gate.href);
+    const via = channel ? `&via=${channel}` : '';
+    const capture = comparison ? `&capture=compare-${comparison}` : '';
+    redirect(!viewer ? `${gate.href}${via}${capture}` : gate.href);
   }
-  return <TryEntry extensionStoreUrl={chromeExtensionStoreUrl(process.env.CHROME_EXTENSION_STORE_URL)} />;
+  return <TryEntry fromComparison={Boolean(comparison)} extensionStoreUrl={chromeExtensionStoreUrl(process.env.CHROME_EXTENSION_STORE_URL)} />;
 }
 
 export const dynamic = 'force-dynamic';

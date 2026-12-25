@@ -61,7 +61,7 @@ const es = {
       'Búsqueda IA de ofertas',
       'Empresas y contactos',
       'Sin inventar experiencia',
-      'Listo en 60 segundos',
+      'Compara dos ofertas sin subir tu CV',
     ],
   },
   pillarTailor: {
@@ -73,8 +73,8 @@ const es = {
     badge: 'Revisado · Sin datos inventados',
     fileName: 'cv-stripe-backend-engineer.pdf',
     modes: ['Fiel', 'Equilibrado', 'Máximo matching'],
-    removedLine: 'Responsable del desarrollo de servicios backend y bases de datos.',
-    addedLine: 'Diseñé APIs en Go y PostgreSQL para pagos de alta disponibilidad (+38 % throughput).',
+    removedLine: 'Trabajé en la API de pagos con Go y escribí consultas en PostgreSQL.',
+    addedLine: 'Desarrollé en Go la API de pagos y escribí sus consultas en PostgreSQL.',
     actions: ['Aplicar', 'Editar', 'Comparar', 'PDF A4', 'Guardar'],
     renames: [
       { old: 'cv-generico-2026.pdf', next: 'cv-stripe-backend-engineer.pdf' },
@@ -252,10 +252,10 @@ const es = {
       },
       {
         id: 'matching',
-        title: 'Scoring y lotes de ofertas',
-        description: 'Mide tu encaje individual o evalúa hasta {proBatch} vacantes por lote en PRO.',
-        action: 'Ver cómo funciona',
-        href: '#pricing',
+        title: 'Compara dos ofertas',
+        description: 'Elige qué requisitos puedes demostrar antes de adaptar tu CV. Con PRO puedes analizar hasta {proBatch} ofertas por lote.',
+        action: 'Comparar sin subir el CV',
+        href: '/comparar-ofertas',
       },
       {
         id: 'extension',
@@ -484,7 +484,7 @@ const en: typeof es = {
       'AI job discovery',
       'Companies & contacts CRM',
       'Zero invented claims',
-      'Ready in 60 seconds',
+      'Compare two jobs before uploading a resume',
     ],
   },
   pillarTailor: {
@@ -496,8 +496,8 @@ const en: typeof es = {
     badge: 'Reviewed · Facts preserved',
     fileName: 'resume-stripe-backend-engineer.pdf',
     modes: ['Honest', 'Balanced', 'Max match'],
-    removedLine: 'Worked on backend services and database queries.',
-    addedLine: 'Built high-availability Go & PostgreSQL payment APIs (+38% throughput).',
+    removedLine: 'Worked on the payments API in Go and wrote PostgreSQL queries.',
+    addedLine: 'Wrote PostgreSQL queries and contributed to the payments API in Go.',
     actions: ['Apply', 'Edit', 'Compare', 'A4 PDF', 'Save'],
     renames: [
       { old: 'generic-resume-2026.pdf', next: 'resume-stripe-backend-engineer.pdf' },
@@ -675,10 +675,10 @@ const en: typeof es = {
       },
       {
         id: 'matching',
-        title: 'Fit scoring & batches',
-        description: 'Score one role or evaluate up to {proBatch} jobs in a single PRO batch.',
-        action: 'See how it works',
-        href: '#pricing',
+        title: 'Compare two jobs',
+        description: 'Decide which requirements you can demonstrate before tailoring your resume. PRO can assess up to {proBatch} jobs per batch.',
+        action: 'Compare without a resume',
+        href: '/compare-jobs',
       },
       {
         id: 'extension',

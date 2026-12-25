@@ -192,6 +192,7 @@ const en = {
     },
     try: {
       entry: {
+        review: 'Review the job',
         title: 'Tailor your resume to a job',
         subtitle: 'Paste your resume, or upload the PDF, and the job description. You will see the changes and can download the PDF.',
         cvLabel: 'Your resume',
@@ -1455,7 +1456,7 @@ const en = {
         saving: 'Saving changes...',
         error: 'Connection error',
       },
-      repeatOffer: { title: 'Tailor to another job', help: 'We will reuse your original resume. Add the link or paste the new job description.', missingBase: 'The original resume is no longer available. Choose or import a base resume in your dashboard.' },
+      repeatOffer: { second: 'Review the second job', review: 'Review the second job before tailoring. We will use the original resume and keep the first version.', title: 'Tailor to another job', help: 'We will reuse your original resume. Add the link or paste the new job description.', missingBase: 'The original resume is no longer available. Choose or import a base resume in your dashboard.' },
       aiModal: {
         title: 'Smart AI Optimization',
         subtitle: 'We will adapt a copy of this resume to match the exact requirements of the job offer.',

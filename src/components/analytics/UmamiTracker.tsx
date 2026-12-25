@@ -24,7 +24,7 @@ function browserClient() {
     client = createUmamiClient({
       page: () => ({
         pathname: window.location.pathname,
-        via: new URLSearchParams(window.location.search).get('via'),
+        via: trialChannel(),
         title: document.title,
         referrer: document.referrer,
         doNotTrack: isUmamiDoNotTrack(navigator.doNotTrack) || isUmamiDoNotTrack(window.doNotTrack)
@@ -37,6 +37,11 @@ function browserClient() {
     });
   }
   return client;
+}
+
+function trialChannel() {
+  const values = new URLSearchParams(window.location.search).getAll('via');
+  return values.length === 1 ? values[0] : null;
 }
 
 export function trackUmamiConversion(event: UmamiConversionEvent, data?: FunnelData, dedupeKey?: string) {
