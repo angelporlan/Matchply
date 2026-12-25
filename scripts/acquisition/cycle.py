@@ -4,7 +4,8 @@ from __future__ import annotations
 import http.client
 import os
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, urlsplit
 
 from .gmail import Gmail, GmailError, inbox_url, review
 
@@ -32,16 +33,38 @@ def fetch_public(path):
         conn.close()
 
 
+class TrialPage(HTMLParser):
+    """Only trust the redirect that the browser would take, never a URL inside JS or fallback copy."""
+    def __init__(self):
+        super().__init__()
+        self.destinations = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "meta" and (attributes.get("http-equiv") or "").lower() == "refresh":
+            _, _, location = (attributes.get("content") or "").partition(";url=")
+            self.destinations.append(location)
+
+
+def guest_redirect(location):
+    try:
+        dest = urlsplit(location)
+        return ((dest.scheme, dest.netloc) in {("", ""), ("https", DOMAIN)} and dest.path == "/api/guest"
+                and not dest.fragment and not location.startswith("//")
+                and parse_qs(dest.query, keep_blank_values=True, strict_parsing=True)
+                == {"redirect": ["/try"], "via": ["linkedin"]})
+    except ValueError:
+        return False
+
+
 def check_links(fetch=fetch_public):
     status, location, page = fetch(TRIAL)
-    # Next may stream NEXT_REDIRECT inside an HTTP 200 instead of setting Location.
-    trial = status == 200 and "/api/guest?redirect=/try" in page and "via=linkedin" in page
-    if status in {302, 303, 307, 308}:
-        try:
-            dest = urlsplit(location)
-            trial = (dest.scheme, dest.netloc) in {("", ""), ("https", DOMAIN)} and dest.path == "/api/guest" and "via=linkedin" in dest.query.split("&")
-        except ValueError:
-            trial = False
+    trial = status in {302, 303, 307, 308} and guest_redirect(location)
+    # Next can stream a refresh meta element in an HTTP 200 instead of setting Location.
+    if status == 200:
+        trial_page = TrialPage()
+        trial_page.feed(page)
+        trial = len(trial_page.destinations) == 1 and guest_redirect(trial_page.destinations[0])
     if not trial:
         return False, False
     status, _, page = fetch(COMPARISON)
@@ -58,8 +81,8 @@ def run_cycle(ledger, fetch=fetch_public, gmail=Gmail):
     else:
         try:
             result = review(ledger, gmail())
-            inbox = (f'Bandeja de la guía · {len(result["drafts"])} borradores comprobados y '
-                     f'{result["check_manually"]} hilos por revisar. Comprobar bajas y rebotes antes de actuar.')
+            inbox = (f'Bandeja de la guía · Borradores verificados {len(result["drafts"])} · '
+                     f'Hilos por revisar {result["check_manually"]}. Comprobar bajas y rebotes antes de actuar.')
         except (GmailError, KeyError, TypeError, ValueError, AttributeError):
             inbox = "Revisión incompleta. Conservar reservas y comprobar la bandeja antes de actuar. " + manual
     return Check(trial, comparison, inbox)

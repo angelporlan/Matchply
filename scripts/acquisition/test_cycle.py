@@ -13,7 +13,7 @@ from scripts.acquisition.test_gmail import Inbox
 from scripts.acquisition.test_history import book, row, NOW
 from scripts.acquisition.test_replies import evidence
 
-TRIAL_PAGE = '<meta content="0;url=/api/guest?redirect=/try&amp;via=linkedin">'
+TRIAL_PAGE = '<meta http-equiv="refresh" content="1;url=/api/guest?redirect=/try&amp;via=linkedin">'
 COMPARISON_PAGE = '<textarea id="job-a"></textarea><textarea id="job-b"></textarea><input id="job-terms">'
 
 
@@ -32,6 +32,16 @@ class CycleTest(unittest.TestCase):
         self.assertEqual(check_links(lambda _: (307, "https://other.invalid/api/guest?via=linkedin", "")), (False, False))
         self.assertEqual(check_links(lambda _: (200, "", "error")), (False, False))
         self.assertEqual(check_links(lambda _: (503, "", TRIAL_PAGE)), (False, False))
+
+    def test_trial_requires_a_single_attributed_redirect_to_the_trial(self):
+        for bad in ("/api/guest?via=linkedin", "/api/guest?redirect=/login&via=linkedin",
+                    "/api/guest?redirect=/try&via=linkedin&via=other", "//other.invalid/api/guest?redirect=/try&via=linkedin"):
+            self.assertEqual(check_links(lambda _: (307, bad, "")), (False, False))
+        for bad in (TRIAL_PAGE * 2, "<script>" + TRIAL_PAGE + "</script>",
+                    TRIAL_PAGE.replace("/api/guest", "https://other.invalid/api/guest")):
+            self.assertEqual(check_links(lambda _: (200, "", bad)), (False, False))
+        self.assertEqual(check_links(lambda _: (307, "https://matchply.com/api/guest?via=linkedin&redirect=%2Ftry", "")),
+                         (True, False))
 
     def test_distribution_never_advertises_an_unavailable_tool(self):
         with tempfile.TemporaryDirectory() as home, closing(Ledger(Path(home))) as store:
@@ -64,7 +74,7 @@ class CycleTest(unittest.TestCase):
                 read.side_effect = lambda ledger, api: review(ledger, api, lambda: NOW)
                 result = run_cycle(store, page, lambda: inbox)
                 self.assertEqual(store.status(NOW)["totals"], {"draft": 1})
-                self.assertIn("1 borradores", result.inbox)
+                self.assertIn("Borradores verificados 1", result.inbox)
                 inbox.profile = "wrong@example.org"
                 failed = run_cycle(store, page, lambda: inbox)
                 self.assertIn("incompleta", failed.inbox)
