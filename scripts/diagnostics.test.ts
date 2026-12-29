@@ -5,7 +5,7 @@ import { createErrorRecorder } from '@/lib/error-event-buffer';
 import { middleware } from '@/middleware';
 import { NextRequest } from 'next/server';
 
-test('diagnostic payloads cannot store exception text, private URLs or forged header context', () => {
+test('diagnostic payloads cannot store exception text, private URLs or forged header context', async () => {
   const values = errorEventValues({ requestId: 'test-request-one', event: 'safe_event', code: 'SQL private', route: '/editor/private-email?token=secret', source: 'browser', message: 'CV private' } as never);
   assert.deepEqual(values, { requestId: 'test-request-one', event: 'safe_event', code: 'UNEXPECTED_ERROR', route: '/editor/:cvId', source: 'browser' });
   assert.equal(parseClientError({ code: 'UNEXPECTED_ERROR', step: 'page', message: 'private' }), null);
@@ -13,7 +13,7 @@ test('diagnostic payloads cannot store exception text, private URLs or forged he
   assert.equal(parseClientError({ code: 'UNEXPECTED_ERROR', step: 'private data' }), null);
   assert.equal(errorEventValues({ requestId: '\nprivate' }), null);
   assert.equal(diagnosticRoute('/api/cv/secret-cv-id/photo?content=private'), '/api/cv/:id/:action');
-  const response = middleware(new NextRequest('http://localhost/editor/private-title', { headers: { 'x-request-id': 'x'.repeat(1000), 'x-matchply-route': '/forged-private' } }));
+  const response = await middleware(new NextRequest('http://localhost/editor/private-title', { headers: { 'x-request-id': 'x'.repeat(1000), 'x-matchply-route': '/forged-private' } }));
   assert.match(response.headers.get('x-request-id')!, /^[a-f0-9-]{36}$/);
   assert.equal(response.headers.get('x-middleware-request-x-matchply-route'), '/editor/:cvId');
 });

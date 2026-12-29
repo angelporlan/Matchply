@@ -8,6 +8,9 @@ const nextConfig = {
     optimizePackageImports: ['lucide-react'],
   },
   env: {
+    MATCHPLY_GATE_DIGEST: process.env.MATCHPLY_PRIVATE_BUILD === '1'
+      ? process.env.PREVIEW_AUTH_SHA256 || 'locked'
+      : '',
     AI_PROMPT_DEBUG: process.env.AI_PROMPT_DEBUG || process.env.AI_PROMPTS_DEBUG || process.env.NEXT_PUBLIC_AI_PROMPT_DEBUG || process.env.NEXT_PUBLIC_AI_PROMPTS_DEBUG || '',
     AI_PROMPTS_DEBUG: process.env.AI_PROMPTS_DEBUG || process.env.AI_PROMPT_DEBUG || process.env.NEXT_PUBLIC_AI_PROMPTS_DEBUG || process.env.NEXT_PUBLIC_AI_PROMPT_DEBUG || '',
   },

@@ -3,12 +3,12 @@
   "env": { "preview": {}, "production": {} },
   "deploy": {
     "install": "npm ci --no-audit --no-fund",
-    "build": "npm run build:amplify",
+    "build": "MATCHPLY_PRIVATE_BUILD=1 npm run build:amplify",
     "output_directory": ".amplify"
   },
   "backend": {
     "auth": {
-      "appName": "matchply-aws-trial",
+      "appName": "Matchply",
       "emailAndPassword": { "enabled": false }
     }
   }

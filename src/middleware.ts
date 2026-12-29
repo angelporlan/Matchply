@@ -16,9 +16,26 @@ import {
   serializeLandingExperimentVariant,
 } from '@/lib/landing-experiment';
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
+  const digest = process.env.MATCHPLY_GATE_DIGEST;
+  if (digest) {
+    const authorization = request.headers.get('authorization') || '';
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(authorization));
+    const actual = Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, '0')).join('');
+    if (!authorization.startsWith('Basic ') || actual !== digest) {
+      return new NextResponse('Private Matchply preview', {
+        status: 401,
+        headers: {
+          'WWW-Authenticate': 'Basic realm="Matchply preview"',
+          'Cache-Control': 'private, no-store',
+          'X-Robots-Tag': 'noindex, nofollow',
+        },
+      });
+    }
+  }
   const requestId = validRequestId(request.headers.get('x-request-id')) || crypto.randomUUID();
   const requestHeaders = new Headers(request.headers);
+  if (digest) requestHeaders.delete('authorization');
   requestHeaders.set('x-request-id', requestId);
   requestHeaders.set('x-matchply-route', diagnosticRoute(request.nextUrl.pathname));
   requestHeaders.delete('x-matchply-blog-language');
@@ -50,6 +67,10 @@ export function middleware(request: NextRequest) {
   const response = NextResponse.next({
     request: { headers: requestHeaders },
   });
+  if (digest) {
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    response.headers.set('Cache-Control', 'private, no-store');
+  }
   response.headers.set('x-request-id', requestId);
   if (newAssignment) {
     response.cookies.set(LANDING_EXPERIMENT_COOKIE_NAME, newAssignment, {
