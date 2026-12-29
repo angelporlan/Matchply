@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
-  outputFileTracingIncludes: { '/*': ['./src/assets/fonts/**/*', './dist/workers/pdf-worker.js', './node_modules/pdfkit/js/data/**/*'] },
+  outputFileTracingIncludes: { '/*': ['./src/assets/fonts/**/*', './dist/workers/pdf-worker.js', './node_modules/pdfkit/js/data/**/*', './node_modules/pdfjs-dist/build/pdf.worker.min.mjs'] },
   serverExternalPackages: ['pdfkit'],
   experimental: {
     middlewareClientMaxBodySize: '17mb',
