@@ -1,0 +1,15 @@
+{
+  "name": "matchply-aws-trial",
+  "env": { "preview": {}, "production": {} },
+  "deploy": {
+    "install": "npm ci --no-audit --no-fund",
+    "build": "npm run build:amplify",
+    "output_directory": ".amplify"
+  },
+  "backend": {
+    "auth": {
+      "appName": "matchply-aws-trial",
+      "emailAndPassword": { "enabled": false }
+    }
+  }
+}

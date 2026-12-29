@@ -63,3 +63,6 @@ docs/gtm/
 /.amplify/
 /.open-next/
 /.aws-sam/
+
+/.secrets/
+/amplify.local.json

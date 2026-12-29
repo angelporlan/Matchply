@@ -5,10 +5,14 @@ Parameters:
     Type: String
   ArtifactKey:
     Type: String
-  DatabaseUrl:
+  BranchArn:
     Type: String
-    NoEcho: true
-    AllowedPattern: 'postgres(ql)?://.+'
+    AllowedPattern: 'arn:aws:amplifygen3:[a-z0-9-]+:[0-9]{12}:app/[^/]+/environment/preview/branch/[^/]+'
+  DatabaseHost:
+    Type: String
+    AllowedPattern: '[a-z0-9-]+[.]db[.]amplify[.]app'
+  DatabaseName:
+    Type: String
   WebRoleName:
     Type: String
   ResearchEnabled:
@@ -54,6 +58,12 @@ Resources:
             Version: '2012-10-17'
             Statement:
               - Effect: Allow
+                Action: amplifygen3:Connect
+                Resource: !Ref BranchArn
+              - Effect: Allow
+                Action: signin:CreateOAuth2Token
+                Resource: 'arn:aws:signin:*:*:service-principal/amplifygen3.amazonaws.com'
+              - Effect: Allow
                 Action: ['sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:GetQueueAttributes', 'sqs:SendMessage']
                 Resource: !GetAtt Wakeups.Arn
               - Effect: Allow
@@ -79,7 +89,10 @@ Resources:
       Environment:
         Variables:
           NODE_ENV: production
-          DATABASE_URL: !Ref DatabaseUrl
+          AMPLIFY_BACKEND_BRANCH_ARN: !Ref BranchArn
+          AMPLIFY_DATABASE_HOST: !Ref DatabaseHost
+          AMPLIFY_DATABASE_PORT: '5432'
+          AMPLIFY_DATABASE_NAME: !Ref DatabaseName
           DATABASE_POOL_MAX: '4'
           DATABASE_STATEMENT_TIMEOUT_MS: '180000'
           MATCHPLY_WORKER_QUEUE_URL: !Ref Wakeups
