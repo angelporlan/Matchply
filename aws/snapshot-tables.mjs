@@ -1,0 +1,6 @@
+export const tables = `user user_avatar cv cv_photo cv_optimization cv_variant company company_icon user_company
+job_offer cv_export cv_export_data application_event application_answer application_form profile_evidence
+person person_avatar person_company person_offer person_thread person_import person_message person_ai_result
+company_note application_view job_research_run job_research_agent_run job_research_source research_quota_period
+prompt ai_runtime_config ai_runtime_config_history ai_job ai_run_stat ai_request_usage plan_config
+plan_config_history usage_period usage_operation usage_item cv_plan_selection monetization_assignment monetization_event`.split(/\s+/);

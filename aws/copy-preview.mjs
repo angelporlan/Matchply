@@ -1,3 +1,4 @@
+import { tables } from './snapshot-tables.mjs';
 // Stream a consistent snapshot between two *different* databases, never to disk.
 // Run only after enabling private access and migrating the empty preview.
 import pg from 'pg';
@@ -11,12 +12,6 @@ if (target.hostname !== PREVIEW_HOST || (local(target) && !target.pathname.endsW
     (target.host === source.host && target.pathname === source.pathname)) {
   throw Error('Expected separate verified preview and read-only source');
 }
-const tables = `user user_avatar cv cv_photo cv_optimization cv_variant company company_icon user_company
-job_offer cv_export cv_export_data application_event application_answer application_form profile_evidence
-person person_avatar person_company person_offer person_thread person_import person_message person_ai_result
-company_note application_view job_research_run job_research_agent_run job_research_source research_quota_period
-prompt ai_runtime_config ai_runtime_config_history ai_job ai_run_stat ai_request_usage plan_config
-plan_config_history usage_period usage_operation usage_item cv_plan_selection monetization_assignment monetization_event`.split(/\s+/);
 const input = new pg.Client({ connectionString: SOURCE_READ_URL, application_name: 'matchply-preview-reader' });
 // The CLI can emit libpq's sslrootcert=system. Node uses its trust store instead.
 if (!local(target)) target.searchParams.delete('sslrootcert');
