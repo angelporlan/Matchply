@@ -13,8 +13,6 @@ Parameters:
     AllowedPattern: '[a-z0-9-]+[.]db[.]amplify[.]app'
   DatabaseName:
     Type: String
-  WebRoleName:
-    Type: String
   ResearchEnabled:
     Type: String
     AllowedValues: ['true', 'false']
@@ -32,17 +30,37 @@ Resources:
       RedrivePolicy:
         deadLetterTargetArn: !GetAtt DeadLetters.Arn
         maxReceiveCount: 3
-  Sender:
-    Type: AWS::IAM::Policy
+  PreviewWeb:
+    Type: AWS::IAM::Role
     Properties:
-      PolicyName: !Sub '${AWS::StackName}-send'
-      Roles: [!Ref WebRoleName]
-      PolicyDocument:
+      AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
           - Effect: Allow
-            Action: sqs:SendMessage
-            Resource: !GetAtt Wakeups.Arn
+            Principal: {Service: amplifygen3.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnEquals:
+                aws:SourceArn: !Select [0, !Split ['/branch/', !Ref BranchArn]]
+      Policies:
+        - PolicyName: PreviewOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt Wakeups.Arn
+              - Effect: Allow
+                Action: amplifygen3:Connect
+                Resource: !Ref BranchArn
+              - Effect: Allow
+                Action: signin:CreateOAuth2Token
+                Resource: 'arn:aws:signin:*:*:service-principal/amplifygen3.amazonaws.com'
+              - Effect: Allow
+                Action: ['logs:CreateLogStream', 'logs:PutLogEvents']
+                Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/amplifygen3/matchply-aws-trial/preview/*'
   WorkerRole:
     Type: AWS::IAM::Role
     Properties:
@@ -121,3 +139,5 @@ Resources:
 Outputs:
   QueueUrl:
     Value: !Ref Wakeups
+  PreviewRole:
+    Value: !GetAtt PreviewWeb.Arn
