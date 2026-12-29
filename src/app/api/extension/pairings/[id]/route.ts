@@ -5,7 +5,8 @@ import { requireAccountContext } from '@/lib/request-context';
 import { createAuditLog } from '@/lib/audit';
 import { deleteRevokedExtensionInstallation, ExtensionAuthError, revealExtensionInstallationToken, revokeExtensionInstallation } from '@/lib/extension-auth';
 
-export async function GET(_req: Request, { params }: { params: { id: string } }) {
+export async function GET(_req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   let user: { id: string; email: string | null };
   try {
     const ctx = await requireAccountContext();
@@ -25,7 +26,8 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: { id: string } }) {
+export async function DELETE(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   let user: { id: string; email: string | null };
   try {
     const ctx = await requireAccountContext();

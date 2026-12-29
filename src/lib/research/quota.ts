@@ -1,3 +1,4 @@
+import { wakeWorker } from '@/lib/worker-wakeup';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
@@ -14,7 +15,7 @@ export async function reserveResearchQuota(userId: string, jobOfferId: string, t
   await requireUserFeature(userId, 'deepResearch');
   const periodStart = utcMonthStart(), now = new Date();
   try {
-    return await db.transaction(async tx => {
+    return await db.transaction<QuotaReservation>(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`research:${userId}:${jobOfferId}`}))`);
       const [existing] = await tx.select().from(jobResearchRuns).where(and(eq(jobResearchRuns.userId, userId), eq(jobResearchRuns.jobOfferId, jobOfferId), eq(jobResearchRuns.quotaPeriodStart, periodStart))).limit(1);
       if (existing) return { accepted: existing.status !== 'quota_exceeded', status: existing.status as ResearchStatus, run: existing, alreadyExists: true };
@@ -24,7 +25,7 @@ export async function reserveResearchQuota(userId: string, jobOfferId: string, t
         status: 'queued', trigger, attempt: 0, quotaPeriodStart: periodStart, nextAttemptAt: now, createdAt: now, updatedAt: now,
       }).returning();
       return { accepted: true, status: 'queued', run, alreadyExists: false };
-    });
+    }).then(wakeWorker);
   } catch (error) {
     if (error instanceof UsageError && error.code === 'QUOTA_EXCEEDED') return { accepted: false, status: 'quota_exceeded', run: null, alreadyExists: false };
     throw error;

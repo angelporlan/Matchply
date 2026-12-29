@@ -5,16 +5,18 @@ import { createAuditLog } from '@/lib/audit';
 
 const APPLICATION_MAX_BYTES = 220_000;
 
-type Context = { params: { id: string } };
+type Context = { params: Promise<{ id: string }> };
 
-export async function GET(req: NextRequest, { params }: Context) {
+export async function GET(req: NextRequest, props: Context) {
+  const params = await props.params;
   return handleAgent(req, 'applications:read', async (auth) => {
     const data = await getAgentApplication(auth.userId, params.id);
     return { data };
   }, { read: true });
 }
 
-export async function PATCH(req: NextRequest, { params }: Context) {
+export async function PATCH(req: NextRequest, props: Context) {
+  const params = await props.params;
   return handleAgent(req, 'applications:write', async (auth) => {
     const body = await readAgentBody(req, APPLICATION_MAX_BYTES);
     const result = await updateAgentApplication(auth.userId, params.id, body);
@@ -29,7 +31,8 @@ export async function PATCH(req: NextRequest, { params }: Context) {
   });
 }
 
-export async function DELETE(req: NextRequest, { params }: Context) {
+export async function DELETE(req: NextRequest, props: Context) {
+  const params = await props.params;
   return handleAgent(req, 'applications:write', async (auth) => {
     const result = await deleteAgentApplication(auth.userId, params.id);
     await createAuditLog('agent_application_deleted', auth.userId, auth.email, {

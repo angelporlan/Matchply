@@ -1,7 +1,7 @@
 import { db } from '@/db';
 import { auditLogs, cvs, cvOptimizations, aiJobs, jobOffers, users } from '@/db/schema';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import { cookies } from 'next/headers';
+import { cookies, type UnsafeUnwrappedCookies } from 'next/headers';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { sessionUserWithGuestColumns } from '@/lib/job-offer-queries';
 import { requestCache } from '@/lib/request-cache';
@@ -40,11 +40,11 @@ function hashGuestToken(token: string) {
 }
 
 function getGuestTokenFromCookie() {
-  return cookies().get(GUEST_COOKIE_NAME)?.value || null;
+  return (cookies() as unknown as UnsafeUnwrappedCookies).get(GUEST_COOKIE_NAME)?.value || null;
 }
 
 function setGuestCookie(token: string) {
-  cookies().set(GUEST_COOKIE_NAME, token, {
+  (cookies() as unknown as UnsafeUnwrappedCookies).set(GUEST_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
@@ -54,7 +54,7 @@ function setGuestCookie(token: string) {
 }
 
 export function clearGuestCookie() {
-  cookies().delete(GUEST_COOKIE_NAME);
+  (cookies() as unknown as UnsafeUnwrappedCookies).delete(GUEST_COOKIE_NAME);
 }
 
 /** Guest row for the dashboard shell. Null when the cookie is missing or expired. */

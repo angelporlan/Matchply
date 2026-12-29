@@ -14,10 +14,11 @@ import { timed } from '@/lib/logger';
 import { chromeExtensionStoreUrl } from '@/lib/chrome-extension-store';
 
 interface ApplicationsPageProps {
-  searchParams?: { layout?: string; view?: string; company?: string };
+  searchParams?: Promise<{ layout?: string; view?: string; company?: string }>;
 }
 
-export default async function ApplicationsPage({ searchParams }: ApplicationsPageProps) {
+export default async function ApplicationsPage(props: ApplicationsPageProps) {
+  const searchParams = await props.searchParams;
   const viewer = await getDashboardViewer();
   if (!viewer) {
     redirect('/login');
@@ -35,7 +36,7 @@ export default async function ApplicationsPage({ searchParams }: ApplicationsPag
     redirect(query ? `/dashboard/applications?${query}` : '/dashboard/applications');
   }
 
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
   const cookieView = cookieStore.get('applications_view')?.value;
 
   const [userCvs, viewRows, companies] = await timed('nav_queries', { route: '/dashboard/applications', phase: 'aux' }, () =>

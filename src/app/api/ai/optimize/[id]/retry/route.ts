@@ -6,8 +6,9 @@ import { retryCvOptimization } from '@/lib/cv-optimization/service';
 import { isOptimizeModeId, type OptimizeModeId } from '@/lib/optimize-modes';
 import { log } from '@/lib/logger';
 export const dynamic = 'force-dynamic';
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
-  const limited = checkProductIp(req, 'optimize'); if (limited) return limited;
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
+  const limited = checkProductIp(req, 'optimize');if (limited) return limited;
   try {
     const actor = await getActor({ allowGuest: true });
     if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

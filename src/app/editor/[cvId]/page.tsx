@@ -14,13 +14,15 @@ import type { OptimizeJobPayload } from '@/lib/cv-optimization/types';
 import { getCvPhotoState } from '@/lib/cv-photo';
 
 interface EditorPageProps {
-  params: {
+  params: Promise<{
     cvId: string;
-  };
-  searchParams?: { offerId?: string };
+  }>;
+  searchParams?: Promise<{ offerId?: string }>;
 }
 
-export default async function EditorPage({ params, searchParams }: EditorPageProps) {
+export default async function EditorPage(props: EditorPageProps) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   let actor;
   try {
     actor = await getActor({ allowGuest: true });

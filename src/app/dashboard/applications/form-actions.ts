@@ -12,7 +12,7 @@ import { log } from '@/lib/logger';
 
 async function withApplicant<T>(work: (userId: string) => Promise<T>, policy: ProductRatePolicy = 'formAnswers') {
   try {
-    consumeProductIp({ headers: headers() }, policy);
+    consumeProductIp({ headers: await headers() }, policy);
     const ctx = await requireProductContext({ allowGuest: true, feature: 'applications' });
     const owner = ctx.effectiveUser!.id;
     consumeProductSession(owner, policy);
@@ -39,7 +39,7 @@ export async function getPublicFormQuestions(offerId: string, expectedUrl: strin
     if (!offer.url) throw new Error('FORM_NOT_PUBLIC');
     if (offer.url !== expectedUrl) throw new Error('FORM_CHANGED');
     const { questions, truncated } = await readPublicQuestions(offer.url);
-    return { ...await prepareApplicationForm(owner, offerId, questions, offer.url), truncated };
+    return { ...(await prepareApplicationForm(owner, offerId, questions, offer.url)), truncated };
   }, 'formRead');
 }
 

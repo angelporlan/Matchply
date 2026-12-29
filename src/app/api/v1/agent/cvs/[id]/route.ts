@@ -7,16 +7,18 @@ import { createAuditLog } from '@/lib/audit';
 
 const CV_MAX_BYTES = 450_000;
 
-type Context = { params: { id: string } };
+type Context = { params: Promise<{ id: string }> };
 
-export async function GET(req: NextRequest, { params }: Context) {
+export async function GET(req: NextRequest, props: Context) {
+  const params = await props.params;
   return handleAgent(req, 'cv:read', async (auth) => {
     const data = await getAgentCv(auth.userId, params.id);
     return { data };
   }, { read: true });
 }
 
-export async function PUT(req: NextRequest, { params }: Context) {
+export async function PUT(req: NextRequest, props: Context) {
+  const params = await props.params;
   return handleAgent(req, 'cv:write', async (auth) => {
     const body = await readAgentBody(req, CV_MAX_BYTES);
     const pdf = requestsCvLayout(req.nextUrl.searchParams, body) ? await import('@/lib/agent-api/cv-pdf') : null;
@@ -40,7 +42,8 @@ export async function PUT(req: NextRequest, { params }: Context) {
   });
 }
 
-export async function DELETE(req: NextRequest, { params }: Context) {
+export async function DELETE(req: NextRequest, props: Context) {
+  const params = await props.params;
   return handleAgent(req, 'cv:write', async (auth) => {
     const data = await deleteAgentCv(auth.userId, params.id);
     revalidatePath('/dashboard');

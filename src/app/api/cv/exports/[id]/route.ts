@@ -6,7 +6,8 @@ import { getOwnedPdfExport, pdfExportResponse } from '@/lib/cv-export';
 import { requireProductContext } from '@/lib/request-context';
 import { log } from '@/lib/logger';
 
-export async function GET(_request: Request, { params }: { params: { id: string } }) {
+export async function GET(_request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const ctx = await requireProductContext({ allowGuest: true });
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(params.id)) return new Response(null, { status: 404 });
@@ -19,7 +20,8 @@ export async function GET(_request: Request, { params }: { params: { id: string 
     return pdfExportResponse(document);
   } catch (error) { log({ event: 'cv_export_read_failed', level: 'warn', error }); return new Response(null, { status: 403 }); }
 }
-export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const ctx = await requireProductContext({ allowGuest: true });
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(params.id)) return new Response(null, { status: 404 });

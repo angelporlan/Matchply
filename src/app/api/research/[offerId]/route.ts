@@ -30,7 +30,8 @@ async function currentUser() {
   return ctx.effectiveUser ? { id: ctx.effectiveUser.id, email: ctx.effectiveUser.email || null, ctx } : null;
 }
 
-export async function GET(_req: Request, { params }: { params: { offerId: string } }) {
+export async function GET(_req: Request, props: { params: Promise<{ offerId: string }> }) {
+  const params = await props.params;
   try {
     const user = await currentUser();
     if (!user) return NextResponse.json(publicErrorBody('AUTH_REQUIRED'), { status: 401 });
@@ -45,8 +46,9 @@ export async function GET(_req: Request, { params }: { params: { offerId: string
   }
 }
 
-export async function POST(req: Request, { params }: { params: { offerId: string } }) {
-  const limited = checkProductIp(req, 'research'); if (limited) return limited;
+export async function POST(req: Request, props: { params: Promise<{ offerId: string }> }) {
+  const params = await props.params;
+  const limited = checkProductIp(req, 'research');if (limited) return limited;
   try {
     const user = await currentUser();
     if (!user) return NextResponse.json(publicErrorBody('AUTH_REQUIRED'), { status: 401 });

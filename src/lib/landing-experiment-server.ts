@@ -11,7 +11,7 @@ import {
 /** Shared by the landing SSR and the persistent analytics chrome. */
 export async function readLandingExperiment() {
   const ctx = await getRequestContext();
-  const requestHeaders = headers();
+  const requestHeaders = await headers();
   const enabled = isUmamiCollectionEnabled() && Boolean(process.env.NEXT_PUBLIC_UMAMI_SCRIPT_URL)
     && !isUmamiDoNotTrack(requestHeaders.get('dnt'))
     && ctx.realUser?.role !== 'admin' && !ctx.impersonation && !ctx.impersonationInvalid;
@@ -20,6 +20,6 @@ export async function readLandingExperiment() {
     // assign (middleware) or expose (the beacon requires a visible, hydrated page).
     enabled,
     headerValue: requestHeaders.get(LANDING_EXPERIMENT_HEADER_NAME),
-    cookieValue: cookies().get(LANDING_EXPERIMENT_COOKIE_NAME)?.value,
+    cookieValue: (await cookies()).get(LANDING_EXPERIMENT_COOKIE_NAME)?.value,
   });
 }

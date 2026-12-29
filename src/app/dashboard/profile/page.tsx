@@ -13,11 +13,12 @@ import {
 
 const VALID_TABS: SettingsTab[] = ['profile', 'integrations', 'account'];
 
-export default async function ProfileSettingsPage({
-  searchParams,
-}: {
-  searchParams?: { tab?: string };
-}) {
+export default async function ProfileSettingsPage(
+  props: {
+    searchParams?: Promise<{ tab?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const viewer = await getDashboardViewer();
   if (viewer?.isGuest) redirect('/dashboard');
 

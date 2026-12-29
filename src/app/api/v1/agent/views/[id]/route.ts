@@ -4,13 +4,15 @@ import { deleteAgentView, getAgentView, updateAgentView } from '@/lib/agent-api/
 import { createAuditLog } from '@/lib/audit';
 
 const MAX_BYTES = 64_000;
-type Context = { params: { id: string } };
+type Context = { params: Promise<{ id: string }> };
 
-export async function GET(req: NextRequest, { params }: Context) {
+export async function GET(req: NextRequest, props: Context) {
+  const params = await props.params;
   return handleAgent(req, 'views:read', async (auth) => getAgentView(auth.userId, params.id), { read: true });
 }
 
-export async function PATCH(req: NextRequest, { params }: Context) {
+export async function PATCH(req: NextRequest, props: Context) {
+  const params = await props.params;
   return handleAgent(req, 'views:write', async (auth) => {
     const body = await readAgentBody(req, MAX_BYTES);
     const result = await updateAgentView(auth.userId, params.id, body);
@@ -24,7 +26,8 @@ export async function PATCH(req: NextRequest, { params }: Context) {
   });
 }
 
-export async function DELETE(req: NextRequest, { params }: Context) {
+export async function DELETE(req: NextRequest, props: Context) {
+  const params = await props.params;
   return handleAgent(req, 'views:write', async (auth) => {
     const result = await deleteAgentView(auth.userId, params.id);
     await createAuditLog('agent_view_deleted', auth.userId, auth.email, {

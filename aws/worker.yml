@@ -1,0 +1,110 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Matchply isolated preview queue and bounded workers
+Parameters:
+  ArtifactBucket:
+    Type: String
+  ArtifactKey:
+    Type: String
+  DatabaseUrl:
+    Type: String
+    NoEcho: true
+    AllowedPattern: 'postgres(ql)?://.+'
+  WebRoleName:
+    Type: String
+  ResearchEnabled:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+Resources:
+  DeadLetters:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+  Wakeups:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 5400
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetters.Arn
+        maxReceiveCount: 3
+  Sender:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: !Sub '${AWS::StackName}-send'
+      Roles: [!Ref WebRoleName]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sqs:SendMessage
+            Resource: !GetAtt Wakeups.Arn
+  WorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: queue
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ['sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:GetQueueAttributes', 'sqs:SendMessage']
+                Resource: !GetAtt Wakeups.Arn
+              - Effect: Allow
+                Action: ['logs:CreateLogStream', 'logs:PutLogEvents']
+                Resource: !GetAtt WorkerLogs.Arn
+  WorkerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-worker'
+      RetentionInDays: 7
+  Worker:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-worker'
+      Runtime: nodejs22.x
+      Handler: index.handler
+      Role: !GetAtt WorkerRole.Arn
+      Code:
+        S3Bucket: !Ref ArtifactBucket
+        S3Key: !Ref ArtifactKey
+      Timeout: 900
+      MemorySize: 1024
+      Environment:
+        Variables:
+          NODE_ENV: production
+          DATABASE_URL: !Ref DatabaseUrl
+          DATABASE_POOL_MAX: '4'
+          DATABASE_STATEMENT_TIMEOUT_MS: '180000'
+          MATCHPLY_WORKER_QUEUE_URL: !Ref Wakeups
+          RESEARCH_PIPELINE_ENABLED: !Ref ResearchEnabled
+  Trigger:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      BatchSize: 1
+      ScalingConfig: {MaximumConcurrency: 2}
+      EventSourceArn: !GetAtt Wakeups.Arn
+      FunctionName: !Ref Worker
+  Recovery:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: rate(2 hours)
+      Targets:
+        - Arn: !GetAtt Worker.Arn
+          Id: Recover
+  AllowRecovery:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Worker
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt Recovery.Arn
+Outputs:
+  QueueUrl:
+    Value: !Ref Wakeups

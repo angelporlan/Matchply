@@ -12,13 +12,15 @@ import { listCompanyLookups } from '@/lib/company-service';
 import { getDashboardViewer } from '@/lib/session';
 
 interface OfferPageProps {
-  searchParams?: { continue?: string; matchJob?: string };
-  params: {
+  searchParams?: Promise<{ continue?: string; matchJob?: string }>;
+  params: Promise<{
     id: string;
-  };
+  }>;
 }
 
-export default async function OfferDetailsPage({ params, searchParams }: OfferPageProps) {
+export default async function OfferDetailsPage(props: OfferPageProps) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const viewer = await getDashboardViewer();
   if (!viewer) {
     redirect(`/login?next=${encodeURIComponent(`/dashboard/applications/offer/${params.id}${searchParams?.continue === '1' ? '?continue=1' : ''}`)}`);

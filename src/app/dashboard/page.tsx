@@ -12,7 +12,10 @@ import DashboardClient from './DashboardClient';
 import { publicOptimizeModes } from '@/lib/optimize-modes';
 import { timed } from '@/lib/logger';
 
-export default async function DashboardPage({ searchParams }: { searchParams?: { offerId?: string; importCv?: string; importReturn?: string } }) {
+export default async function DashboardPage(
+  props: { searchParams?: Promise<{ offerId?: string; importCv?: string; importReturn?: string }> }
+) {
+  const searchParams = await props.searchParams;
   const viewer = await getDashboardViewer();
   if (!viewer) {
     redirect(`/login?next=${encodeURIComponent('/dashboard' + (searchParams?.importCv === '1' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(searchParams.offerId || '') ? `?importCv=1&offerId=${searchParams.offerId}` : ''))}`);

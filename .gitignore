@@ -59,3 +59,7 @@ docs/gtm/
 
 # video
 /video
+
+/.amplify/
+/.open-next/
+/.aws-sam/

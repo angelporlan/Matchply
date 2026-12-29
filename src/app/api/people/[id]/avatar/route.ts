@@ -10,7 +10,8 @@ import { log } from '@/lib/logger';
 import { AccountSuspendedError, ActorEpochMismatchError, ImpersonationEndedError, SupportActionBlockedError } from '@/lib/request-errors';
 
 export const dynamic = 'force-dynamic';
-export async function GET(request: Request, { params }: { params: { id: string } }) {
+export async function GET(request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const ctx = await requireProductContext({ allowGuest: true, feature: 'networking' });
     const avatar = await getPersonAvatar(ctx.effectiveUser!.id, params.id);
@@ -43,8 +44,9 @@ async function readUpload(request: Request) {
   } finally { await reader.cancel().catch(() => {}); }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
-  const limited = checkProductIp(req, 'personPhoto'); if (limited) return limited;
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
+  const limited = checkProductIp(req, 'personPhoto');if (limited) return limited;
   const json = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
   try {
     const ctx = await requireProductContext({ allowGuest: true, feature: 'networking' }); assertMutableActor(ctx);

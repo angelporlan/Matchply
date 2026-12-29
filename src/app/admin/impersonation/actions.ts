@@ -1,7 +1,7 @@
 'use server';
 
 import { eq } from 'drizzle-orm';
-import { cookies } from 'next/headers';
+import { cookies, type UnsafeUnwrappedCookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { db } from '@/db';
 import { supportSessions, users } from '@/db/schema';
@@ -18,7 +18,7 @@ import { requireAdminContext, auditActorFields, getRequestContext } from '@/lib/
 import { SupportActionBlockedError } from '@/lib/request-errors';
 
 function setSupportCookie(token: string) {
-  cookies().set(SUPPORT_COOKIE_NAME, token, {
+  (cookies() as unknown as UnsafeUnwrappedCookies).set(SUPPORT_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
@@ -28,7 +28,7 @@ function setSupportCookie(token: string) {
 }
 
 function clearSupportCookie() {
-  cookies().delete(SUPPORT_COOKIE_NAME);
+  (cookies() as unknown as UnsafeUnwrappedCookies).delete(SUPPORT_COOKIE_NAME);
 }
 
 export async function startImpersonationAction(targetUserId: string, reason: string) {
@@ -87,7 +87,7 @@ export async function startImpersonationAction(targetUserId: string, reason: str
 export async function stopImpersonationAction() {
   const ctx = await getRequestContext();
   if (!ctx.realUser) throw new SupportActionBlockedError();
-  const token = cookies().get(SUPPORT_COOKIE_NAME)?.value;
+  const token = (await cookies()).get(SUPPORT_COOKIE_NAME)?.value;
   if (token) {
     const [session] = await db.select().from(supportSessions).where(eq(supportSessions.tokenHash, sha256Hex(token))).limit(1);
     if (session && session.actorUserId === ctx.realUser.id) {

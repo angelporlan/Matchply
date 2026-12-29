@@ -7,7 +7,8 @@ import { getPerson, listThreads, personLinks } from '@/lib/people/service';
 import { PeopleError } from '@/lib/people/types';
 import PersonDetail from '@/components/people/PersonDetail';
 export const dynamic = 'force-dynamic';
-export default async function PersonPage({ params }: { params: { id: string } }) {
+export default async function PersonPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const viewer = await getDashboardViewer();
   if (!viewer) redirect('/login');
   const u = viewer.user.id;

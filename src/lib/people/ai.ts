@@ -1,3 +1,4 @@
+import { wakeWorker } from '@/lib/worker-wakeup';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { aiJobs, jobOffers, people, personAiResults, personImports, personThreads, users, type AiJob } from '@/db/schema';
@@ -103,7 +104,7 @@ export async function enqueueNetworking(userId: string, payload: NetworkingPaylo
     const operation = await reserveUsage(tx, userId, { bucket: 'general', requestId: payload.requestId, action: `networking:${payload.action}`, input: payload, jobId });
     const [job] = await tx.insert(aiJobs).values({ id: jobId, usageOperationId: operation.id, userId, initiatedByUserId, kind: 'networking', payload, resolvedAiConfig: config, status: 'queued', nextAttemptAt: new Date() }).returning();
     return job;
-  });
+  }).then(wakeWorker);
 }
 export async function processNetworking(job: AiJob, signal: AbortSignal) {
   const payload = job.payload as NetworkingPayload;

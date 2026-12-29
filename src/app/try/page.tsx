@@ -4,7 +4,10 @@ import { getTryGate } from '@/lib/try-gate';
 import { comparisonLanguage, readChannel } from '@/lib/acquisition';
 import TryEntry from './TryEntry';
 
-export default async function TryPage({ searchParams }: { searchParams?: { via?: string | string[]; capture?: string } }) {
+export default async function TryPage(
+  props: { searchParams?: Promise<{ via?: string | string[]; capture?: string }> }
+) {
+  const searchParams = await props.searchParams;
   const gate = await getTryGate();
   const comparison = comparisonLanguage(searchParams?.capture);
   if (gate.kind === 'redirect') {

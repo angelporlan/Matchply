@@ -18,9 +18,12 @@ function AuditUser({ id, name, email }: {
   </div>;
 }
 
-export default async function AdminAuditPage({ searchParams }: {
-  searchParams?: Record<string, string | string[] | undefined>;
-}) {
+export default async function AdminAuditPage(
+  props: {
+    searchParams?: Promise<Record<string, string | string[] | undefined>>;
+  }
+) {
+  const searchParams = await props.searchParams;
   await requireAdminContext();
   const { language } = getServerTranslations();
   const en = language === 'en';

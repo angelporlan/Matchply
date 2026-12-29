@@ -3,9 +3,10 @@ import { deleteAgentCompanyNote } from '@/lib/agent-api/companies';
 import { handleAgent } from '@/lib/agent-api/http';
 import { createAuditLog } from '@/lib/audit';
 
-type Context = { params: { noteId: string } };
+type Context = { params: Promise<{ noteId: string }> };
 
-export async function DELETE(req: NextRequest, { params }: Context) {
+export async function DELETE(req: NextRequest, props: Context) {
+  const params = await props.params;
   return handleAgent(req, 'companies:write', async (auth) => {
     const result = await deleteAgentCompanyNote(auth.userId, params.noteId);
     await createAuditLog('agent_company_note_deleted', auth.userId, auth.email, {

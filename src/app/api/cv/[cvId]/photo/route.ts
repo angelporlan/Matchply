@@ -9,7 +9,7 @@ import { UsageError } from '@/lib/usage';
 import { log } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
-type Context = { params: { cvId: string } };
+type Context = { params: Promise<{ cvId: string }> };
 const json = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 function failure(error: unknown) {
   if (error instanceof UsageError) return json(error.toJSON(), error.status);
@@ -24,10 +24,10 @@ export async function GET(request: NextRequest, { params }: Context) {
   try {
     const actor = await getActor({ allowGuest: true });
     if (!actor) return json({ error: 'Unauthorized' }, 401);
-    if (!/^[\da-f-]{36}$/i.test(params.cvId)) return json({ error: 'CV_NOT_FOUND' }, 404);
-    const state = await getCvPhotoState(actor.userId, params.cvId);
+    if (!/^[\da-f-]{36}$/i.test((await params).cvId)) return json({ error: 'CV_NOT_FOUND' }, 404);
+    const state = await getCvPhotoState(actor.userId, (await params).cvId);
     if (request.nextUrl.searchParams.has('metadata')) return json(state);
-    const photo = state.enabled ? await resolveCvPhoto(actor.userId, params.cvId) : null;
+    const photo = state.enabled ? await resolveCvPhoto(actor.userId, (await params).cvId) : null;
     const version = request.nextUrl.searchParams.get('v');
     if (!photo || (version && version !== photo.hash)) return json({ error: 'PHOTO_MISSING' }, 404);
     return new NextResponse(Buffer.from(photo.bytes, 'base64'), { headers: { 'Content-Type': photo.mime, 'Content-Length': String(photo.byteSize), 'Cache-Control': 'private, no-store', Vary: 'Cookie', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" } });
@@ -54,12 +54,12 @@ async function mutate(request: NextRequest, { params }: Context, action: 'upload
     const protocol = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || request.nextUrl.protocol.slice(0, -1);
     const host = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || request.headers.get('host') || request.nextUrl.host;
     if (request.headers.get('origin') !== new URL(`${protocol}://${host}`).origin || (action !== 'reset' && !request.headers.get('content-type')?.startsWith('application/json'))) return json({ error: 'Forbidden' }, 403);
-    if (!/^[\da-f-]{36}$/i.test(params.cvId)) return json({ error: 'CV_NOT_FOUND' }, 404);
+    if (!/^[\da-f-]{36}$/i.test((await params).cvId)) return json({ error: 'CV_NOT_FOUND' }, 404);
     consumeProductSession(actor.userId, 'cvPhoto');
     const body = action === 'reset' ? null : await readBody(request);
-    const state = action === 'upload' ? await saveCvPhoto(actor.userId, params.cvId, body?.avatar)
-      : action === 'toggle' ? await setCvPhotoEnabled(actor.userId, params.cvId, body?.enabled) : await resetCvPhoto(actor.userId, params.cvId);
-    revalidatePath(`/editor/${params.cvId}`); revalidatePath('/dashboard');
+    const state = action === 'upload' ? await saveCvPhoto(actor.userId, (await params).cvId, body?.avatar)
+      : action === 'toggle' ? await setCvPhotoEnabled(actor.userId, (await params).cvId, body?.enabled) : await resetCvPhoto(actor.userId, (await params).cvId);
+    revalidatePath(`/editor/${(await params).cvId}`); revalidatePath('/dashboard');
     return json(state);
   } catch (error) { return failure(error); }
 }

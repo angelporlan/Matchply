@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { ArrowRight, ClipboardCheck, Link2, LockKeyhole, Mail } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -226,6 +227,6 @@ function Selection({ language, channel, startsTrial, values }: Props & { values:
     <p className="mt-4 text-sm leading-6 text-text-muted">{es
       ? 'Si gestionas varias candidaturas, Pro permite comparar ofertas en lote y conservar más versiones del CV.'
       : 'For multiple applications, Pro lets you compare jobs in batches and keep more resume versions.'}{' '}
-      <a href="/#pricing" className="font-semibold underline underline-offset-4">{es ? 'Ver planes y precios' : 'View plans and pricing'}</a></p>
+      <Link href="/#pricing" className="font-semibold underline underline-offset-4">{es ? 'Ver planes y precios' : 'View plans and pricing'}</Link></p>
   </section>;
 }

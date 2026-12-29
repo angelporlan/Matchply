@@ -13,11 +13,12 @@ function delta(current: number | null, previous: number | null) {
   return Math.round(((current - previous) / previous) * 100);
 }
 
-export default async function AdminTrafficPage({
-  searchParams,
-}: {
-  searchParams?: Record<string, string | string[] | undefined>;
-}) {
+export default async function AdminTrafficPage(
+  props: {
+    searchParams?: Promise<Record<string, string | string[] | undefined>>;
+  }
+) {
+  const searchParams = await props.searchParams;
   await requireAdminContext();
   const requested = searchParams?.period;
   const period: UmamiPeriod = requested === '24h' || requested === '30d' || requested === '12m' ? requested : '7d';

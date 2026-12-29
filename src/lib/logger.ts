@@ -1,4 +1,4 @@
-import { headers } from 'next/headers';
+import { headers, type UnsafeUnwrappedHeaders } from 'next/headers';
 import { getAiUsageContext } from './ai-usage-context';
 import { randomUUID } from 'node:crypto';
 import { validRequestId } from '@/lib/request-id';
@@ -28,7 +28,7 @@ export type LogFields = {
 
 function readRequestId() {
   try {
-    return validRequestId(headers().get('x-request-id'));
+    return validRequestId((headers() as unknown as UnsafeUnwrappedHeaders).get('x-request-id'));
   } catch {
     return undefined;
   }
@@ -52,7 +52,7 @@ export function log(fields: LogFields) {
   const traceId = readRequestId();
   const failed = level === 'error' || (level === 'warn' && error !== undefined);
   let route = diagnosticRoute(rest.route);
-  try { if (route === '/unknown') route = diagnosticRoute(headers().get('x-matchply-route')); } catch { /* worker */ }
+  try { if (route === '/unknown') route = diagnosticRoute((headers() as unknown as UnsafeUnwrappedHeaders).get('x-matchply-route')); } catch { /* worker */ }
   const payload = {
     ts: new Date().toISOString(),
     level,

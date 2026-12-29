@@ -1,6 +1,6 @@
 import { db } from '@/db';
 import { auditLogs } from '@/db/schema';
-import { headers } from 'next/headers';
+import { headers, type UnsafeUnwrappedHeaders } from 'next/headers';
 import { log } from '@/lib/logger';
 
 export type AuditCategory = 'ordinary' | 'admin';
@@ -22,7 +22,7 @@ function readHttpContext() {
   let userAgent: string | null = null;
   let requestId: string | null = null;
   try {
-    const headerList = headers();
+    const headerList = (headers() as unknown as UnsafeUnwrappedHeaders);
     userAgent = headerList.get('user-agent');
     requestId = headerList.get('x-request-id');
     const forwardedFor = headerList.get('x-forwarded-for');

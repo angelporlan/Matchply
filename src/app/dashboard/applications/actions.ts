@@ -201,7 +201,7 @@ export async function startOfferMatchAction(offerId: string, requestId: string) 
   try {
     const ctx = await requireApplicationContext();
     const userId = ctx.effectiveUser!.id;
-    consumeProductIp({ headers: headers() }, 'singleMatch');
+    consumeProductIp({ headers: await headers() }, 'singleMatch');
     consumeProductSession(userId, 'singleMatch');
     const [owned] = await db.select({ id: jobOffers.id }).from(jobOffers)
       .where(and(eq(jobOffers.id, offerId), eq(jobOffers.userId, userId))).limit(1);

@@ -9,9 +9,12 @@ import { getServerTranslations } from '@/lib/i18n/server';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AdminUsersPage({ searchParams }: {
-  searchParams?: Record<string, string | string[] | undefined>;
-}) {
+export default async function AdminUsersPage(
+  props: {
+    searchParams?: Promise<Record<string, string | string[] | undefined>>;
+  }
+) {
+  const searchParams = await props.searchParams;
   await requireAdminContext();
   const { language } = getServerTranslations();
   const en = language === 'en';

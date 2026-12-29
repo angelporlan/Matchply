@@ -1,4 +1,4 @@
-import { cookies } from 'next/headers';
+import { cookies, type UnsafeUnwrappedCookies } from 'next/headers';
 import type { Language } from './types';
 import es from './es';
 import en from './en';
@@ -6,7 +6,7 @@ import en from './en';
 const dictionaries = { es, en } as const;
 
 export function getServerTranslations() {
-  const cookieStore = cookies();
+  const cookieStore = (cookies() as unknown as UnsafeUnwrappedCookies);
   const cookieLang = cookieStore.get('lang')?.value;
   const language: Language = (cookieLang === 'es' || cookieLang === 'en') ? cookieLang : 'es';
   const dictionary = dictionaries[language];

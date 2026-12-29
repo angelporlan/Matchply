@@ -1,31 +1,13 @@
+import { processRun } from '@/workers/ai-run';
 import { cleanupPdfExports } from '@/lib/cv-export';
 import { cleanupProblemReports } from '@/lib/problem-reports';
 import { cleanupOperationalErrors } from '@/lib/error-events';
-import { processAiJob } from '@/lib/ai-jobs/process';
-import { claimNextAiJob, failAiJob, getAiJob } from '@/lib/ai-jobs/queue';
 import { reconcileUsage } from '@/lib/usage';
 import { log } from '@/lib/logger';
 import { createIdleBackoff, createWorkerShutdown } from '@/lib/worker-idle';
 
 const GLOBAL_CONCURRENCY = Math.max(1, Number(process.env.AI_GLOBAL_CONCURRENCY || 2));
 const ENABLED = process.env.AI_WORKER_ENABLED !== 'false';
-
-async function processRun() {
-  const job = await claimNextAiJob();
-  if (!job) return false;
-
-  log({ event: 'ai_job_claimed', jobId: job.id, kind: job.kind, attempt: job.attempt });
-  try {
-    await processAiJob(job);
-  } catch (error) {
-    const latest = await getAiJob(job.id);
-    if (latest && latest.status === 'running') {
-      await failAiJob(latest, error);
-    }
-    log({ event: 'ai_job_worker_error', level: 'error', jobId: job.id, error });
-  }
-  return true;
-}
 
 const shutdown = createWorkerShutdown();
 

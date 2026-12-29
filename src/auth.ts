@@ -6,7 +6,7 @@ import { users } from "./db/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { createAuditLog } from "@/lib/audit";
-import { cookies } from "next/headers";
+import { cookies, type UnsafeUnwrappedCookies } from "next/headers";
 import { consumeRateLimit, RateLimitError } from "@/lib/rate-limit";
 import { seedGoogleProfilePhoto } from '@/lib/avatar/profile';
 import { log } from '@/lib/logger';
@@ -91,7 +91,7 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
               method: "google_oauth"
             });
             try {
-              cookies().set('matchply_signup_completed', 'google', {
+              (cookies() as unknown as UnsafeUnwrappedCookies).set('matchply_signup_completed', 'google', {
                 path: '/',
                 maxAge: 10 * 60,
                 sameSite: 'lax',

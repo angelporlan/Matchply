@@ -1,3 +1,4 @@
+import { wakeWorker } from '@/lib/worker-wakeup';
 import { acceptsWorkplace, parseDiscoveryCriteria } from './criteria';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
@@ -69,7 +70,7 @@ export async function enqueueDiscovery(userId: string, payload: DiscoverOffersPa
       status: 'queued', nextAttemptAt: new Date(), result: initialDiscoveryProgress(payload.criteria),
     }).returning();
     return job;
-  });
+  }).then(wakeWorker);
 }
 
 export async function latestDiscovery(userId: string) {

@@ -23,7 +23,10 @@ function Pagination({ page, count, href }: { page: number; count: number; href: 
   </nav>;
 }
 
-export default async function AdminAiUsagePage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
+export default async function AdminAiUsagePage(
+  props: { searchParams: Promise<Record<string, string | string[] | undefined>> }
+) {
+  const searchParams = await props.searchParams;
   await requireAdminContext();
   const filters = parseUsageReportFilters(searchParams);
   const href = (changes: Record<string, string | number | undefined>) => {

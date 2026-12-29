@@ -29,7 +29,7 @@ export function isGtmViewerAvailable(hostHeader: string | null) {
 }
 
 export async function requireGtmPageAccess() {
-  if (!isGtmViewerAvailable(headers().get('host'))) notFound();
+  if (!isGtmViewerAvailable((await headers()).get('host'))) notFound();
 
   const context = await getRequestContext();
   if (!context.realUser) {

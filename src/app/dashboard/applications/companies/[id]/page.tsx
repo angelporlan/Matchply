@@ -14,10 +14,11 @@ import { applicationSummaryColumns } from '@/lib/job-offer-queries';
 import CompanyDetailClient from '@/components/companies/CompanyDetailClient';
 
 interface CompanyPageProps {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }
 
-export default async function CompanyDetailPage({ params }: CompanyPageProps) {
+export default async function CompanyDetailPage(props: CompanyPageProps) {
+  const params = await props.params;
   const viewer = await getDashboardViewer();
   if (!viewer) {
     redirect('/login');

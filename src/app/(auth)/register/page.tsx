@@ -7,7 +7,7 @@ import RegisterForm from './RegisterForm';
 
 export default async function RegisterPage() {
   const session = await auth();
-  const guestCookie = cookies().get(GUEST_COOKIE_NAME)?.value;
+  const guestCookie = (await cookies()).get(GUEST_COOKIE_NAME)?.value;
   const destination = coldRegisterDestination({
     hasSession: Boolean(session?.user),
     hasGuestCookie: Boolean(guestCookie),

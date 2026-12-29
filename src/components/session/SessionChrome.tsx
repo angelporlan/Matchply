@@ -16,7 +16,7 @@ export default async function SessionChrome({ children }: { children: React.Reac
   return (
     <>
       <ActorEpochGuard epoch={ctx.actorEpoch} />
-      <ErrorObserver requestId={headers().get('x-request-id') || undefined} />
+      <ErrorObserver requestId={(await headers()).get('x-request-id') || undefined} />
       {ctx.impersonation && ctx.effectiveUser && (
         <ImpersonationBanner
           targetName={ctx.effectiveUser.name}
@@ -25,7 +25,7 @@ export default async function SessionChrome({ children }: { children: React.Reac
         />
       )}
       <UmamiTracker
-        enabled={isUmamiCollectionEnabled() && !isUmamiDoNotTrack(headers().get('dnt'))}
+        enabled={isUmamiCollectionEnabled() && !isUmamiDoNotTrack((await headers()).get('dnt'))}
         websiteId={process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID || process.env.UMAMI_WEBSITE_ID || ''}
         scriptUrl={process.env.NEXT_PUBLIC_UMAMI_SCRIPT_URL || ''}
         impersonating={Boolean(ctx.impersonation)}

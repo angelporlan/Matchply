@@ -43,8 +43,8 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const cookieStore = cookies();
-  const cookieLang = headers().get('x-matchply-blog-language') || cookieStore.get('lang')?.value;
+  const cookieStore = await cookies();
+  const cookieLang = (await headers()).get('x-matchply-blog-language') || cookieStore.get('lang')?.value;
   const initialLanguage: Language = (cookieLang === 'es' || cookieLang === 'en') ? cookieLang : 'es';
 
   const isDebugEnabled = isAiPromptsDebugEnabled();

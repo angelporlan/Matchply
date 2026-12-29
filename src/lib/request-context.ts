@@ -1,5 +1,5 @@
 import { and, eq, isNull, gt } from 'drizzle-orm';
-import { cookies, headers } from 'next/headers';
+import { cookies, headers, type UnsafeUnwrappedCookies, type UnsafeUnwrappedHeaders } from 'next/headers';
 import { db } from '@/db';
 import { supportSessions, users } from '@/db/schema';
 import { sha256Hex } from '@/lib/crypto-hash';
@@ -65,7 +65,7 @@ async function loadUser(id: string): Promise<SessionUser | null> {
 
 function readSupportToken() {
   try {
-    return cookies().get(SUPPORT_COOKIE_NAME)?.value || null;
+    return (cookies() as unknown as UnsafeUnwrappedCookies).get(SUPPORT_COOKIE_NAME)?.value || null;
   } catch {
     return null;
   }
@@ -73,7 +73,7 @@ function readSupportToken() {
 
 function readSubmittedEpoch() {
   try {
-    return headers().get(ACTOR_EPOCH_HEADER);
+    return (headers() as unknown as UnsafeUnwrappedHeaders).get(ACTOR_EPOCH_HEADER);
   } catch {
     return null;
   }
@@ -81,7 +81,7 @@ function readSubmittedEpoch() {
 
 function clearSupportCookie() {
   try {
-    cookies().delete(SUPPORT_COOKIE_NAME);
+    (cookies() as unknown as UnsafeUnwrappedCookies).delete(SUPPORT_COOKIE_NAME);
   } catch {
     // RSC/read-only cookie store
   }
@@ -180,7 +180,7 @@ export async function requireProductContext(options: {
     if (ctx.effectiveUser.accountStatus === 'suspended' && !ctx.impersonation) {
       throw new AccountSuspendedError();
     }
-    if (options.feature && !await userPlanFeature(ctx.effectiveUser.id, options.feature)) {
+    if (options.feature && !(await userPlanFeature(ctx.effectiveUser.id, options.feature))) {
       throw new SubscriptionAccessError(options.feature);
     }
     return ctx;
@@ -189,7 +189,7 @@ export async function requireProductContext(options: {
   if (options.allowGuest) {
     const guest = await loadGuestSessionUser();
     if (guest) {
-      if (options.feature && !await userPlanFeature(guest.id, options.feature)) {
+      if (options.feature && !(await userPlanFeature(guest.id, options.feature))) {
         throw new SubscriptionAccessError(options.feature);
       }
       return {

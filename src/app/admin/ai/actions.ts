@@ -51,7 +51,7 @@ export async function testAiModelAction(provider: string, model: string) {
   const { admin } = await requireAdminContext();
   const started = Date.now();
   try {
-    consumeProductIp({ headers: headers() }, 'adminProbe');
+    consumeProductIp({ headers: await headers() }, 'adminProbe');
     consumeProductSession(admin.id, 'adminProbe');
     const text = await withAiUsageContext({ userId: admin.id, functionKey: 'admin_model_test' }, () => AIService.probeModel(provider, model));
     return {

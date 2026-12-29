@@ -6,7 +6,8 @@ import { userErrorMessage } from '@/lib/user-errors';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ErrorsPage({ searchParams }: { searchParams?: { requestId?: string; page?: string } }) {
+export default async function ErrorsPage(props: { searchParams?: Promise<{ requestId?: string; page?: string }> }) {
+  const searchParams = await props.searchParams;
   await requireAdminContext();
   const { language } = getServerTranslations();
   const en = language === 'en';

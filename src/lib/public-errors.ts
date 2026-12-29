@@ -5,13 +5,13 @@ import { SubscriptionAccessError } from '@/lib/permissions';
 import * as RequestErrors from '@/lib/request-errors';
 import { userError } from '@/lib/user-errors';
 import { AiProviderError } from '@/lib/ai-provider-errors';
-import { headers } from 'next/headers';
+import { headers, type UnsafeUnwrappedHeaders } from 'next/headers';
 import { validRequestId } from '@/lib/request-id';
 
 /** Server boundaries use trusted product errors only; arbitrary SDK status/details are private. */
 export function publicErrorBody(error: unknown, fallback = 'UNEXPECTED_ERROR') {
   let requestId: string | undefined;
-  try { requestId = validRequestId(headers().get('x-request-id')); } catch { /* outside HTTP */ }
+  try { requestId = validRequestId((headers() as unknown as UnsafeUnwrappedHeaders).get('x-request-id')); } catch { /* outside HTTP */ }
   return { ...classify(error, fallback), ...(requestId ? { requestId } : {}) };
 }
 

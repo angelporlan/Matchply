@@ -16,7 +16,7 @@ test('Agent API exports owned PDFs, guards CV deletion and records application c
   Object.assign(globalThis, { AsyncLocalStorage });
 
   const { NextRequest } = await import('next/server');
-  const { staticGenerationAsyncStorage } = await import('next/dist/client/components/static-generation-async-storage.external');
+  const { workAsyncStorage } = await import('next/dist/server/app-render/work-async-storage.external');
   const { db, pool } = await import('@/db');
   const { users, userApiTokens, cvs, cvExports, applicationEvents, auditLogs, jobOffers } = await import('@/db/schema');
   const { generateApiToken } = await import('@/lib/api-key-auth');
@@ -37,7 +37,7 @@ test('Agent API exports owned PDFs, guards CV deletion and records application c
     return token;
   }
 
-  type Handler = (req: NextRequest, context: { params: { id: string } }) => Promise<Response>;
+  type Handler = (req: NextRequest, context: { params: Promise<{ id: string }> }) => Promise<Response>;
   async function request(handler: Handler, method: string, path: string, id: string, token: string, body?: unknown) {
     const urlPathname = `/api/v1/agent/${path}`;
     const req = new NextRequest(`http://localhost${urlPathname}`, {
@@ -46,8 +46,8 @@ test('Agent API exports owned PDFs, guards CV deletion and records application c
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     // Revalidation requires the store Next supplies when calling a route handler.
-    const incrementalCache = {} as NonNullable<Parameters<typeof staticGenerationAsyncStorage.run>[0]['incrementalCache']>;
-    return staticGenerationAsyncStorage.run({ isStaticGeneration: false, prerenderState: null, incrementalCache, urlPathname }, () => handler(req, { params: { id } }));
+    const incrementalCache = {} as NonNullable<Parameters<typeof workAsyncStorage.run>[0]['incrementalCache']>;
+    return workAsyncStorage.run({ isStaticGeneration: false, incrementalCache, page: urlPathname, route: urlPathname } as Parameters<typeof workAsyncStorage.run>[0], () => handler(req, { params: Promise.resolve({ id }) }));
   }
 
   async function expectError(response: Response, status: number, code: string) {

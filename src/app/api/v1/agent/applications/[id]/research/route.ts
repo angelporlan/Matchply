@@ -6,16 +6,18 @@ import { createAuditLog } from '@/lib/audit';
 
 const RESEARCH_MAX_BYTES = 4_000;
 
-type Context = { params: { id: string } };
+type Context = { params: Promise<{ id: string }> };
 
-export async function GET(req: NextRequest, { params }: Context) {
+export async function GET(req: NextRequest, props: Context) {
+  const params = await props.params;
   return handleAgent(req, 'applications:read', async (auth) => {
     const data = await readAgentResearch(auth.userId, params.id);
     return { data };
   }, { read: true });
 }
 
-export async function POST(req: NextRequest, { params }: Context) {
+export async function POST(req: NextRequest, props: Context) {
+  const params = await props.params;
   return handleAgent(req, 'applications:write', async (auth) => {
     const body = await readAgentBody(req, RESEARCH_MAX_BYTES);
     const result = await enqueueAgentResearch(auth.userId, params.id, body);

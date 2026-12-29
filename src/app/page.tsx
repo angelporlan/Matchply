@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
+import { cookies, type UnsafeUnwrappedCookies } from 'next/headers';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import '@/styles/landing.css';
@@ -23,7 +23,7 @@ import { BILLING_OFFERS } from '@/lib/stripe';
 import type { Language } from '@/lib/i18n/types';
 
 function landingLanguage(): Language {
-  return cookies().get('lang')?.value === 'en' ? 'en' : 'es';
+  return (cookies() as unknown as UnsafeUnwrappedCookies).get('lang')?.value === 'en' ? 'en' : 'es';
 }
 
 export function generateMetadata(): Metadata {

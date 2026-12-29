@@ -1,3 +1,4 @@
+import { wakeWorker } from '@/lib/worker-wakeup';
 import { AiProviderError } from '@/lib/ai-provider-errors';
 import { and, eq, gt, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
@@ -30,7 +31,7 @@ export async function enqueueImportOfferJob(userId: string, payload: ImportOffer
       status: 'queued', attempt: 0, nextAttemptAt: new Date(), result: { stage: 'reading' },
     }).returning();
     return job;
-  });
+  }).then(wakeWorker);
 }
 
 export async function getAiJob(jobId: string) {
@@ -117,7 +118,7 @@ export async function enqueueMatchBatchJob(
       updatedAt: now,
     }).returning();
     return job;
-  });
+  }).then(wakeWorker);
 }
 
 async function markClaimed(tx: typeof db, candidate: AiJob, now: Date) {

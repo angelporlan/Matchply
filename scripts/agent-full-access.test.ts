@@ -25,7 +25,7 @@ test('new routes authenticate before doing CV or application work', async () => 
     [deleteCv, 'DELETE', `cvs/${id}`], [command, 'POST', `applications/${id}/command`],
     [timeline, 'GET', `applications/${id}/timeline`],
   ] as const) {
-    const response = await handler(new NextRequest(`http://localhost/api/v1/agent/${path}`, { method }), { params: { id } });
+    const response = await handler(new NextRequest(`http://localhost/api/v1/agent/${path}`, { method }), { params: Promise.resolve({ id }) });
     assert.equal(response.status, 401);
     assert.equal((await response.json()).error.code, 'invalid_token');
   }

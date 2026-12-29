@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function GtmPage() {
   const user = await requireGtmPageAccess();
-  const host = headers().get('host');
+  const host = (await headers()).get('host');
   if (!isGtmViewerAvailable(host)) return null;
   const snapshot = await scanGtmWorkspace();
 

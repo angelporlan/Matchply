@@ -1,8 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  outputFileTracingIncludes: { '/*': ['./src/assets/fonts/**/*', './dist/workers/pdf-worker.js', './node_modules/pdfkit/js/data/**/*'] },
+  serverExternalPackages: ['pdfkit'],
   experimental: {
-    serverComponentsExternalPackages: ['pdfkit'],
+    middlewareClientMaxBodySize: '17mb',
     optimizePackageImports: ['lucide-react'],
   },
   env: {

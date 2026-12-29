@@ -1,3 +1,4 @@
+import { wakeWorker } from '@/lib/worker-wakeup';
 import { AI_PUBLIC_ERROR } from '@/lib/ai-provider-errors';
 import { randomUUID } from 'node:crypto';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
@@ -63,7 +64,7 @@ export async function enqueueCvOptimization(userId: string, input: Admission) {
       resolvedAiConfig: config, payload: { optimizationId, requestId: input.requestId, modes: ['optimize_adapted'], inputHash }, nextAttemptAt: new Date(),
       result: { stage: 'queued', cvId, optimizationId, variants: OPTIMIZE_MODE_IDS.map(modeId => ({ modeId, status: modeId === 'optimize_adapted' ? 'pending' : 'idle', error: null })) } });
     return { jobId, cvId };
-  });
+  }).then(wakeWorker);
 }
 
 export async function retryCvOptimization(userId: string, optimizationId: string, modes: OptimizeModeId[], requestId: string) {
@@ -99,7 +100,7 @@ async function enqueueVariantGeneration(userId: string, optimizationId: string, 
     await tx.insert(aiJobs).values({ id: jobId, userId, initiatedByUserId: userId, kind: 'optimize_cv_variants', usageOperationId: run.operationId,
       resolvedAiConfig: run.resolvedAiConfig, payload: { optimizationId, modes, requestId, retry: true, inputHash, ...(onDemand ? { activateMode: modes[0] } : {}) }, nextAttemptAt: new Date(), result: { stage: 'queued', cvId: run.cvId, optimizationId } });
     return { jobId, cvId: run.cvId };
-  });
+  }).then(wakeWorker);
 }
 
 /** Lock quota/owner before the job. Re-read owner after a guest claim. */

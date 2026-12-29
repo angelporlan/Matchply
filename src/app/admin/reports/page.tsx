@@ -5,7 +5,8 @@ import { getServerTranslations } from '@/lib/i18n/server';
 import { reportStepLabel } from '@/lib/problem-report-copy';
 
 export const dynamic = 'force-dynamic';
-export default async function ReportsPage({ searchParams }: { searchParams?: { requestId?: string; page?: string } }) {
+export default async function ReportsPage(props: { searchParams?: Promise<{ requestId?: string; page?: string }> }) {
+  const searchParams = await props.searchParams;
   await requireAdminContext();
   const { language } = getServerTranslations(), en = language === 'en';
   const requestId = typeof searchParams?.requestId === 'string' ? searchParams.requestId.slice(0, 128) : '';

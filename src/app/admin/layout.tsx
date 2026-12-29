@@ -21,7 +21,7 @@ export default async function AdminLayout({
 
   const { language } = getServerTranslations();
   const isPremium = hasProAccess(ctx.realUser);
-  const showGtm = isGtmViewerAvailable(headers().get('host'));
+  const showGtm = isGtmViewerAvailable((await headers()).get('host'));
 
   return (
     <div className="min-h-screen bg-canvas flex flex-col md:flex-row transition-colors duration-300 text-text font-sans">
