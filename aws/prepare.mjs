@@ -13,6 +13,16 @@ const paths = ['.amplifyignore','amplify.jsonc','next.config.js','package.json',
   ...readdirSync('.').filter(file=>/^(tailwind\.config\.|postcss\.config\.|\.eslintrc)/.test(file))];
 const archive = execFileSync('git',['archive','HEAD',...paths],{maxBuffer:128*1024*1024});
 execFileSync('tar',['-xf','-','-C',destination],{input:archive});
+if (process.argv.includes('--public-web')) {
+  const file = join(destination, 'amplify.jsonc');
+  const config = JSON.parse(readFileSync(file, 'utf8'));
+  config.name = 'matchply';
+  config.deploy.build = 'npm run build:amplify';
+  delete config.backend;
+  writeFileSync(file, JSON.stringify(config, null, 2));
+  console.log(destination);
+  process.exit(0);
+}
 const journal = JSON.parse(readFileSync(join(destination,'drizzle/meta/_journal.json'),'utf8'));
 const migrations = join(destination,'migrations');
 mkdirSync(migrations);

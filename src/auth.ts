@@ -61,9 +61,9 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
     })
   ],
   callbacks: {
-    async signIn({ user, account }) {
+    async signIn({ user, account, profile }) {
       if (account?.provider === "google") {
-        if (!user.email) return false;
+        if (!user.email || profile?.email_verified !== true || profile.email !== user.email) return false;
         try {
           const [existingUser] = await db
             .select({ id: users.id, role: users.role })

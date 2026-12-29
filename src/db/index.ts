@@ -20,6 +20,22 @@ const statementTimeoutMs = Math.max(
 );
 
 function connectionConfig() {
+  // The public frontend shares the existing Stockholm branch. The SDK
+  // reads connection settings from the Amplify environment at runtime.
+  if (process.env.MATCHPLY_PREVIEW_BRANCH_ARN) {
+    const arn = process.env.MATCHPLY_PREVIEW_BRANCH_ARN;
+    const endpoint = process.env.MATCHPLY_PREVIEW_DB_HOST;
+    if (!arn.endsWith(':app/matchply-aws-trial/environment/preview/branch/source-upload')
+      || !endpoint?.endsWith('--matchply-aws-trial.db.amplify.app')) {
+      throw new Error('Invalid shared Matchply database');
+    }
+    Object.assign(process.env, {
+      AMPLIFY_BACKEND_BRANCH_ARN: arn,
+      AMPLIFY_DATABASE_HOST: endpoint,
+      AMPLIFY_DATABASE_NAME: 'amplify',
+      AMPLIFY_DATABASE_PORT: '5432',
+    });
+  }
   const branch = process.env.AMPLIFY_BACKEND_BRANCH_ARN;
   if (!branch && !process.env.AMPLIFY_DATABASE_HOST) return { connectionString: resolveDatabaseUrl() };
   const host = process.env.AMPLIFY_DATABASE_HOST;
