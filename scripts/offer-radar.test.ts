@@ -15,6 +15,7 @@ import { infoJobsDetail, infoJobsId, infoJobsPosting, searchInfoJobs } from '@/l
 import { JOPPY_INDEX, joppyCompanies, joppyJobs } from '@/lib/offer-radar/joppy';
 import { deadlinePassed, inspectOffer, inspectPage } from '@/lib/offer-radar/liveness';
 import { expandMapCards, mapFilters, parseMap, searchMap } from '@/lib/offer-radar/map';
+import { paced } from '@/lib/offer-radar/net';
 import { asDate, posting, salaryRange } from '@/lib/offer-radar/posting';
 import { linkedInAlertLinks, receiptLinks } from '@/lib/offer-radar/receipt';
 import { readBoard, scanOffers } from '@/lib/offer-radar/scan';
@@ -23,6 +24,24 @@ import { defaultCriteria, MAX_RESULTS, type RadarCard } from '@/lib/offer-radar/
 import { workAuthorizationQuotes } from '@/lib/offer-radar/work-authorization';
 
 const date = new Date('2026-04-15T12:00:00Z');
+test('cancelling a queued check returns immediately without letting the next request overtake the current one', async () => {
+  const host = 'slow.example.test';
+  const events: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const first = paced(host, signal, async () => { events.push('first'); await gate; events.push('done'); }, 0);
+  const controller = new AbortController();
+  const cancelled = paced(host, controller.signal, async () => { events.push('cancelled'); }, 0);
+  const next = paced(host, signal, async () => { events.push('last'); }, 0);
+  controller.abort();
+  try {
+    await assert.rejects(cancelled, { name: 'AbortError' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(events, ['first']);
+  } finally { release(); }
+  await Promise.all([first, next]);
+  assert.deepEqual(events, ['first', 'done', 'last']);
+});
 const signal = new AbortController().signal;
 const base = 'https://jobs.example.test/vacancies/456';
 const page = (html: string, url = base) => ({ url, html, visitedUrls: [url] });

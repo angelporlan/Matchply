@@ -1,0 +1,208 @@
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm';
+import { db } from '@/db';
+import { aiJobs, jobOffers, radarItems, radarResults, radarSearches, type AiJob } from '@/db/schema';
+import { infoJobsEnabled } from '@/lib/offer-import/public-page';
+import { linkedInJobId } from '@/lib/offer-import/types';
+import { escapeIlikePattern } from '@/lib/application-filter-bounds';
+import { requireUserFeature } from '@/lib/permissions';
+import { consumeProductSession } from '@/lib/product-rate-limit';
+import { getUsageAllowance, usageInputHash } from '@/lib/usage';
+import { onlyKeys, parseCriteria, parseId, parseIds, parseTask } from './criteria';
+import { titleMatches } from './filter';
+import { employerBoards } from './directory';
+import {
+  MAX_CHECK, PAGE_SIZE, RADAR_JOB, RadarError, VIEWS, type LiveCheck, type RadarHistory,
+  type RadarJobView, type RadarPage, type RadarPayload, type RadarView, type StoredProgress,
+} from './types';
+
+const jobColumns = {
+  id: aiJobs.id, status: aiJobs.status, payload: aiJobs.payload, result: aiJobs.result, createdAt: aiJobs.createdAt,
+};
+type Job = Pick<AiJob, keyof typeof jobColumns>;
+const owned = (userId: string) => and(eq(aiJobs.userId, userId), eq(aiJobs.kind, RADAR_JOB));
+const searching = sql`${aiJobs.payload}->>'action' in ('search', 'import')`;
+const running = inArray(aiJobs.status, ['queued', 'running']);
+
+export function jobView(job: Job): RadarJobView {
+  const payload = job.payload as RadarPayload;
+  const { seriesId, continuedBy, cursors, searchDate, importIssues, ...progress } = (job.result ?? {
+    action: payload.action, stage: 'queued', done: 0, total: 0,
+  }) as StoredProgress;
+  return { id: job.id, status: job.status, progress, createdAt: job.createdAt.toISOString(),
+    ...(payload.action === 'search' && { criteria: parseCriteria(payload.criteria) }) };
+}
+
+async function ownedJob(userId: string, jobId: string) {
+  const [job] = await db.select(jobColumns).from(aiJobs).where(and(owned(userId), eq(aiJobs.id, parseId(jobId)))).limit(1);
+  if (!job) throw new RadarError('RADAR_NOT_FOUND', 404);
+  return job;
+}
+
+export async function radarHistory(userId: string): Promise<RadarHistory> {
+  const [recent, searches, active, allowance] = await Promise.all([
+    db.select(jobColumns).from(aiJobs).where(and(owned(userId), searching, sql`${aiJobs.result}->>'continuedBy' is null`)).orderBy(desc(aiJobs.createdAt)).limit(12),
+    db.select({ id: radarSearches.id, name: radarSearches.name, criteria: radarSearches.criteria })
+      .from(radarSearches).where(eq(radarSearches.userId, userId)).orderBy(desc(radarSearches.createdAt)).limit(30),
+    db.select(jobColumns).from(aiJobs).where(and(owned(userId), running)).orderBy(desc(aiJobs.createdAt)).limit(1),
+    getUsageAllowance(userId, 'discovery'),
+  ]);
+  return { recent: recent.map(jobView), searches: searches.map(row => ({ ...row, criteria: parseCriteria(row.criteria) })), active: active.length ? jobView(active[0]) : null,
+    allowance: { remaining: allowance.remaining, limit: allowance.limit, unlimited: allowance.unlimited } };
+}
+
+export async function radarPage(userId: string, searchId: string, params: URLSearchParams, web = false): Promise<RadarPage> {
+  const job = await ownedJob(userId, searchId);
+  const { seriesId = job.id, results = 0, added = 0 } = (job.result ?? {}) as StoredProgress;
+  const page = Number(params.get('page') ?? 1);
+  const view = (params.get('view') ?? 'available') as RadarView;
+  const query = params.get('query')?.trim() || '';
+  const provider = params.get('provider') || '';
+  if (!['search', 'import'].includes((job.payload as RadarPayload).action) || !VIEWS.includes(view) ||
+      !Number.isSafeInteger(page) || page < 1 || page > 1000 || query.length > 120 || provider.length > 80) throw new RadarError('RADAR_INVALID');
+  const publicJob = jobView(job);
+  // Keep the original URL list private, including on errors. Only the owner's
+  // web view can reconstruct a public LinkedIn job link for manual review.
+  const payload = job.payload as RadarPayload;
+  const importIssues = payload.action === 'import' && job.status === 'completed' && page === 1 ?
+    (job.result as StoredProgress)?.importIssues?.map(({ position, check }) => {
+      const id = web && linkedInJobId(payload.links[position - 1] ?? '');
+      return { position, check, ...(id && { linkedInUrl: `https://www.linkedin.com/jobs/view/${id}/` }) };
+    }) : undefined;
+  if (!results || job.status !== 'completed') return { items: [], total: 0, page, unfiltered: 0, providers: [], job: publicJob, importIssues };
+  const membership = eq(radarItems.id, radarResults.itemId);
+  const filters: (SQL | undefined)[] = [];
+  if (view === 'hidden') filters.push(isNotNull(radarItems.dismissedAt));
+  else if (view === 'saved') filters.push(isNotNull(radarItems.offerId));
+  else if (view !== 'all') {
+    filters.push(isNull(radarItems.dismissedAt), isNull(radarItems.offerId));
+    if (view === 'unchecked') filters.push(isNull(radarItems.checkedAt));
+    else if (['active', 'unknown', 'expired'].includes(view)) filters.push(isNotNull(radarItems.checkedAt), eq(radarItems.checkStatus, view));
+    else filters.push(ne(radarItems.checkStatus, 'expired'));
+    if (view === 'new') filters.push(eq(radarResults.fresh, true));
+    if (view === 'reposts') filters.push(eq(radarResults.repost, true));
+    if (view === 'added') filters.push(sql`${radarResults.position} > ${results - added}`);
+  }
+  if (provider) filters.push(sql`${radarItems.card}->>'provider' = ${provider}`);
+  if (query) filters.push(sql`concat_ws(' ', ${radarItems.card}->>'title', ${radarItems.card}->>'company', ${radarItems.card}->>'location') ilike ${`%${escapeIlikePattern(query)}%`}`);
+  // A new series can contain thousands of rows before PostgreSQL has fresh statistics.
+  // Compute membership once, using the item PK, then project only the requested 25 cards.
+  // Filtering both tables on user/series before joining can produce a quadratic nested loop.
+  const snapshot = await db.execute(sql`
+    with members as materialized (
+      select ${radarResults.position}, ${radarResults.fresh}, ${radarResults.repost}, ${radarItems.id},
+        ${radarItems.userId} = ${userId}::uuid as owned, ${radarItems.card}->>'provider' as provider,
+        (${and(...filters) ?? sql`true`}) as visible
+      from ${radarResults} join ${radarItems} on ${membership}
+      where ${radarResults.seriesId} = ${seriesId}::uuid and ${radarResults.position} <= ${results}
+    ), matching as materialized (
+      select position, id, fresh, repost from members where owned and visible
+    )
+    select (select count(*)::int from matching) as total,
+      array(select distinct provider from members where owned order by provider) as providers,
+      (select jsonb_agg(entry order by entry.position) from
+        (select * from matching order by position limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}) entry) as entries,
+      ${view === 'unchecked' ? sql`array(select id from matching order by position limit ${MAX_CHECK})` : sql`null`} as pending
+  `);
+  const { entries, providers, total, pending } = snapshot.rows[0] as {
+    entries: { id: string; fresh: boolean; repost: boolean }[] | null; total: number; providers: string[]; pending: string[] | null;
+  };
+  const rows = entries?.length ? await db.select({ id: radarItems.id, card: radarItems.card, first: radarItems.firstSeenAt, dismissed: radarItems.dismissedAt,
+    checkedAt: radarItems.checkedAt, reason: radarItems.checkReason, status: radarItems.checkStatus, offerId: radarItems.offerId })
+    .from(radarItems).where(and(eq(radarItems.userId, userId), inArray(radarItems.id, entries.map(row => row.id)))) : [];
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const list = (entries ?? []).flatMap(entry => {
+    const row = byId.get(entry.id);
+    return row ? [{ ...entry, ...row }] : [];
+  });
+  return { items: list.map(row => ({ ...row.card, id: row.id, firstSeenAt: row.first.toISOString(), dismissed: Boolean(row.dismissed),
+    isNew: row.fresh, possibleRepost: row.repost, offerId: row.offerId,
+    suggested: Boolean(publicJob.criteria?.mapSuggestions && !titleMatches(row.card.title, publicJob.criteria.role)),
+    check: row.checkedAt && row.reason ? { status: row.status, reason: row.reason, checkedAt: row.checkedAt.toISOString() } as LiveCheck : null })),
+    page, total, unfiltered: results, providers, job: publicJob, importIssues, ...(pending && { nextChecks: pending }) };
+}
+
+export async function readRadar(userId: string, params: URLSearchParams, web = false) {
+  await requireUserFeature(userId, 'applications');
+  if (params.has('directory')) {
+    consumeProductSession(userId, 'radarEdit');
+    return employerBoards(params.get('directory')!, Number(params.get('page') ?? 1));
+  }
+  if (params.has('jobId')) return jobView(await ownedJob(userId, params.get('jobId')!));
+  if (params.has('searchId')) return radarPage(userId, params.get('searchId')!, params, web);
+  return radarHistory(userId);
+}
+
+export async function enqueueRadar(userId: string, raw: unknown, initiatedByUserId = userId) {
+  await requireUserFeature(userId, 'applications');
+  const payload = parseTask(raw);
+  return db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`radar:${userId}`}))`);
+    const [existing] = await tx.select(jobColumns).from(aiJobs)
+      .where(and(owned(userId), sql`${aiJobs.payload}->>'requestId' = ${payload.requestId}`)).limit(1);
+    if (existing) {
+      if (usageInputHash(existing.payload) !== usageInputHash(payload)) throw new RadarError('RADAR_CONFLICT', 409);
+      return jobView(existing);
+    }
+    if (payload.action === 'search' && payload.criteria.useInfoJobs && !infoJobsEnabled()) throw new RadarError('RADAR_SOURCE');
+    const [active] = await tx.select(jobColumns).from(aiJobs).where(and(owned(userId), running)).limit(1);
+    if (active) {
+      const previous = active.payload as RadarPayload;
+      if (usageInputHash({ ...previous, requestId: '' }) === usageInputHash({ ...payload, requestId: '' })) return jobView(active);
+      throw new RadarError('RADAR_BUSY', 409);
+    }
+    if ('ids' in payload) {
+      const table = payload.action === 'checkApplications' ? jobOffers : radarItems;
+      const rows = await tx.select({ id: table.id }).from(table).where(and(eq(table.userId, userId), inArray(table.id, payload.ids)));
+      if (rows.length !== payload.ids.length) throw new RadarError('RADAR_NOT_FOUND', 404);
+    }
+    if (payload.action === 'search' && payload.continueFrom) {
+      const [previous] = await tx.select(jobColumns).from(aiJobs)
+        .where(and(owned(userId), eq(aiJobs.id, payload.continueFrom), eq(aiJobs.status, 'completed'))).limit(1);
+      const old = previous?.payload as RadarPayload | undefined;
+      if (old?.action !== 'search' || usageInputHash(parseCriteria(old.criteria)) !== usageInputHash(payload.criteria) ||
+          !(previous.result as StoredProgress).hasMore) throw new RadarError('RADAR_CONFLICT', 409);
+    }
+    const [job] = await tx.insert(aiJobs).values({ userId, initiatedByUserId, kind: RADAR_JOB, payload, nextAttemptAt: new Date(),
+      result: { action: payload.action, stage: 'queued', done: 0, total: 0 } }).returning(jobColumns);
+    return jobView(job);
+  });
+}
+
+export async function writeRadar(userId: string, body: unknown, initiatedByUserId = userId) {
+  const action = (body as { action?: string } | null)?.action;
+  if (!['pin', 'unpin', 'hide', 'restore'].includes(action || '')) return enqueueRadar(userId, body, initiatedByUserId);
+  await requireUserFeature(userId, 'applications');
+  if (action === 'pin') {
+    onlyKeys(body, ['action', 'id', 'name', 'criteria']);
+    const id = parseId(body.id), criteria = parseCriteria(body.criteria);
+    if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 64 || /[\u0000-\u001f]/.test(body.name)) throw new RadarError('RADAR_INVALID');
+    const name = body.name.trim();
+    return db.transaction(async tx => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`radar:${userId}`}))`);
+      const [previous] = await tx.select({ name: radarSearches.name, criteria: radarSearches.criteria })
+        .from(radarSearches).where(and(eq(radarSearches.userId, userId), eq(radarSearches.id, id))).limit(1);
+      if (previous) {
+        if (previous.name !== name || usageInputHash(previous.criteria) !== usageInputHash(criteria)) throw new RadarError('RADAR_CONFLICT', 409);
+        return { id };
+      }
+      const [count] = await tx.select({ size: sql<number>`count(*)::int` }).from(radarSearches).where(eq(radarSearches.userId, userId));
+      if (count.size >= 30) throw new RadarError('RADAR_LIMIT');
+      const [inserted] = await tx.insert(radarSearches).values({ id, userId, name, criteria }).onConflictDoNothing().returning({ id: radarSearches.id });
+      if (!inserted) throw new RadarError('RADAR_CONFLICT', 409);
+      return { id };
+    });
+  }
+  if (action === 'unpin') {
+    onlyKeys(body, ['action', 'id']);
+    await db.delete(radarSearches).where(and(eq(radarSearches.userId, userId), eq(radarSearches.id, parseId(body.id))));
+    return { ok: true };
+  }
+  onlyKeys(body, ['action', 'ids']);
+  const ids = parseIds(body.ids, MAX_CHECK);
+  return db.transaction(async tx => {
+    const changed = await tx.update(radarItems).set({ dismissedAt: action === 'hide' ? new Date() : null })
+      .where(and(eq(radarItems.userId, userId), inArray(radarItems.id, ids))).returning({ id: radarItems.id });
+    if (changed.length !== ids.length) throw new RadarError('RADAR_NOT_FOUND', 404);
+    return { ok: true };
+  });
+}

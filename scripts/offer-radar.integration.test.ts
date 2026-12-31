@@ -1,0 +1,340 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { Inspection } from '@/lib/offer-radar/liveness';
+import type { RadarCard } from '@/lib/offer-radar/types';
+import type { scanOffers } from '@/lib/offer-radar/scan';
+
+const testUrl = process.env.RADAR_TEST_DATABASE_URL;
+const description = 'Build reliable systems for managing customer orders. You will work with our product team and ship TypeScript APIs.';
+
+test('public job search, checks and admission are durable and private', { skip: !testUrl }, async t => {
+  const url = new URL(testUrl!);
+  assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && url.pathname.includes('test'));
+  process.env.DATABASE_URL = testUrl;
+  const { db, pool } = await import('@/db');
+  const { aiJobs, users, jobOffers, radarItems, cvs, companies, planConfigs, usagePeriods } = await import('@/db/schema');
+  const { eq, inArray, and, count } = await import('drizzle-orm');
+  const { defaultPlanConfig } = await import('@/lib/plan-config');
+  await db.insert(planConfigs).values({ id: 1, version: 1, config: defaultPlanConfig() }).onConflictDoNothing();
+  const { readRadar, writeRadar, radarPage, radarHistory, enqueueRadar } = await import('@/lib/offer-radar/store');
+  const { processRadar } = await import('@/lib/offer-radar/worker');
+  const { publishChecks } = await import('@/lib/offer-radar/application-checks');
+  const { claimAiJobById, getAiJob } = await import('@/lib/ai-jobs/queue');
+  const { getUsageAllowance, utcUsageMonth } = await import('@/lib/usage');
+  const { posting } = await import('@/lib/offer-radar/posting');
+  const { editCapturedOffer } = await import('@/lib/offer-import/capture');
+  const { enqueueCvOptimization } = await import('@/lib/cv-optimization/service');
+  const [owner, other] = [randomUUID(), randomUUID()];
+  const company = `Radar ${owner}`;
+  const card = (slug: string, title = 'Frontend Engineer') => posting({ title, company, location: 'Madrid', url: `https://jobs.example.com/${owner}/${slug}` })!;
+  const inspect = async (url: string | null): Promise<Inspection> => {
+    const checkedAt = new Date().toISOString();
+    if (url?.endsWith('/gone')) return { check: { status: 'expired', reason: 'http404', checkedAt } };
+    if (!url || url.endsWith('/uncertain')) return { check: { status: 'unknown', reason: 'ambiguous', checkedAt } };
+    return { check: { status: 'active', reason: 'posting', checkedAt }, detail: { company, title: 'Frontend Engineer', description } };
+  };
+  const makeScan = (items: RadarCard[]): typeof scanOffers => async () => ({ items, found: items.length, filtered: 0,
+    duplicates: 0, held: 0, sources: [{ name: 'Board', provider: 'Test', state: 'ok', count: items.length }], cursors: undefined });
+  const first = card('first'), gone = card('gone', 'Backend'), unknown = card('uncertain', 'Support'), archive = card('archived', 'Design');
+  const scan = makeScan([first, gone, unknown, archive]);
+  const task = (action: string, data: object) => ({ action, ...data, requestId: randomUUID() });
+  const search = () => task('search', { criteria: { role: 'frontend' } });
+  const claim = async (id: string) => {
+    const job = await claimAiJobById(id);
+    assert.ok(job);
+    return job;
+  };
+  const run = async (data: object, read = scan, inspectLink = inspect) => {
+    const job = await enqueueRadar(owner, data);
+    return processRadar(await claim(job.id), new AbortController().signal, { scan: read, inspect: inspectLink });
+  };
+  await db.insert(users).values([owner, other].map(id => ({ id, email: `radar-${id}@example.test` })));
+  const [archived] = await db.insert(jobOffers).values({ userId: owner, title: 'Keep my title', company, url: archive.url + '?utm_source=saved',
+    description: 'Existing private notes', status: 'archived:applied' }).returning();
+  const [foreign] = await db.insert(jobOffers).values({ userId: other, title: 'Private', company, url: first.url }).returning();
+  const ids = new Map<string, string>();
+  let searchId = '', savedId = '';
+  try {
+    await t.test('coalesces jobs, rejects conflicts, only delivers compact pages to the owner', async () => {
+      const request = search();
+      const [a, b, c] = await Promise.all([enqueueRadar(owner, request), enqueueRadar(owner, request), enqueueRadar(owner, search())]);
+      assert.equal(a.id, b.id); assert.equal(b.id, c.id);
+      assert.equal((await radarHistory(owner)).active?.id, a.id);
+      await assert.rejects(enqueueRadar(owner, { ...request, criteria: { location: 'Valencia' } }), /RADAR_CONFLICT/);
+      await assert.rejects(enqueueRadar(owner, task('import', { links: [first.url] })), /RADAR_BUSY/);
+      const job = await claim(a.id);
+      assert.equal(job.usageOperationId, null);
+      const result = await processRadar(job, new AbortController().signal, { scan, inspect });
+      assert.equal(result.fresh, 3); assert.equal(result.active, 2); assert.equal(result.expired, 1); assert.equal(result.unknown, 1);
+      searchId = job.id;
+      const page = await radarPage(owner, searchId, new URLSearchParams('view=all'));
+      for (const item of page.items) ids.set(item.url, item.id);
+      assert.equal(page.items[3].offerId, archived.id);
+      assert.equal(page.items[0].offerId, null);
+      assert.equal((await radarPage(owner, searchId, new URLSearchParams())).total, 2);
+      assert.equal((await radarPage(owner, searchId, new URLSearchParams('view=active'))).total, 1);
+      assert.equal((await radarPage(owner, searchId, new URLSearchParams('view=expired'))).total, 1);
+      assert.equal((await radarPage(owner, searchId, new URLSearchParams('query=%25'))).total, 0);
+      assert.doesNotMatch(JSON.stringify(page), /description|orders|private notes|newIds|cursors|careerProfile|rawReport|coverLetter/);
+      await assert.rejects(readRadar(other, new URLSearchParams({ jobId: job.id })), /RADAR_NOT_FOUND/);
+      await assert.rejects(radarPage(other, job.id, new URLSearchParams()), /RADAR_NOT_FOUND/);
+      await assert.rejects(enqueueRadar(other, task('save', { ids: [page.items[0].id] })), /RADAR_NOT_FOUND/);
+      await assert.rejects(enqueueRadar(owner, task('checkApplications', { ids: [foreign.id] })), /RADAR_NOT_FOUND/);
+      assert.equal((await getUsageAllowance(owner, 'discovery')).used, 0);
+    });
+
+    await t.test('supports saved filters, reversible dismissals, repeat and empty searches', async () => {
+      const id = randomUUID();
+      const pin = { action: 'pin', name: 'Spain', id, criteria: { role: 'Frontend', country: 'es' } };
+      await writeRadar(owner, pin); await writeRadar(owner, pin);
+      await writeRadar(other, { action: 'unpin', id });
+      assert.equal((await radarHistory(owner)).searches.length, 1);
+      assert.equal((await radarHistory(other)).searches.length, 0);
+      await writeRadar(owner, { action: 'unpin', id });
+      const firstId = ids.get(first.url)!;
+      await assert.rejects(writeRadar(owner, { action: 'hide', ids: [firstId, randomUUID()] }), /RADAR_NOT_FOUND/);
+      assert.equal((await radarPage(owner, searchId, new URLSearchParams('view=hidden'))).total, 0);
+      await writeRadar(owner, { action: 'hide', ids: [firstId] });
+      const repeated = await run(search());
+      assert.equal(repeated.fresh, 0);
+      const repeatId = (await radarHistory(owner)).recent[0].id;
+      assert.equal((await radarPage(owner, repeatId, new URLSearchParams('view=new'))).total, 0);
+      assert.equal((await radarPage(owner, repeatId, new URLSearchParams('view=hidden'))).total, 1);
+      await writeRadar(owner, { action: 'restore', ids: [firstId] });
+      const repost = await run(search(), makeScan([card('second')]));
+      assert.equal(repost.reposts, 1); assert.equal(repost.fresh, 1);
+      await run(search(), makeScan([]));
+      const empty = (await radarHistory(owner)).recent[0];
+      assert.deepEqual((await radarPage(owner, empty.id, new URLSearchParams())).items, []);
+    });
+
+    await t.test('a late open response cannot undo a more recent closure, expose a stale preview or cost a slot', async () => {
+      const { previewResult } = await import('@/lib/offer-radar/preview');
+      const input = search();
+      const target = card('race', 'Support Engineer');
+      await run(input, makeScan([target]));
+      const page = await radarPage(owner, (await enqueueRadar(owner, input)).id, new URLSearchParams());
+      const id = page.items[0].id;
+      const late = async () => {
+        const answer = await inspect(target.url);
+        const closedAt = Date.now() - 10_000;
+        answer.check.checkedAt = new Date(closedAt - 1000).toISOString();
+        await db.update(radarItems).set({ checkStatus: 'expired', checkReason: 'http410',
+          checkedAt: new Date(closedAt) }).where(eq(radarItems.id, id));
+        return answer;
+      };
+      const saved = await run(task('save', { ids: [id] }), scan, late);
+      assert.equal(saved.skipped, 1);
+      assert.deepEqual(saved.saved, []);
+      assert.equal((await getUsageAllowance(owner, 'discovery')).used, 0);
+      const preview = await previewResult(owner, { action: 'preview', id }, new AbortController().signal, late);
+      assert.equal(preview.check.status, 'expired');
+      assert.equal(preview.check.reason, 'http410');
+      assert.equal(preview.description, undefined);
+      const again = await previewResult(owner, { action: 'preview', id }, new AbortController().signal, inspect);
+      assert.equal(again.check.status, 'active');
+      assert.equal(again.description, description);
+    });
+
+    await t.test('explicit save rechecks every link, preserves archives and consumes exactly one discovery slot', async () => {
+      const request = task('save', { ids: Array.from(ids.values()) });
+      const result = await run(request);
+      assert.equal(result.saved?.length, 2); assert.equal(result.duplicates, 1); assert.equal(result.skipped, 2);
+      savedId = result.saved!.find(row => row.created)!.offerId;
+      const [saved] = await db.select().from(jobOffers).where(eq(jobOffers.id, savedId));
+      assert.equal(saved.status, 'interested'); assert.equal(saved.description, description);
+      assert.equal(saved.livenessStatus, 'active'); assert.ok(saved.livenessCheckedAt);
+      assert.equal((await enqueueRadar(owner, request)).status, 'completed');
+      assert.equal((await run(task('save', { ids: [ids.get(first.url)] }))).duplicates, 1);
+      const [unchanged] = await db.select().from(jobOffers).where(eq(jobOffers.id, archived.id));
+      assert.equal(unchanged.status, 'archived:applied'); assert.equal(unchanged.title, 'Keep my title');
+      assert.equal((await getUsageAllowance(owner, 'discovery')).used, 1);
+      assert.equal((await getUsageAllowance(owner, 'discovery')).reserved, 0);
+      assert.equal((await getUsageAllowance(owner, 'general')).used, 0);
+      assert.doesNotMatch(JSON.stringify((await radarHistory(owner)).recent), /orders|description|private notes/);
+    });
+
+    await t.test('a changed URL loses its previous check and identity, stale responses cannot modify it', async () => {
+      const input = { title: first.title, url: gone.url, company, description, platform: 'other' as const };
+      await editCapturedOffer(owner, savedId, input);
+      const [item] = await db.select({ offerId: radarItems.offerId }).from(radarItems).where(eq(radarItems.id, ids.get(first.url)!));
+      assert.equal(item.offerId, null);
+      const stale = await publishChecks(db, owner, [{ id: savedId, url: first.url, check: (await inspect(first.url)).check }]);
+      assert.equal(stale.size, 0);
+      const [changed] = await db.select().from(jobOffers).where(eq(jobOffers.id, savedId));
+      assert.equal(changed.livenessStatus, 'unknown'); assert.equal(changed.livenessCheckedAt, null);
+      const result = await run(task('checkApplications', { ids: [savedId] }));
+      assert.equal(result.checks?.[0].status, 'expired');
+      const [after] = await db.select().from(jobOffers).where(eq(jobOffers.id, savedId));
+      assert.equal(after.status, 'interested'); assert.equal(after.updatedAt.getTime(), changed.updatedAt.getTime());
+      assert.equal(after.livenessReason, 'http404');
+      assert.equal((await publishChecks(db, owner, [{ id: savedId, url: gone.url, check: (await inspect(null)).check }])).size, 0);
+      const simultaneous = { ...(await inspect(first.url)).check, checkedAt: after.livenessCheckedAt!.toISOString() };
+      assert.equal((await publishChecks(db, owner, [{ id: savedId, url: gone.url, check: simultaneous }])).size, 0);
+    });
+
+    await t.test('rejects closed and edited links before creating any adapted CV or reserving AI', async () => {
+      const [base] = await db.insert(cvs).values({ userId: owner, title: 'Base', content: '# Example\nDeveloper with experience building APIs.', isBase: true }).returning();
+      const params = { requestId: randomUUID(), baseCvId: base.id, jobTitle: first.title, company, jobDescription: description,
+        url: first.url, platform: 'other', addToApplications: false, jobOfferId: savedId };
+      await assert.rejects(enqueueCvOptimization(owner, params, inspect), { code: 'OFFER_EXPIRED' });
+      await assert.rejects(enqueueCvOptimization(owner, { ...params, jobOfferId: undefined, url: gone.url }, inspect), { code: 'OFFER_EXPIRED' });
+      const draft = { title: first.title, url: first.url, company, description, platform: 'other' as const };
+      await editCapturedOffer(owner, savedId, draft);
+      await assert.rejects(enqueueCvOptimization(owner, params, async url => {
+        await editCapturedOffer(owner, savedId, { ...draft, url: gone.url });
+        return inspect(url);
+      }), { code: 'OFFER_LINK_CHANGED' });
+      assert.equal((await db.select({ id: cvs.id }).from(cvs).where(eq(cvs.userId, owner))).length, 1);
+      const allowance = await getUsageAllowance(owner, 'general');
+      assert.equal(allowance.used + allowance.reserved, 0);
+      const [changed] = await db.select().from(jobOffers).where(eq(jobOffers.id, savedId));
+      assert.equal(changed.livenessStatus, 'unknown');
+    });
+
+    await t.test('imports only confirmed postings, charges no quota when at the limit', async () => {
+      const request = task('import', { links: [first.url, first.url + '?utm_source=test', gone.url, unknown.url] });
+      const receipt = await run(request);
+      assert.equal(receipt.results, 1); assert.equal(receipt.skipped, 2);
+      const { limit } = await getUsageAllowance(owner, 'discovery');
+      await db.update(usagePeriods).set({ used: limit }).where(and(eq(usagePeriods.userId, owner),
+        eq(usagePeriods.bucket, 'discovery'), eq(usagePeriods.periodStart, utcUsageMonth())));
+      const page = await radarPage(owner, (await enqueueRadar(owner, request)).id, new URLSearchParams('view=all'));
+      assert.deepEqual(page.importIssues?.map(item => [item.position, item.check.status]), [[2, 'expired'], [3, 'unknown']]);
+      assert.doesNotMatch(JSON.stringify(page.importIssues), /https?:/);
+      assert.doesNotMatch(JSON.stringify(await radarHistory(owner)), /importIssues/);
+      const result = await run(task('save', { ids: page.items.map(item => item.id) }));
+      assert.equal(result.quotaReached, true); assert.equal(result.saved?.length, 0);
+      assert.equal((await getUsageAllowance(owner, 'discovery')).used, limit);
+    });
+
+    await t.test('continuation requires the original user and filters and hides the provider cursor', async () => {
+      const criteria = { role: 'frontend', useMap: true };
+      const request = task('search', { criteria });
+      await run(request, async (...args) => ({ ...await scan(...args), cursors: { '0': 'private-cursor' } }));
+      const previous = await enqueueRadar(owner, request);
+      assert.equal(previous.progress.hasMore, true);
+      assert.doesNotMatch(JSON.stringify(previous), /private-cursor/);
+      const next = task('search', { criteria, continueFrom: previous.id });
+      await assert.rejects(enqueueRadar(other, next), /RADAR_CONFLICT/);
+      await assert.rejects(enqueueRadar(owner, { ...next, criteria: { ...criteria, role: 'backend' } }), /RADAR_CONFLICT/);
+      const appended = await run(next, async (criteria, options) => {
+        assert.equal(options.cursors?.[0], 'private-cursor');
+        return makeScan([first, card('last')])(criteria, options);
+      });
+      assert.equal(appended.results, 5); assert.equal(appended.added, 1); assert.equal(appended.duplicates, 1);
+      const latest = (await enqueueRadar(owner, next)).id;
+      const page = await radarPage(owner, latest, new URLSearchParams('view=all'));
+      assert.equal((await radarPage(owner, latest, new URLSearchParams('view=added'))).items[0].url, card('last').url);
+      assert.equal(page.items.length, 5); assert.equal(page.items.at(-1)?.url, card('last').url);
+      assert.equal((await radarPage(owner, previous.id, new URLSearchParams('view=all'))).total, 4);
+      assert.equal((await radarHistory(owner)).recent.some(job => job.id === previous.id), false);
+      await assert.rejects(enqueueRadar(owner, { ...next, requestId: randomUUID() }), /RADAR_CONFLICT/);
+    });
+
+    await t.test('company limits apply across pages and a repeat on page two does not consume another slot', async () => {
+      const criteria = { role: 'frontend', useMap: true, perCompany: 2 };
+      const input = task('search', { criteria });
+      await run(input, async (...args) => ({ ...await makeScan([first])(...args), cursors: { '0': 'more' } }));
+      const next = task('search', { criteria, continueFrom: (await enqueueRadar(owner, input)).id });
+      const result = await run(next, makeScan([first, card('second'), card('third')]));
+      assert.equal(result.duplicates, 1); assert.equal(result.held, 1);
+      assert.equal(result.added, 1); assert.equal(result.results, 2);
+    });
+
+    await t.test('a 5,000-result search keeps bounded responses, distinct unchecked and unknown views, and stable pages', async () => {
+      const input = search();
+      const items = Array.from({ length: 5000 }, (_, i) => card('large-' + i, 'Developer ' + i));
+      const result = await run(input, makeScan(items));
+      const id = (await enqueueRadar(owner, input)).id;
+      assert.equal(result.results, 5000);
+      assert.equal(result.active, 12);
+      assert.equal(result.hasMore, false);
+      assert.ok(JSON.stringify(result).length < 1500);
+      const screen = (value: string) => radarPage(owner, id, new URLSearchParams(value));
+      const last = await screen('view=all&page=200');
+      assert.equal(last.items.length, 25);
+      assert.equal(last.items[24].title, 'Developer 4999');
+      assert.equal(last.nextChecks, undefined);
+      assert.equal((await screen('view=unknown')).total, 0);
+      const pending = await screen('view=unchecked');
+      assert.equal(pending.total, 4988);
+      assert.equal(pending.nextChecks?.length, 100);
+      assert.equal(pending.items[0].title, 'Developer 12');
+      assert.ok(JSON.stringify(pending).length < 30000);
+      assert.equal((await screen('view=unchecked&query=Developer%204999')).nextChecks?.length, 1);
+      const completed = await run(task('verify', { ids: pending.nextChecks! }), scan, async () => inspect(null));
+      assert.equal(completed.unknown, 100);
+      assert.equal((await screen('view=unknown')).total, 100);
+      assert.equal((await screen('view=unchecked')).items[0].title, 'Developer 112');
+      await assert.rejects(radarPage(other, id, new URLSearchParams('view=unchecked')), /RADAR_NOT_FOUND/);
+    });
+
+    await t.test('a user-initiated preview verifies the stored URL, compares only the current base and returns no private excerpts', async () => {
+      const { previewResult } = await import('@/lib/offer-radar/preview');
+      const [base] = await db.select({ id: cvs.id }).from(cvs).where(eq(cvs.userId, owner));
+      await db.update(cvs).set({ content: '# Never return my CV\n\nTypeScript, PostgreSQL and Docker' }).where(eq(cvs.id, base.id));
+      const input = search();
+      await run(input, makeScan([card('check-me'), gone]));
+      const page = await radarPage(owner, (await enqueueRadar(owner, input)).id, new URLSearchParams('view=all'));
+      const args = { action: 'preview', id: page.items[0].id };
+      const before = await getUsageAllowance(owner, 'discovery');
+      const signal = new AbortController().signal;
+      let hits = 0;
+      const fetch = async (url: string | null) => {
+        hits++;
+        assert.equal(url, card('check-me').url);
+        const checked = await inspect(url);
+        checked.detail!.description = description + ' Python, Postgres and K8s. English B2 required.';
+        return checked;
+      };
+      await assert.rejects(previewResult(other, args, signal, fetch), /RADAR_NOT_FOUND/);
+      await assert.rejects(previewResult(owner, { ...args, url: 'https://other.example.test' }, signal, fetch), /RADAR_INVALID/);
+      assert.equal(hits, 0);
+      const result = await previewResult(owner, args, signal, fetch);
+      assert.equal(hits, 1);
+      assert.equal(result.check.status, 'active');
+      assert.deepEqual(result.keywords?.shared, ['TypeScript', 'Postgres']);
+      assert.deepEqual(result.keywords?.other, ['Python', 'K8s']);
+      assert.match(result.languages?.join(' ') ?? '', /English B2/);
+      assert.doesNotMatch(JSON.stringify(result), /Never return|Docker|PostgreSQL/);
+      const closed = await previewResult(owner, { ...args, id: page.items[1].id }, signal, inspect);
+      assert.equal(closed.check.status, 'expired');
+      assert.equal(closed.keywords, undefined);
+      assert.equal(closed.description, undefined);
+      assert.equal((await getUsageAllowance(owner, 'discovery')).remaining, before.remaining);
+      const [stored] = await db.select({ card: radarItems.card }).from(radarItems).where(eq(radarItems.id, args.id));
+      assert.doesNotMatch(JSON.stringify(stored), /Python|PostgreSQL|TypeScript|Never return/);
+    });
+
+    await t.test('manual and archived ATS aliases are reused without mistaking another tenant for the same job', async () => {
+      const { existingOfferKeys, discoveryIdentity } = await import('@/lib/offer-import/identity');
+      const prior = 'https://jobs.smartrecruiters.com/alfa/744000123456789-old-slug';
+      const link = 'https://jobs.smartrecruiters.com/alfa/744000123456789';
+      const otherTenant = link.replace('alfa', 'beta');
+      const [archive] = await db.insert(jobOffers).values({ userId: owner, title: 'Archived', company, url: prior, status: 'archived:applied' }).returning();
+      const keys = await existingOfferKeys(owner, [{ url: link }, { url: otherTenant }]);
+      assert.equal(keys.get(discoveryIdentity(link)), archive.id);
+      assert.equal(keys.has(discoveryIdentity(otherTenant)), false);
+    });
+
+    await t.test('a worker that loses the lease never publishes or consumes quota', async () => {
+      const size = async () => (await db.select({ size: count() }).from(radarItems).where(eq(radarItems.userId, owner)))[0].size;
+      const before = await size();
+      const job = await claim((await enqueueRadar(owner, search())).id);
+      await assert.rejects(processRadar(job, new AbortController().signal, {
+        scan: async (...args) => {
+          await db.update(aiJobs).set({ attempt: 2 }).where(eq(aiJobs.id, job.id));
+          return makeScan([card('lost')])(...args);
+        }, inspect,
+      }), /RADAR_LEASE_LOST/);
+      assert.equal((await getAiJob(job.id))?.attempt, 2);
+      assert.equal(await size(), before);
+    });
+  } finally {
+    await db.delete(users).where(inArray(users.id, [owner, other]));
+    await db.delete(companies).where(eq(companies.name, company));
+    await pool.end();
+  }
+});

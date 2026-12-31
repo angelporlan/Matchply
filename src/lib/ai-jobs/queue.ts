@@ -1,5 +1,6 @@
 import { AiProviderError } from '@/lib/ai-provider-errors';
-import { and, eq, gt, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, notInArray, or, sql } from 'drizzle-orm';
+import { AI_JOB_KINDS } from './types';
 import { db } from '@/db';
 import { aiJobs, type AiJob } from '@/db/schema';
 import type { MatchBatchPayload, ImportOfferPayload } from './types';
@@ -10,6 +11,7 @@ import { getUserPlan } from '@/lib/plan-store';
 import { AiUsageHttpError } from '@/lib/ai-usage-http';
 
 const MAX_ATTEMPTS = 3;
+const leasedKinds: string[] = [...AI_JOB_KINDS];
 const LEASE_MS = 5 * 60_000;
 
 export async function enqueueImportOfferJob(userId: string, payload: ImportOfferPayload, initiatedByUserId: string) {
@@ -147,7 +149,7 @@ export async function claimNextAiJob(): Promise<AiJob | null> {
   const now = new Date();
   // A dead worker's final attempt cannot be left in running forever.
   const expired = await db.select({ id: aiJobs.id, userId: aiJobs.userId }).from(aiJobs).where(and(
-    sql`${aiJobs.kind} IN ('match_batch', 'import_offer', 'networking', 'optimize_cv_variants', 'discover_offers')`, eq(aiJobs.status, 'running'),
+    inArray(aiJobs.kind, leasedKinds), eq(aiJobs.status, 'running'),
     sql`${aiJobs.leaseUntil} < ${now}`, sql`${aiJobs.attempt} >= ${MAX_ATTEMPTS}`,
   )).limit(100);
   for (const candidate of expired) await db.transaction(async tx => {
@@ -205,9 +207,10 @@ export async function claimAiJobById(jobId: string): Promise<AiJob | null> {
   });
 }
 
-function ownedAttempt(job: AiJob) {
+export function ownedAttempt(job: AiJob) {
   return and(
-    eq(aiJobs.id, job.id), eq(aiJobs.status, 'running'), eq(aiJobs.attempt, job.attempt),
+    eq(aiJobs.id, job.id), eq(aiJobs.userId, job.userId), eq(aiJobs.kind, job.kind),
+    eq(aiJobs.status, 'running'), eq(aiJobs.attempt, job.attempt),
     gt(aiJobs.leaseUntil, new Date()),
   );
 }
@@ -242,7 +245,7 @@ export async function completeAiJob(jobId: string, result: Record<string, unknow
     leaseUntil: null,
     completedAt: now,
     updatedAt: now,
-  }).where(owner && ['match_batch', 'import_offer', 'networking', 'optimize_cv_variants', 'discover_offers'].includes(owner.kind) ? ownedAttempt(owner) : and(eq(aiJobs.id, jobId), sql`${aiJobs.kind} NOT IN ('match_batch', 'import_offer', 'networking', 'optimize_cv_variants', 'discover_offers')`)).returning();
+  }).where(owner && leasedKinds.includes(owner.kind) ? ownedAttempt(owner) : and(eq(aiJobs.id, jobId), notInArray(aiJobs.kind, leasedKinds))).returning();
   if (updated?.usageOperationId) {
     if (updated.kind !== 'match_batch' && updated.kind !== 'discover_offers') await consumeUsage(tx, updated.usageOperationId, result);
     await releaseUsage(tx, updated.usageOperationId);
@@ -261,7 +264,7 @@ export async function failAiJob(job: AiJob, error: unknown) {
   const hasRetryabilityDecision = error instanceof Error && 'retryable' in error && typeof error.retryable === 'boolean';
   const retryableOptimization = (error instanceof Error && 'retryable' in error && error.retryable === true) || (!hasRetryabilityDecision && !rejected);
   const retryable = job.kind === 'optimize_cv_variants' ? retryableOptimization : retryableImport;
-  const terminal = rejected || job.attempt >= MAX_ATTEMPTS || (['import_offer', 'networking', 'optimize_cv_variants', 'discover_offers'].includes(job.kind) && !retryable);
+  const terminal = rejected || job.attempt >= MAX_ATTEMPTS || (job.kind !== 'match_batch' && leasedKinds.includes(job.kind) && !retryable);
   const now = new Date();
   return db.transaction(async tx => {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`usage:${job.userId}`}))`);
@@ -272,7 +275,7 @@ export async function failAiJob(job: AiJob, error: unknown) {
     leaseUntil: null,
     completedAt: terminal ? now : null,
     updatedAt: now,
-  }).where(['match_batch', 'import_offer', 'networking', 'optimize_cv_variants', 'discover_offers'].includes(job.kind) ? ownedAttempt(job) : eq(aiJobs.id, job.id)).returning();
+  }).where(leasedKinds.includes(job.kind) ? ownedAttempt(job) : eq(aiJobs.id, job.id)).returning();
   if (updated && terminal && updated.kind === 'optimize_cv_variants') await (await import('@/lib/cv-optimization/service')).failCvOptimization(tx, updated);
   else if (updated && terminal && updated.usageOperationId) await releaseUsage(tx, updated.usageOperationId);
   return updated;
