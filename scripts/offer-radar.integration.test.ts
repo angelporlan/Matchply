@@ -20,7 +20,7 @@ test('public job search, checks and admission are durable and private', { skip: 
   const { readRadar, writeRadar, radarPage, radarHistory, enqueueRadar } = await import('@/lib/offer-radar/store');
   const { processRadar } = await import('@/lib/offer-radar/worker');
   const { publishChecks } = await import('@/lib/offer-radar/application-checks');
-  const { claimAiJobById, getAiJob } = await import('@/lib/ai-jobs/queue');
+  const { claimAiJobById, getAiJob, failAiJob } = await import('@/lib/ai-jobs/queue');
   const { getUsageAllowance, utcUsageMonth } = await import('@/lib/usage');
   const { posting } = await import('@/lib/offer-radar/posting');
   const { editCapturedOffer } = await import('@/lib/offer-import/capture');
@@ -344,6 +344,21 @@ test('public job search, checks and admission are durable and private', { skip: 
       for (const page of [0, -1, 1.5, 10001, NaN]) await assert.rejects(radarHistory(other, page), /RADAR_INVALID/);
     });
 
+    await t.test('the queue dispatches a CRM check without resolving a model or charging AI usage', async () => {
+      const { processAiJob } = await import('@/lib/ai-jobs/process');
+      const [manual] = await db.insert(jobOffers).values({ userId: other, title: 'No link', company, status: 'applied' })
+        .returning({ id: jobOffers.id });
+      const job = await claim((await enqueueRadar(other, task('checkApplications', { ids: [manual.id] }))).id);
+      await processAiJob(job);
+      const done = await getAiJob(job.id);
+      assert.equal(done?.status, 'completed');
+      assert.equal(done.usageOperationId, null);
+      assert.equal(done.resolvedAiConfig, null);
+      const [checked] = await db.select({ status: jobOffers.status, reason: jobOffers.livenessReason })
+        .from(jobOffers).where(eq(jobOffers.id, manual.id));
+      assert.deepEqual(checked, { status: 'applied', reason: 'no_link' });
+    });
+
     await t.test('a worker that loses the lease never publishes or consumes quota', async () => {
       const size = async () => (await db.select({ size: count() }).from(radarItems).where(eq(radarItems.userId, owner)))[0].size;
       const before = await size();
@@ -354,7 +369,11 @@ test('public job search, checks and admission are durable and private', { skip: 
           return makeScan([card('lost')])(...args);
         }, inspect,
       }), /RADAR_LEASE_LOST/);
-      assert.equal((await getAiJob(job.id))?.attempt, 2);
+      assert.equal(await failAiJob(job, new Error('late failure')), undefined);
+      const active = await getAiJob(job.id);
+      assert.equal(active?.attempt, 2);
+      assert.equal(active.status, 'running');
+      assert.equal(active.lastError, null);
       assert.equal(await size(), before);
     });
   } finally {

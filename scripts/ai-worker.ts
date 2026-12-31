@@ -2,7 +2,7 @@ import { cleanupPdfExports } from '@/lib/cv-export';
 import { cleanupProblemReports } from '@/lib/problem-reports';
 import { cleanupOperationalErrors } from '@/lib/error-events';
 import { processAiJob } from '@/lib/ai-jobs/process';
-import { claimNextAiJob, failAiJob, getAiJob } from '@/lib/ai-jobs/queue';
+import { claimNextAiJob, failAiJob } from '@/lib/ai-jobs/queue';
 import { reconcileUsage } from '@/lib/usage';
 import { log } from '@/lib/logger';
 import { createIdleBackoff, createWorkerShutdown } from '@/lib/worker-idle';
@@ -18,10 +18,8 @@ async function processRun() {
   try {
     await processAiJob(job);
   } catch (error) {
-    const latest = await getAiJob(job.id);
-    if (latest && latest.status === 'running') {
-      await failAiJob(latest, error);
-    }
+    // The job may already belong to a newer attempt. Only fail the lease we claimed.
+    await failAiJob(job, error);
     log({ event: 'ai_job_worker_error', level: 'error', jobId: job.id, error });
   }
   return true;
