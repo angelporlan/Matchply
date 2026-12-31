@@ -1,4 +1,5 @@
 import { normalizeContinuityPackage, importContinuity } from '@/lib/continuity-transfer';
+import { parsePractice } from '@/lib/application-prep';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
@@ -55,9 +56,9 @@ const NOTE_FIELDS = ['id', 'companyId', 'content', 'createdAt', 'updatedAt'];
 const VIEW_FIELDS = ['entity', 'id', 'name', 'isDefault', 'config', 'createdAt', 'updatedAt'];
 const OFFER_FIELDS = [
   'isFavorite', 'id', 'title', 'company', 'url', 'platform', 'description', 'status', 'source', 'externalSource', 'externalId',
-  'livenessStatus', 'sourceMetadata', 'scoreOverall', 'scoreBreakdown', 'matchInputHash', 'matchKind', 'matchEvidence',
+  'livenessStatus', 'livenessCheckedAt', 'livenessReason', 'sourceMetadata', 'scoreOverall', 'scoreBreakdown', 'matchInputHash', 'matchKind', 'matchEvidence',
   'matchDetails', 'matchEvaluatedAt', 'tldr', 'redFlags', 'legitimacyTier', 'rawReport', 'targetProofPoints',
-  'coverLetter', 'outreachMessage', 'interviewQuestions', 'nextFollowupDate', 'nextAction', 'followupVersion', 'rejectionPatternTags', 'createdAt', 'updatedAt',
+  'coverLetter', 'outreachMessage', 'interviewQuestions', 'interviewPractice', 'nextFollowupDate', 'nextAction', 'followupVersion', 'rejectionPatternTags', 'createdAt', 'updatedAt',
 ];
 const RESEARCH_FIELDS = [
   'id', 'jobOfferId', 'status', 'trigger', 'attempt', 'leaseUntil', 'nextAttemptAt', 'quotaPeriodStart', 'engineVersion',
@@ -375,7 +376,11 @@ export async function importUserData(input: unknown) {
       const existing = matches[0] ?? null;
       if (existing && existing.userId !== destinationUserId) fail('Una oferta pertenece a otra cuenta.', 409);
       const destinationOfferId = existing?.id ?? sourceOfferId;
-      const values = requiredDateFields(pick(sourceRow, OFFER_FIELDS, 'jobOffer'), ['matchEvaluatedAt', 'nextFollowupDate', 'createdAt', 'updatedAt'], 'jobOffer');
+      const values = requiredDateFields(pick(sourceRow, OFFER_FIELDS, 'jobOffer'), ['livenessCheckedAt', 'matchEvaluatedAt', 'nextFollowupDate', 'createdAt', 'updatedAt'], 'jobOffer');
+      if (values.interviewPractice != null) {
+        try { values.interviewPractice = parsePractice(values.interviewPractice); }
+        catch { fail('Las respuestas de entrevista no son válidas.'); }
+      }
       values.id = destinationOfferId;
       values.userId = destinationUserId;
       values.cvId = cvId;

@@ -650,7 +650,25 @@ function trackPageBreaks(doc: PDFKit.PDFDocument): number[] {
   return breaks;
 }
 
+/** Render the candidate's reviewed text as written. PDFKit flows long paragraphs across A4 pages.
+ * The cover letter never inherits a CV's header, photo, links or private preparation notes. */
+function renderLetter(content: string): Promise<PdfBufferResult> {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A4', margin: 64 });
+    const chunks: Buffer[] = [];
+    doc.on('data', chunk => chunks.push(chunk));
+    doc.on('error', reject);
+    doc.on('end', () => resolve({ buffer: Buffer.concat(chunks), pageBreaks: [] }));
+    doc.font(getFontBuffer(FONT_FAMILIES.times.regular)).fontSize(12).fillColor('#151515');
+    const text = content.trim().normalize('NFC').replace(/\r\n?/g, '\n')
+      .replace(/\t/g, '    ').replace(/\n(?:[ ]*\n){2,}/g, '\n\n');
+    doc.text(text, { align: 'left', lineGap: 3, width: doc.page.width - 128 });
+    doc.end();
+  });
+}
+
 export function generatePdfBuffer(markdown: string, options: any = {}): Promise<PdfBufferResult> {
+  if (options.documentKind === 'cover-letter') return renderLetter(markdown);
   return new Promise((resolve, reject) => {
     try {
       const cv = parseCvMarkdown(markdown);

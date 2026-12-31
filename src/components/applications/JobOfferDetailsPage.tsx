@@ -29,12 +29,13 @@ import {
   X, ExternalLink, Calendar, Briefcase, Building2, Link2, ClipboardList,
   FileText, CheckCircle2, Bookmark, Send, PartyPopper, Ban, 
   Edit3, Save, Loader2, Sparkles, Clock, Archive,
-  TrendingUp, AlertTriangle, AlertCircle, Copy, Check, ChevronDown, ChevronUp, ArrowLeft
+  AlertTriangle, AlertCircle, ChevronDown, ChevronUp, ArrowLeft
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { matchScoreStrokeClass } from './matchScoreStyle';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
+import { OfferLinkCheck, linkFields } from '@/components/offer-radar/LinkCheck';
 import { parseSections, parseMarkdownTable, ParsedReport } from '@/lib/ai-parser';
 import { MATCH_DIMENSION_KEYS, MATCH_DIMENSION_LABELS } from '@/lib/matching/types';
 import ResearchPanel from './ResearchPanel';
@@ -42,6 +43,7 @@ import MatchAnalysisDetails from './MatchAnalysisDetails';
 import { currentMatchEvidence, currentMatchDetails } from '@/lib/match-display';
 import { useAiPromptDebug } from '@/components/ai/AiPromptDebugContext';
 
+const ApplicationPreparation = dynamic(() => import('./ApplicationPreparation'));
 const ApplicationFormDialog = dynamic(() => import('./form/ApplicationFormDialog'), { ssr: false });
 
 // Markdown-to-HTML parser function locally
@@ -129,7 +131,7 @@ export default function JobOfferDetailsPage({
     currentMatchEvidence(initialOffer) ? 'ai_eval' : initialResearch ? 'research' : 'details'
   );
   
-  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [hasOpenedPreparation, setHasOpenedPreparation] = useState(false);
   const [loading, setLoading] = useState(false);
   const [aiGenerating, setAiGenerating] = useState(false);
   const { data: planUsage } = usePlanUsage();
@@ -173,12 +175,6 @@ export default function JobOfferDetailsPage({
       description: initialOffer.description || '',
     });
   }, [initialOffer, isEditing]);
-
-  const handleCopy = (text: string, fieldId: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedField(fieldId);
-    setTimeout(() => setCopiedField(null), 2000);
-  };
 
   const getPlatformStyle = (platform: string) => {
     switch (platform.toLowerCase()) {
@@ -262,7 +258,7 @@ export default function JobOfferDetailsPage({
 
 
   const handleOptimizeCvForOffer = async (confirmed = false, replacementCvId?: string) => {
-    if (optimizingCv) return;
+    if (optimizingCv || offer.livenessStatus === 'expired') return;
     setError(null);
     const baseCv = userCvs.find(c => c.id === planUsage?.cv.baseCvId) || userCvs.find(c => c.isBase && !planUsage?.cv.readOnlyIds.includes(c.id));
     if (!baseCv) { router.push(`/dashboard?importCv=1&offerId=${offer.id}`); return; }
@@ -353,6 +349,7 @@ export default function JobOfferDetailsPage({
       setIsEditing(false);
       setOffer(prev => ({
         ...prev,
+        ...((formData.url || null) !== prev.url && { livenessStatus: 'unknown', livenessReason: null, livenessCheckedAt: null }),
         title: formData.title,
         company: formData.company,
         url: formData.url || null,
@@ -388,7 +385,7 @@ export default function JobOfferDetailsPage({
       const response = await fetch('/api/ai/outreach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ offerId: offer.id, requestId: outreachRequest.current ||= crypto.randomUUID() })
+        body: JSON.stringify({ offerId: offer.id, expectedLetter: offer.coverLetter, requestId: outreachRequest.current ||= crypto.randomUUID() })
       });
 
       const resData = await response.json();
@@ -423,7 +420,6 @@ export default function JobOfferDetailsPage({
 
   // Db structured questions or parsed from G
   const dbQuestions = getParsedJson(offer.interviewQuestions);
-  const hasDbQuestions = Array.isArray(dbQuestions) && dbQuestions.length > 0;
 
   const matchEvidence = currentMatchEvidence(offer);
   const matchDetails = currentMatchDetails(offer.matchDetails, matchEvidence);
@@ -436,7 +432,7 @@ export default function JobOfferDetailsPage({
 
   return (
     <div className="space-y-6">
-      {continueAdaptation && <div className="rounded-xl border border-control bg-surface p-4"><Button onClick={() => void handleOptimizeCvForOffer()}>{language === 'es' ? 'Continuar adaptación' : 'Continue tailoring'}</Button></div>}
+      {continueAdaptation && offer.livenessStatus !== 'expired' && <div className="rounded-xl border border-control bg-surface p-4"><Button onClick={() => void handleOptimizeCvForOffer()}>{language === 'es' ? 'Continuar adaptación' : 'Continue tailoring'}</Button></div>}
       <ApplicationSentPrompt
         open={sentPromptOpen}
         context={`${offer.title} · ${offer.company}`}
@@ -545,7 +541,7 @@ export default function JobOfferDetailsPage({
               {offer.source && (
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border border-ai/20 bg-ai/10 text-ai flex items-center gap-1">
                   <Sparkles className="w-3 h-3 text-ai stroke-[1.75]" />
-                  {offer.source === 'openai_web_search' ? (language === 'es' ? 'Búsqueda de Matchply' : 'Matchply search') : offer.source}
+                  {['openai_web_search', 'offer_radar'].includes(offer.source) ? (language === 'es' ? 'Búsqueda de Matchply' : 'Matchply search') : offer.source}
                 </span>
               )}
             </div>
@@ -568,6 +564,7 @@ export default function JobOfferDetailsPage({
               </p>
             </div>
 
+            <OfferLinkCheck offer={offer} onChange={check => setOffer(prev => ({ ...prev, ...linkFields(check) }))} />
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Button type="button" data-matchply-offer-id={offer.id} data-matchply-offer-url={offer.url || undefined} onClick={() => setShowForm(true)} className="w-full sm:w-auto">
                 <ClipboardList className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -695,7 +692,7 @@ export default function JobOfferDetailsPage({
                   <button
                     type="button"
                     onClick={() => { void handleOptimizeCvForOffer(); }}
-                    disabled={optimizingCv || loading}
+                    disabled={optimizingCv || loading || offer.livenessStatus === 'expired'}
                     className="btn-raised btn-raised--secondary btn-raised--sm w-full"
                   >
                     {optimizingCv ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 stroke-[1.75]" />}
@@ -706,7 +703,7 @@ export default function JobOfferDetailsPage({
                 <button
                   type="button"
                   onClick={() => { void handleOptimizeCvForOffer(); }}
-                  disabled={optimizingCv || loading}
+                  disabled={optimizingCv || loading || offer.livenessStatus === 'expired'}
                   className="btn-raised btn-raised--secondary mt-1 w-full"
                 >
                   {optimizingCv ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 stroke-[1.75]" />}
@@ -796,7 +793,7 @@ export default function JobOfferDetailsPage({
               ['research', language === 'es' ? 'Investigación' : 'Research'],
               ['outreach', language === 'es' ? 'Contacto y entrevista' : 'Outreach and interview'],
             ] as const).map(([id, name]) => id === 'ai_eval' && !hasProfileMatch && !offer.rawReport ? null :
-              <button type="button" key={id} onClick={() => setActiveTab(id)}
+              <button type="button" key={id} onClick={() => { if (id === 'outreach') setHasOpenedPreparation(true); setActiveTab(id); }}
                 aria-pressed={activeTab === id}
                 className={`min-h-11 border-b-2 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-focus ${activeTab === id
                   ? 'border-action text-text' : 'border-transparent text-text-muted hover:text-text'}`}>
@@ -967,161 +964,11 @@ export default function JobOfferDetailsPage({
               </div>
             )}
 
-            {/* PESTAÑA: CONTACTO Y PREP */}
-            {activeTab === 'outreach' && (
-              <div className="space-y-6 animate-fadeIn font-display">
-                
-                {/* Check if outreach message, cover letter, and questions are empty */}
-                {!offer.outreachMessage && !offer.coverLetter && !hasDbQuestions ? (
-                  <div className="bg-surface border border-dashed border-control dark:border-white/10 rounded-[12px] p-8 text-center text-text-muted shadow-xs flex flex-col items-center justify-center min-h-[300px] font-sans">
-                    <div className="w-12 h-12 rounded-full border border-ai/20 flex items-center justify-center bg-ai/5 shadow-sm mb-4">
-                      <Send className="w-5 h-5 text-ai" />
-                    </div>
-                    <h3 className="text-sm font-bold text-text mb-2 font-display uppercase tracking-wider">
-                      Sin contacto ni preparación
-                    </h3>
-                    <p className="text-xs text-text-muted max-w-sm mx-auto leading-relaxed mb-6">
-                      Genera plantillas personalizadas de email, mensajes para reclutadores y preguntas típicas de entrevista técnica basadas en los requisitos de esta oferta.
-                    </p>
-                    
-                    <Button
-                      type="button"
-                      variant="ai"
-                      onClick={handleGenerateOutreach}
-                      disabled={aiGenerating}
-                      loading={aiGenerating}
-                    >
-                      {!aiGenerating && <Sparkles className="w-4 h-4 stroke-[1.75]" />}
-                      {aiGenerating ? 'Generando con IA...' : 'Generar con IA'}
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="space-y-6">
-                    <div className="flex justify-between items-center border-b border-subtle pb-2">
-                      <h3 className="text-sm font-bold text-text uppercase tracking-wider">
-                        Estrategias de Contacto y Preparación
-                      </h3>
-                      {aiGenerating && (
-                        <span className="text-xs text-ai font-bold flex items-center gap-1.5 animate-pulse font-sans">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Regenerando...
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Email Outreach message */}
-                    {offer.outreachMessage && (
-                      <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                          <span className="text-[10px] font-bold text-text-muted uppercase tracking-widest flex items-center gap-1.5">
-                            <Send className="w-3.5 h-3.5 text-emerald-500 stroke-[1.75]" />
-                            Mensaje de Contacto / Outreach
-                          </span>
-                          
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(offer.outreachMessage!, 'outreach')}
-                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[9px] font-bold uppercase tracking-wider transition-all border border-subtle bg-canvas hover:bg-surface-muted dark:hover:bg-canvas/90 text-text"
-                          >
-                            {copiedField === 'outreach' ? (
-                              <>
-                                <Check className="w-3 h-3 text-emerald-500" />
-                                <span className="text-emerald-500">{t('applications.modal.outreachCopied')}</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3 h-3 text-text-muted" />
-                                <span>Copiar</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-
-                        <div className="bg-canvas/45 border border-subtle p-3.5 rounded-xl text-xs text-text-muted dark:text-slate-300 whitespace-pre-wrap leading-relaxed font-sans font-light">
-                          {offer.outreachMessage}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Cover Letter */}
-                    {offer.coverLetter && (
-                      <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                          <span className="text-[10px] font-bold text-text-muted uppercase tracking-widest flex items-center gap-1.5">
-                            <FileText className="w-3.5 h-3.5 text-emerald-500 stroke-[1.75]" />
-                            Carta de Presentación (Cover Letter)
-                          </span>
-                          
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(offer.coverLetter!, 'cover_letter')}
-                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[9px] font-bold uppercase tracking-wider transition-all border border-subtle bg-canvas hover:bg-surface-muted dark:hover:bg-canvas/90 text-text"
-                          >
-                            {copiedField === 'cover_letter' ? (
-                              <>
-                                <Check className="w-3 h-3 text-emerald-500" />
-                                <span className="text-emerald-500">{t('applications.modal.outreachCopied')}</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3 h-3 text-text-muted" />
-                                <span>Copiar</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-
-                        <div className="bg-canvas/45 border border-subtle p-4 rounded-xl text-xs text-text-muted dark:text-slate-300 whitespace-pre-wrap leading-relaxed font-sans font-light max-h-[250px] overflow-y-auto scrollbar-custom">
-                          {offer.coverLetter}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Technical Interview Questions (Preguntas probables) */}
-                    {(hasDbQuestions || parsedReport.G) && (
-                      <div className="space-y-3 pt-3 border-t border-subtle">
-                        <span className="text-[10px] font-bold text-text-muted uppercase tracking-widest flex items-center gap-1.5">
-                          <TrendingUp className="w-3.5 h-3.5 text-ai-text stroke-[1.75]" />
-                          Preguntas Probables de Entrevista
-                        </span>
-
-                        <div className="space-y-3 font-sans">
-                          {hasDbQuestions ? (
-                            dbQuestions.map((item: any, qIdx: number) => (
-                              <div key={qIdx} className="bg-canvas/35 border border-subtle p-4 rounded-xl space-y-1.5">
-                                <h4 className="text-xs font-bold text-text flex gap-1.5 leading-snug">
-                                  <span className="text-ai">{qIdx + 1}.</span>
-                                  {item.question}
-                                </h4>
-                                <p className="text-[11px] text-text-muted dark:text-slate-350 leading-relaxed font-light pl-4 border-l border-ai/30">
-                                  <strong className="font-semibold text-text">Consejo de respuesta:</strong> {item.tip}
-                                </p>
-                              </div>
-                            ))
-                          ) : (
-                            <div 
-                              className="bg-canvas/35 border border-subtle p-4.5 rounded-xl text-xs leading-relaxed space-y-2.5 font-light"
-                              dangerouslySetInnerHTML={{ __html: mdToHtml(parsedReport.G || '') }}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    )}
-                    
-                    {/* Option to regenerate */}
-                    <div className="flex justify-end pt-3">
-                      <button
-                        onClick={handleGenerateOutreach}
-                        disabled={aiGenerating}
-                        className="inline-flex items-center gap-1.5 text-[11px] font-bold text-ai hover:text-ai/90 bg-ai/10 border border-ai/20 px-4 py-2.5 rounded-[8px] transition-all disabled:opacity-50"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-                        Regenerar con IA
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
+            {hasOpenedPreparation && <div hidden={activeTab !== 'outreach'}>
+              <ApplicationPreparation key={offer.id} offer={offer} questions={dbQuestions} report={parsedReport.G}
+                generating={aiGenerating} onGenerate={handleGenerateOutreach}
+                onSaved={saved => setOffer(prev => ({ ...prev, ...saved }))} />
+            </div>}
 
             {/* PESTAÑA: DETALLES COMPLETOS */}
             {activeTab === 'details' && (

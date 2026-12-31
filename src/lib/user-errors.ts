@@ -4,6 +4,7 @@ type Copy = { codes: string[]; action: ErrorAction; es: string; en: string };
 
 /** Only these messages may reach the UI. Never interpolate an exception or provider body. */
 const groups: Copy[] = [
+  { codes: ['INVALID_PREPARATION'], action: 'review', es: 'Revisa la longitud de los textos y comprueba que las preguntas sean distintas.', en: 'Check the text lengths and make sure each question is unique.' },
   { codes: ['FORM_NOT_PUBLIC'], action: 'paste', es: 'El formulario no está visible en la página pública. Abre la oferta y pega aquí las preguntas.', en: 'The application form is not visible on the public page. Open the job and paste the questions here.' },
   { codes: ['FORM_CHANGED'], action: 'reload', es: 'Los datos han cambiado. Conserva tus cambios y vuelve a abrir el formulario para revisar la última versión.', en: 'The data changed. Keep a copy of your edits and reopen the form to review the latest version.' },
   { codes: ['FORM_OPTION_CHANGED'], action: 'review', es: 'Una respuesta que estás editando ya no está entre las opciones del portal. Conservamos tu texto. Revísalo antes de importar de nuevo.', en: 'An answer you are editing is no longer an option on the portal. Your text is intact. Review it before importing again.' },
