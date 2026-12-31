@@ -14,7 +14,7 @@ import { RADAR_JOB, RadarError, type RadarCard, type RadarPayload, type StoredPr
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type InspectedItem = { id: string; card: RadarCard; inspection: Inspection };
 
-export async function publishResults(tx: Tx, job: AiJob, cards: RadarCard[], result: StoredProgress) {
+export async function publishResults(tx: Tx, job: AiJob, cards: RadarCard[], result: StoredProgress, overlap: Set<string>) {
   const { userId } = job;
   const task = job.payload as RadarPayload;
   if (task.action === 'search' && task.continueFrom) {
@@ -26,6 +26,14 @@ export async function publishResults(tx: Tx, job: AiJob, cards: RadarCard[], res
     if (!previous) throw new RadarError('RADAR_CONFLICT', 409);
   }
   const seriesId = result.seriesId ?? job.id;
+  // A later batch can find the same URL on the other source, even if it
+  // adds zero rows. Publish this only after the continuation claim succeeds.
+  if (seriesId !== job.id && overlap.size) {
+    const shared = tx.select({ id: radarItems.id }).from(radarItems).where(and(eq(radarItems.userId, userId),
+      inArray(radarItems.identity, Array.from(overlap))));
+    await tx.update(radarResults).set({ origin: 'both' }).where(and(
+      eq(radarResults.seriesId, seriesId), inArray(radarResults.itemId, shared)));
+  }
   const offset = result.results ?? 0;
   result.fresh ??= 0;
   result.reposts ??= 0;
@@ -65,6 +73,7 @@ export async function publishResults(tx: Tx, job: AiJob, cards: RadarCard[], res
     for (const row of saved) ids.set(row.identity, row.id);
     const members = batch.map((item, index) => ({
       seriesId, itemId: ids.get(item.identity)!, position: offset + start + index + 1,
+      provider: item.card.provider, origin: overlap.has(item.identity) ? 'both' as const : item.card.source,
       fresh: !seen.has(item.identity) && !item.offerId, repost: similar.get(item.signature)!.size > 1,
     }));
     await tx.insert(radarResults).values(members);

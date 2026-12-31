@@ -28,13 +28,13 @@ async function continuation(userId: string, task: Extract<RadarPayload, { action
 }
 
 async function extendSearch(userId: string, parentId: string, prior: StoredProgress, result: StoredProgress,
-  cards: RadarCard[], perCompany: number) {
+  cards: RadarCard[], perCompany: number, overlap: Set<string>) {
   const seriesId = prior.seriesId ?? parentId;
   const membership = and(eq(radarResults.seriesId, seriesId), eq(radarItems.userId, userId));
-  const previous = cards.length ? await db.select({ identity: radarItems.identity }).from(radarResults)
+  const previous = cards.length ? await db.select({ identity: radarItems.identity, origin: radarResults.origin }).from(radarResults)
     .innerJoin(radarItems, eq(radarItems.id, radarResults.itemId)).where(and(membership,
       inArray(radarItems.identity, cards.map(item => listingKey(item.url))))) : [];
-  const seen = new Set(previous.map(row => row.identity));
+  const seen = new Map(previous.map(row => [row.identity, row.origin]));
   const companyCounts = new Map<string, number>();
   if (perCompany && cards.length) {
     const company = sql<string>`${radarItems.card}->>'company'`;
@@ -62,7 +62,13 @@ async function extendSearch(userId: string, parentId: string, prior: StoredProgr
   result.sources = sources;
   const added: RadarCard[] = [];
   for (const card of cards) {
-    if (seen.has(listingKey(card.url))) { result.duplicates!++; continue; }
+    const identity = listingKey(card.url);
+    if (seen.has(identity)) {
+      const origin = seen.get(identity);
+      if (origin && origin !== 'file' && origin !== 'both' && origin !== card.source) overlap.add(identity);
+      result.duplicates!++;
+      continue;
+    }
     const key = terms(card.company);
     const count = companyCounts.get(key) ?? 0;
     if (added.length + result.results >= MAX_RESULTS || (perCompany && count >= perCompany)) { result.held!++; continue; }
@@ -133,6 +139,7 @@ export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
     await progress(task.action === 'search' ? 'searching' : 'checking', 0, 0);
     if (task.action === 'search' || task.action === 'import') {
       const byKey = new Map<string, Inspection>();
+      const overlap = new Set<string>();
       let items: RadarCard[] = [];
       if (task.action === 'search') {
         const { prior, ...position } = await continuation(userId, task, job.createdAt);
@@ -142,8 +149,9 @@ export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
         Object.assign(result, { found: scan.found, filtered: scan.filtered, held: scan.held, duplicates: scan.duplicates,
           sources: scan.sources, cursors: scan.cursors, hasMore: Boolean(Object.keys(scan.cursors ?? {}).length),
           searchDate: position.date.toISOString() });
+        scan.overlap?.forEach(key => overlap.add(key));
         items = prior && task.continueFrom
-          ? await extendSearch(userId, task.continueFrom, prior, result, scan.items, task.criteria.perCompany) : scan.items;
+          ? await extendSearch(userId, task.continueFrom, prior, result, scan.items, task.criteria.perCompany, overlap) : scan.items;
         if ((result.results ?? 0) + items.length >= MAX_RESULTS) {
           result.hasMore = false;
           delete result.cursors;
@@ -174,7 +182,7 @@ export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
       }
       return await db.transaction(tx => publishRadar(tx, job, result, async () => {
         signal.throwIfAborted();
-        const ids = await publishResults(tx, job, items, result);
+        const ids = await publishResults(tx, job, items, result, overlap);
         const checked: InspectedItem[] = [];
         for (const card of items) {
           const key = listingKey(card.url);

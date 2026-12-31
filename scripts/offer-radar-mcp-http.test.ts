@@ -78,9 +78,11 @@ test('MCP moves one verified listing from the directory into the CRM and insight
     });
     assert.equal(search.criteria?.useMap, false);
     const progress = await complete(search);
-    const page = await call<RadarPage>('get_job_search', { searchId: search.id, view: 'active' });
+    const page = await call<RadarPage>('get_job_search', { searchId: search.id, view: 'active', origin: 'direct', sort: 'newest' });
     const first = page.items[0];
     assert.ok(first?.check?.status === 'active', 'No active vacancy returned');
+    assert.equal(first.origin, 'direct');
+    assert.equal((await call<RadarPage>('get_job_search', { searchId: search.id, origin: 'map' })).total, 0);
     assert.equal(first.offerId, null);
     const args = { ids: [first.id], requestId: randomUUID() };
     const job = await call<RadarJobView>('save_job_results', args);

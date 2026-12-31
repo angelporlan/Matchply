@@ -10,7 +10,7 @@ import { boardsFor, parseBoard, STARTER_SOURCES } from '@/lib/offer-radar/boards
 import { parseCriteria, parseTask } from '@/lib/offer-radar/criteria';
 import { detailEndpoint } from '@/lib/offer-radar/detail-api';
 import { parseFeed } from '@/lib/offer-radar/feeds';
-import { shortlist, signature, titleMatches } from '@/lib/offer-radar/filter';
+import { listingKey, shortlist, signature, titleMatches } from '@/lib/offer-radar/filter';
 import { infoJobsDetail, infoJobsId, infoJobsPosting, searchInfoJobs } from '@/lib/offer-radar/infojobs';
 import { JOPPY_INDEX, joppyCompanies, joppyJobs } from '@/lib/offer-radar/joppy';
 import { deadlinePassed, inspectOffer, inspectPage } from '@/lib/offer-radar/liveness';
@@ -248,6 +248,8 @@ test('hard dates, currency, duplicates, reposts and per-company caps apply befor
   assert.equal(result.duplicates, 1);
   assert.equal(result.held, 1);
   assert.equal(match([{ ...old, source: 'map' }, old], {})[0].source, 'direct');
+  assert.deepEqual(shortlist([old, { ...old, source: 'map' }], defaultCriteria, date).overlap, new Set([listingKey(old.url)]));
+  assert.equal(shortlist([old, old], defaultCriteria, date).overlap, undefined);
   const batch = Array.from({ length: MAX_RESULTS + 3 }, (_, n) => ({ ...old, url: base + '/' + n }));
   assert.equal(shortlist(batch, defaultCriteria, date).held, 3);
 });

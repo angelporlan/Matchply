@@ -151,11 +151,13 @@ const radarTools: ToolSpec[] = [
         description: 'closing muestra ofertas por revisar que cierran hoy o en los seis días siguientes (UTC).' },
       sort: { type: 'string', enum: ['position', 'newest', 'closing', 'salary', 'verified'],
         description: 'Orden de búsqueda, publicación reciente, cierre próximo, máximo anual en euros o apertura comprobada más recientemente. Los valores desconocidos quedan al final.' },
+      origin: { type: 'string', enum: ['direct', 'map', 'both', 'file'],
+        description: 'Filtra por enlaces que cumplen los criterios solo en fuentes directas, solo en Map, en ambas vías o importados. La comparación se limita a las páginas consultadas.' },
     } },
     call: (args, options) => matchplyFetch('GET', radarPath, { query: {
       jobId: textArg(args, 'jobId'), searchId: textArg(args, 'searchId'), query: textArg(args, 'query'),
       page: typeof args.page === 'number' ? args.page : undefined, view: textArg(args, 'view'), provider: textArg(args, 'provider'),
-      sort: textArg(args, 'sort'),
+      sort: textArg(args, 'sort'), origin: textArg(args, 'origin'),
     } }, options),
   },
   {

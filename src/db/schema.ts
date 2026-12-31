@@ -1,6 +1,6 @@
 import { pgTable, text, timestamp, boolean, uuid, doublePrecision, numeric, index, uniqueIndex, jsonb, integer, primaryKey, foreignKey } from 'drizzle-orm/pg-core';
 import type { NetworkingAdvice, ProposedMessage } from '@/lib/people/types';
-import type { RadarCard, RadarCriteria } from '@/lib/offer-radar/types';
+import type { RadarCard, RadarCriteria, RadarOrigin } from '@/lib/offer-radar/types';
 import type { InterviewPractice } from '@/lib/application-prep';
 import { relations } from 'drizzle-orm';
 
@@ -762,6 +762,8 @@ export const radarResults = pgTable('radar_result', {
   position: integer('position').notNull(),
   fresh: boolean('fresh').notNull(),
   repost: boolean('repost').notNull(),
+  origin: text('origin').$type<RadarOrigin>(),
+  provider: text('provider'),
 }, table => ({
   pk: primaryKey({ columns: [table.seriesId, table.itemId] }),
   orderIdx: uniqueIndex('radar_result_position_idx').on(table.seriesId, table.position),

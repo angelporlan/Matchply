@@ -9,6 +9,8 @@ export const WORKPLACES = ['remote', 'hybrid', 'onsite'] as const;
 export type Workplace = typeof WORKPLACES[number];
 export const CONTRACTS = ['full_time', 'part_time', 'internship', 'contract', 'temporary'] as const;
 export type Contract = typeof CONTRACTS[number];
+export const ORIGINS = ['direct', 'map', 'both', 'file'] as const;
+export type RadarOrigin = typeof ORIGINS[number];
 export type BoardInput = { name: string; url: string };
 export type SourceLabel = { name: string; region?: string };
 export function sourcesForCountry<T extends SourceLabel>(sources: T[], country: string) {
@@ -72,6 +74,7 @@ export type RadarPreview = {
 };
 export type RadarRow = RadarCard & {
   id: string;
+  origin: RadarOrigin;
   isNew: boolean;
   suggested: boolean;
   dismissed: boolean;

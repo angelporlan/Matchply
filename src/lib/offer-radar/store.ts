@@ -11,8 +11,8 @@ import { onlyKeys, parseCriteria, parseId, parseIds, parseTask } from './criteri
 import { titleMatches } from './filter';
 import { employerBoards } from './directory';
 import {
-  MAX_CHECK, PAGE_SIZE, RADAR_JOB, RadarError, SORTS, VIEWS, type LiveCheck, type RadarHistory,
-  type RadarJobView, type RadarPage, type RadarPayload, type RadarSort, type RadarView, type StoredProgress,
+  MAX_CHECK, ORIGINS, PAGE_SIZE, RADAR_JOB, RadarError, SORTS, VIEWS, type LiveCheck, type RadarHistory,
+  type RadarJobView, type RadarOrigin, type RadarPage, type RadarPayload, type RadarSort, type RadarView, type StoredProgress,
 } from './types';
 
 const jobColumns = {
@@ -66,10 +66,12 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
   const page = Number(params.get('page') ?? 1);
   const view = (params.get('view') ?? 'available') as RadarView;
   const sort = (params.get('sort') ?? (view === 'closing' ? 'closing' : 'position')) as RadarSort;
+  const origin = (params.get('origin') ?? '') as RadarOrigin | '';
   const query = params.get('query')?.trim() || '';
   const provider = params.get('provider') || '';
   if (!['search', 'import'].includes((job.payload as RadarPayload).action) || !VIEWS.includes(view) || !SORTS.includes(sort) ||
-      !Number.isSafeInteger(page) || page < 1 || page > 1000 || query.length > 120 || provider.length > 80) throw new RadarError('RADAR_INVALID');
+      (origin && !ORIGINS.includes(origin)) || !Number.isSafeInteger(page) || page < 1 || page > 1000 ||
+      query.length > 120 || provider.length > 80) throw new RadarError('RADAR_INVALID');
   const publicJob = jobView(job);
   // Keep the original URL list private, including on errors. Only the owner's
   // web view can reconstruct a public LinkedIn job link for manual review.
@@ -109,7 +111,11 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
     if (view === 'reposts') filters.push(eq(radarResults.repost, true));
     if (view === 'added') filters.push(sql`${radarResults.position} > ${results - added}`);
   }
-  if (provider) filters.push(sql`${radarItems.card}->>'provider' = ${provider}`);
+  // The card is refreshed on every search, while the origin belongs to this series.
+  const matchedBy = sql`coalesce(${radarResults.origin}, ${radarItems.card}->>'source')`;
+  const portal = sql`coalesce(${radarResults.provider}, ${radarItems.card}->>'provider')`;
+  if (origin) filters.push(sql`${matchedBy} = ${origin}`);
+  if (provider) filters.push(sql`${portal} = ${provider}`);
   if (query) filters.push(sql`concat_ws(' ', ${radarItems.card}->>'title', ${radarItems.card}->>'company', ${radarItems.card}->>'location') ilike ${`%${escapeIlikePattern(query)}%`}`);
   // A new series can contain thousands of rows before PostgreSQL has fresh statistics.
   // Compute membership once, using the item PK, then project only the requested 25 cards.
@@ -117,12 +123,12 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
   const snapshot = await db.execute(sql`
     with members as materialized (
       select ${radarResults.position}, ${radarResults.fresh}, ${radarResults.repost}, ${radarItems.id},
-        ${radarItems.userId} = ${userId}::uuid as owned, ${radarItems.card}->>'provider' as provider,
+        ${radarItems.userId} = ${userId}::uuid as owned, ${portal} as provider, ${matchedBy} as origin,
         ${sortKeys[sort]} as sort_key, (${and(...filters) ?? sql`true`}) as visible
       from ${radarResults} join ${radarItems} on ${membership}
       where ${radarResults.seriesId} = ${seriesId}::uuid and ${radarResults.position} <= ${results}
     ), matching as materialized (
-      select position, id, fresh, repost, sort_key from members where owned and visible
+      select position, id, fresh, repost, provider, origin, sort_key from members where owned and visible
     )
     select (select count(*)::int from matching) as total,
       array(select distinct provider from members where owned order by provider) as providers,
@@ -131,7 +137,8 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
       ${view === 'unchecked' ? sql`array(select id from matching order by ${order} limit ${MAX_CHECK})` : sql`null`} as pending
   `);
   const { entries, providers, total, pending } = snapshot.rows[0] as {
-    entries: { id: string; fresh: boolean; repost: boolean }[] | null; total: number; providers: string[]; pending: string[] | null;
+    entries: { id: string; fresh: boolean; repost: boolean; provider: string; origin: RadarOrigin }[] | null;
+    total: number; providers: string[]; pending: string[] | null;
   };
   const rows = entries?.length ? await db.select({ id: radarItems.id, card: radarItems.card, first: radarItems.firstSeenAt, dismissed: radarItems.dismissedAt,
     checkedAt: radarItems.checkedAt, reason: radarItems.checkReason, status: radarItems.checkStatus, offerId: radarItems.offerId })
@@ -141,7 +148,8 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
     const row = byId.get(entry.id);
     return row ? [{ ...entry, ...row }] : [];
   });
-  return { items: list.map(row => ({ ...row.card, id: row.id, firstSeenAt: row.first.toISOString(), dismissed: Boolean(row.dismissed),
+  return { items: list.map(row => ({ ...row.card, origin: row.origin, source: row.origin === 'both' ? 'direct' as const : row.origin,
+    provider: row.provider, id: row.id, firstSeenAt: row.first.toISOString(), dismissed: Boolean(row.dismissed),
     isNew: row.fresh, possibleRepost: row.repost, offerId: row.offerId,
     suggested: Boolean(publicJob.criteria?.mapSuggestions && !titleMatches(row.card.title, publicJob.criteria.role)),
     check: row.checkedAt && row.reason ? { status: row.status, reason: row.reason, checkedAt: row.checkedAt.toISOString() } as LiveCheck : null })),

@@ -53,6 +53,7 @@ export function shortlist(cards: RadarCard[], criteria: RadarCriteria, now = new
   const today = now.toISOString().slice(0, 10);
   const since = new Date(now.getTime() - criteria.postedDays * 86400000).toISOString().slice(0, 10);
   const unique = new Map<string, RadarCard>();
+  const overlap = new Set<string>();
   let duplicates = 0, filtered = 0;
   for (const card of cards) {
     const title = terms(card.title);
@@ -76,6 +77,7 @@ export function shortlist(cards: RadarCard[], criteria: RadarCriteria, now = new
     const previous = unique.get(key);
     if (previous) {
       duplicates++;
+      if (previous.source !== card.source && previous.source !== 'file' && card.source !== 'file') overlap.add(key);
       if (previous.source === 'direct' || card.source !== 'direct') continue;
     }
     unique.set(key, card);
@@ -89,5 +91,5 @@ export function shortlist(cards: RadarCard[], criteria: RadarCriteria, now = new
     companies.set(key, count + 1);
     return !criteria.perCompany || count < criteria.perCompany;
   }).slice(0, MAX_RESULTS);
-  return { items, duplicates, filtered, held: unique.size - items.length };
+  return { items, duplicates, filtered, held: unique.size - items.length, ...(overlap.size ? { overlap } : {}) };
 }

@@ -209,6 +209,38 @@ test('public job search, checks and admission are durable and private', { skip: 
       assert.equal((await getUsageAllowance(owner, 'discovery')).used, limit);
     });
 
+    await t.test('a later search never rewrites another series attribution and a matching continuation needs no new slot', async () => {
+      const { listingKey } = await import('@/lib/offer-radar/filter');
+      const one = { ...card('origins-one'), provider: 'Test ATS' };
+      const two = card('origins-two');
+      const three = { ...card('origins-three'), source: 'map' as const };
+      const criteria = { role: 'frontend', useMap: true };
+      const input = task('search', { criteria });
+      await run(input, async (...args) => ({ ...await makeScan([one, two, three])(...args),
+        overlap: new Set([listingKey(two.url)]), cursors: { '0': 'more' } }));
+      const original = (await enqueueRadar(owner, input)).id;
+      const later = task('search', { criteria: { role: 'frontend', defaults: false, useMap: true } });
+      await run(later, makeScan([{ ...one, provider: 'Other', source: 'map' }]));
+      const another = (await enqueueRadar(owner, later)).id;
+      const screen = (id: string, value: string) => radarPage(owner, id, new URLSearchParams(value));
+      const direct = await screen(original, 'origin=direct&provider=Test%20ATS');
+      assert.equal(direct.total, 1);
+      assert.equal(direct.items[0].source, 'direct');
+      assert.equal(direct.items[0].provider, 'Test ATS');
+      assert.equal((await screen(original, 'origin=both')).total, 1);
+      assert.equal((await screen(original, 'origin=map')).total, 1);
+      assert.equal((await screen(another, 'origin=map&provider=Other')).total, 1);
+      await assert.rejects(screen(original, 'origin=unsupported'), /RADAR_INVALID/);
+      const more = task('search', { criteria, continueFrom: original });
+      const appended = await run(more, makeScan([{ ...one, source: 'map' }]));
+      assert.equal(appended.results, 3);
+      assert.equal(appended.added, 0);
+      const resumed = (await enqueueRadar(owner, more)).id;
+      assert.equal((await screen(resumed, 'origin=both')).total, 2);
+      assert.equal((await screen(resumed, 'origin=direct')).total, 0);
+      assert.equal((await screen(another, 'origin=both')).total, 0);
+    });
+
     await t.test('direct continuation requires the original user and filters and hides the provider cursor', async () => {
       const criteria = { role: 'frontend' };
       const request = task('search', { criteria });

@@ -5,15 +5,15 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Columns2, Eye,
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { MAP_URL, MAX_CHECK, MAX_RESULTS, MAX_SAVE, PAGE_SIZE, SORTS, VIEWS,
-  type RadarHistory, type RadarJobView, type RadarPage, type RadarRow, type RadarSort, type RadarView, type SourceReport } from '@/lib/offer-radar/types';
+  type RadarHistory, type RadarJobView, type RadarOrigin, type RadarPage, type RadarRow, type RadarSort, type RadarView, type SourceReport } from '@/lib/offer-radar/types';
 import { checkBox, displayDate, field, jobLabel, label } from './client';
 import { CheckBadge } from './LinkCheck';
 import OfferPreview from './OfferPreview';
 import CompareOffers from './CompareOffers';
 import { contracts, workplaces } from './SearchForm';
 
-export type ResultFilter = { view: RadarView; sort: RadarSort; query: string; provider: string; page: number };
-export const initialFilter: ResultFilter = { view: 'available', sort: 'position', query: '', provider: '', page: 1 };
+export type ResultFilter = { view: RadarView; sort: RadarSort; query: string; provider: string; origin: RadarOrigin | ''; page: number };
+export const initialFilter: ResultFilter = { view: 'available', sort: 'position', query: '', provider: '', origin: '', page: 1 };
 type Action = 'verify' | 'save' | 'hide' | 'restore';
 type Props = {
   data: RadarPage; filters: ResultFilter; loading: boolean; busy: boolean;
@@ -33,6 +33,10 @@ const sorts: Record<RadarSort, [string, string]> = {
   closing: ['Cierre más próximo', 'Closing soonest'], salary: ['Mayor salario anual (€)', 'Highest annual pay (€)'],
   verified: ['Apertura verificada', 'Recently verified open'],
 };
+const origins: [ResultFilter['origin'], string, string][] = [
+  ['', 'Todos los orígenes', 'All sources'], ['direct', 'Solo directas', 'Direct only'],
+  ['map', 'Solo Map', 'Map only'], ['both', 'Ambas vías', 'Both sources'],
+];
 const sourceLabels: Record<SourceReport['state'], [string, string]> = {
   more: ['Hay más resultados', 'More results available'],
   ok: ['Consultada', 'Checked'], failed: ['No disponible', 'Unavailable'], timeout: ['Sin respuesta', 'Timed out'],
@@ -122,7 +126,7 @@ function ResultItem({ item, selected, toggle, busy, canSave, act, preview }: {
         {[item.workplace && workplaces[language][item.workplace], item.contract && contracts[language][item.contract],
           es ? item.salary : item.salary?.replace(' / año', ' / year'),
           item.remoteRegion && (es ? 'Región compatible según Map, confirma la residencia' : 'Region covered according to Map, check residency'),
-          item.provider, item.source === 'map' ? 'career-ops Map' : null,
+          item.provider, item.origin === 'both' ? (es ? 'Directa y Map' : 'Direct and Map') : item.source === 'map' ? 'career-ops Map' : null,
           item.publishedAt ? (es ? 'Publicada el ' : 'Posted ') + displayDate(item.publishedAt, es, true)
             : (es ? 'Detectada el ' : 'First seen ') + displayDate(item.firstSeenAt, es, true),
           item.closingDate && (es ? 'Cierre ' : 'Closes ') + displayDate(item.closingDate, es, true),
@@ -169,9 +173,11 @@ export default function Results({ data, filters, busy, loading, onFilter, run, o
   const pages = Math.ceil(data.total / PAGE_SIZE);
   const disabled = busy || loading;
   const room = allowance.unlimited ? MAX_SAVE : Math.min(MAX_SAVE, allowance.remaining);
+  const criteria = data.job.criteria;
+  const compareSources = criteria?.useMap && (criteria.defaults || criteria.useInfoJobs || !!criteria.boards?.length);
   const filter = (value: Partial<ResultFilter>) => {
     if (!value.page) { setPicked([]); setIssue(''); }
-    onFilter({ ...filters, page: 1, ...value });
+    onFilter({ ...filters, ...(!value.page && { query: query.trim() }), page: 1, ...value });
   };
   const toggle = (items: RadarRow[], remove: boolean) => {
     const changes = new Set(items.map(item => item.id));
@@ -246,6 +252,17 @@ export default function Results({ data, filters, busy, loading, onFilter, run, o
           <Button type="submit" className="min-w-11 px-3" variant="secondary" disabled={disabled} aria-label={es ? 'Filtrar resultados' : 'Filter results'}><Search aria-hidden="true" className={icon} /></Button>
         </div>
       </form>
+      {compareSources && <div className="mt-3 space-y-1">
+        <div className="flex flex-wrap gap-1" role="group" aria-label={es ? 'Origen en esta búsqueda' : 'Source in this search'}>
+          {origins.map(([origin, spanish, english]) => <button key={origin} type="button" className="pill-tab !min-h-11"
+            aria-pressed={filters.origin === origin} disabled={disabled} onClick={() => filter({ origin })}>
+            {es ? spanish : english}
+          </button>)}
+        </div>
+        <p className="text-xs leading-5 text-text-muted">{es
+          ? 'Se comparan los enlaces que cumplen tus filtros en las páginas consultadas hasta ahora.'
+          : 'Compares links that match your filters on the pages searched so far.'}</p>
+      </div>}
       {filters.sort === 'salary' && <p className="mt-3 text-xs leading-5 text-text-muted">{es
         ? 'Se usa el máximo anual publicado en euros. Las ofertas sin una cifra comparable aparecen al final.'
         : 'Sorted by the highest annual amount listed in euros. Jobs without comparable pay appear last.'}</p>}

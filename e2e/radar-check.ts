@@ -41,7 +41,7 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
   try {
     await seedCandidate(client, profile);
     await client.query(`insert into ai_job (id, "userId", kind, status, payload, result)
-      values ($1,$2,'offer_radar','completed',$3,$4)`, [jobId, owner, { action: 'search', requestId: randomUUID(), criteria: { role: 'Engineer' } },
+      values ($1,$2,'offer_radar','completed',$3,$4)`, [jobId, owner, { action: 'search', requestId: randomUUID(), criteria: { role: 'Engineer', useMap: true } },
       { action: 'search', stage: 'completed', done: 1, total: 1, results: ids.length, found: ids.length }]);
     await client.query(`insert into ai_job ("userId", kind, status, payload, result, "createdAt")
       select $1, 'offer_radar', 'completed', $2, $3, now() - interval '1 day' from generate_series(1,12)`,
@@ -53,7 +53,8 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
         salary: (45 + i) + ' 000 EUR / año', annualMaxEur: (45 + i) * 1000,
         closingDate: i === 1 ? new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) : null };
       await client.query('insert into radar_item (id, "userId", identity, signature, card) values ($1,$2,$3,$3,$4)', [id, owner, card.url, card]);
-      await client.query('insert into radar_result ("seriesId", "itemId", position, fresh, repost) values ($1,$2,$3,true,false)', [jobId, id, i + 1]);
+      await client.query('insert into radar_result ("seriesId", "itemId", position, fresh, repost, origin) values ($1,$2,$3,true,false,$4)',
+        [jobId, id, i + 1, ['direct', 'map', 'both'][i]]);
     }
     await context.route('**/__analytics-test.js', route => route.fulfill({ contentType: 'application/javascript', body: '/* synthetic */' }));
     await context.addCookies([{ name: 'lang', value: es ? 'es' : 'en', url: baseURL! }]);
@@ -122,6 +123,12 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
     await expect(page.getByText(/máximo anual publicado|highest annual amount/)).toBeVisible();
     await sort.selectOption('position');
     await expect(titles.first()).toContainText('Engineer 0');
+    const sources = page.getByRole('group', { name: /Origen en esta búsqueda|Source in this search/ });
+    await sources.getByRole('button', { name: /Ambas vías|Both sources/ }).click();
+    await expect(titles).toHaveCount(1);
+    await expect(titles.first()).toContainText('Engineer 2');
+    await sources.getByRole('button', { name: /Todos los orígenes|All sources/ }).click();
+    await expect(titles).toHaveCount(3);
     const inspected: string[] = [];
     // Real HTML, data, auth and saved searches. Only external posting reads are synthetic.
     await page.route('**/api/offers/radar', async route => {
