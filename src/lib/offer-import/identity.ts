@@ -61,6 +61,7 @@ export async function existingOfferKeys(userId: string, offers: { url: string }[
   const paths = new Set<string>();
   const linkedin = new Set<string>();
   const amazon = new Set<string>();
+  const workday = new Set<string>();
   const discovered = new Set<string>();
   const atsIds = new Set<string>();
   for (const offer of offers) {
@@ -68,7 +69,8 @@ export async function existingOfferKeys(userId: string, offers: { url: string }[
     const url = new URL(discoveryUrl(offer.url));
     const route = atsRoute(url);
     if (route) {
-      atsIds.add(route.id);
+      if (route.workday) workday.add(route.id);
+      else atsIds.add(route.id);
       if (route.key.startsWith('atoz.amazon/jobs/job/')) amazon.add(route.id);
       if (route.greenhouse === 'elastic') paths.add('jobs.elastic.co/jobs');
       if (route.greenhouse === 'mongodb') paths.add('mongodb.com/careers/job');
@@ -86,6 +88,7 @@ export async function existingOfferKeys(userId: string, offers: { url: string }[
     // These are only candidates. Compare the full tenant-aware identity again below.
     atsIds.size ? inArray(sql`substring(${path} from '/(?:of-i)?([0-9A-Za-z]{6,64}|[a-fA-F0-9-]{36})(?:-[^/]*|/apply|/application)?$')`, Array.from(atsIds)) : undefined,
     amazon.size ? inArray(sql`substring(${path} from '^amazon[.]jobs/(?:[A-Za-z-]+/)?jobs/([0-9]{6,12})(?:/[^/]+)?$')`, Array.from(amazon)) : undefined,
+    workday.size ? inArray(sql`substring(${path} from '_([A-Za-z0-9-]{1,100})(?:/apply)?$')`, Array.from(workday)) : undefined,
     discovered.size ? and(eq(jobOffers.externalSource, 'offer_discovery'), inArray(jobOffers.externalId, Array.from(discovered))) : undefined,
     linkedin.size ? and(eq(jobOffers.externalSource, 'linkedin'), inArray(jobOffers.externalId, Array.from(linkedin))) : undefined,
     // Keep the pattern constant. An alternation of thousands of IDs can exceed PostgreSQL's regex limit.

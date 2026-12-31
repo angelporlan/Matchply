@@ -176,6 +176,24 @@ test('posting keys recognize supported alternate URLs without collapsing differe
   assert.notEqual(discoveryIdentity('https://jobs.elastic.co/jobs?gh_jid=1&gh_jid=2'), discoveryIdentity('https://jobs.elastic.co/jobs?gh_jid=1'));
 });
 
+test('Workday locale and application URLs identify one posting, without merging sites or requisition variants', () => {
+  const root = 'https://acme.wd1.myworkdayjobs.com';
+  const path = '/External/job/Madrid/Engineer_R0155';
+  const detail = root + path;
+  const apply = root + '/es-ES' + path + '/apply/?source=linkedin';
+  assert.equal(discoveryIdentity(detail), discoveryIdentity(apply));
+  assert.equal(receiptLinks(detail + '\n' + apply).length, 1);
+  for (const other of [detail.replace('External', 'Other'), detail.replace('Madrid', 'Rome'),
+    detail.replace('acme', 'different'), detail + '-1', detail + '?id=42']) {
+    assert.notEqual(discoveryIdentity(other), discoveryIdentity(apply));
+  }
+  const api = detailEndpoint(new URL(apply));
+  assert.equal(api?.url, root + '/wday/cxs/acme' + path);
+  assert.equal(api?.parse({ jobPostingInfo: { jobReqId: 'R0155', title } })?.title, title);
+  assert.equal(api?.parse({ jobPostingInfo: { jobReqId: 'R015', title } }), null);
+  assert.equal(detailEndpoint(new URL(detail.replace('Engineer', '%2fEngineer'))), null);
+});
+
 test('title, employer, exclusion, geography and remote matching use only stated evidence', () => {
   assert.equal(titleMatches('Sr. Back-end Developer · Node.js', 'nodejs backend'), true);
   assert.equal(titleMatches('C# Engineer', 'C++'), false);

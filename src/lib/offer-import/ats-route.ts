@@ -1,6 +1,7 @@
 import { hiBobTenant, isPhenomHost } from './hosted-boards';
 
-type PostingRoute = { key: string; id: string; greenhouse?: string; oracleSite?: string; adpSite?: string };
+type PostingRoute = { key: string; id: string; greenhouse?: string; oracleSite?: string; adpSite?: string;
+  workday?: { site: string; path: string } };
 
 /** Known alternate URL shapes for a single public posting. Keep the tenant and region in the key.
  * A Workable shortcode is also a standalone public permalink. Other unrecognised query strings
@@ -14,6 +15,12 @@ export function atsRoute(url: URL): PostingRoute | null {
   const gh = (region: string, board: string, id: string): PostingRoute =>
     ({ key: 'job-boards' + region + '.greenhouse.io/' + board + '/jobs/' + id, id, greenhouse: board });
   let m: RegExpMatchArray | null;
+  if (/^[\w-]+\.wd\d+\.myworkdayjobs\.com$/.test(host) && only() && !/%(?:2f|5c|2e|25)/i.test(path) &&
+      (m = path.match(/^(?:\/[a-z]{2}-[A-Z]{2})?\/([\w-]+)\/job\/([\w./%()+,-]+_([a-zA-Z0-9-]{1,100}))(?:\/apply)?$/))) {
+    // Keep the entire posting path. Two copies of a requisition can have a
+    // different location or suffix even when the displayed job number agrees.
+    return { key: host + '/' + m[1] + '/job/' + m[2], id: m[3], workday: { site: m[1], path: m[2] } };
+  }
   if (isPhenomHost(host) && only() && (m = path.match(/^(?:\/[a-z]{2,10}\/[a-z]{2})?\/job\/([a-z0-9_-]{1,120})(?:\/[^/]+)?$/i))) {
     return { key: host + '/job/' + m[1], id: m[1] };
   }

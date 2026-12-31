@@ -321,6 +321,13 @@ test('public job search, checks and admission are durable and private', { skip: 
         url: 'https://www.amazon.jobs/en/jobs/12345678/developer?utm_source=example', status: 'interested' }).returning();
       const permalink = 'https://atoz.amazon/en-us/jobs/job/12345678';
       assert.equal((await existingOfferKeys(owner, [{ url: permalink }])).get(discoveryIdentity(permalink)), legacy.id);
+      const workday = 'https://acme.wd1.myworkdayjobs.com/External/job/Madrid/Engineer_R24561';
+      const [localized] = await db.insert(jobOffers).values({ userId: owner, title: 'Archived Workday', company,
+        url: workday.replace('/External/', '/es-ES/External/') + '/apply/?source=test', status: 'archived:applied' }).returning();
+      const distinct = workday.replace('External', 'AnotherSite');
+      const workdayKeys = await existingOfferKeys(owner, [{ url: workday }, { url: distinct }]);
+      assert.equal(workdayKeys.get(discoveryIdentity(workday)), localized.id);
+      assert.equal(workdayKeys.has(discoveryIdentity(distinct)), false);
     });
 
     await t.test('5,000 LinkedIn IDs still match localized manual captures and archives without a large regex', async () => {

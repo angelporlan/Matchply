@@ -112,17 +112,15 @@ export function detailEndpoint(url: URL): Endpoint | null {
       },
     };
   }
-  if (/^[\w-]+\.wd\d+\.myworkdayjobs\.com$/.test(hostname) &&
-    (match = pathname.match(/^(?:\/[a-z]{2}-[A-Z]{2})?\/([\w-]+)\/job\/([\w./%()+,-]+?)\/?$/))) {
-    const [, site, path] = match;
+  if (route?.workday) {
+    const { site, path } = route.workday;
     const tenant = hostname.split('.')[0];
-    if (/%(?:2f|5c|2e|25)/i.test(path)) return null;
     return {
       url: `${origin}/wday/cxs/${tenant}/${site}/job/${path}`,
       parse: data => {
         const job = record(data.jobPostingInfo);
         const id = clean(job.jobReqId);
-        if (!id || !path.split('_').some(segment => segment === id)) return null;
+        if (!id || !path.endsWith('_' + id)) return null;
         return { title: clean(job.title), company: clean(job.company) || tenant, description: toText(job.jobDescription),
           closed: job.canApply === false, datePosted: job.startDate, validThrough: job.endDate, location: clean(job.location) };
       },
