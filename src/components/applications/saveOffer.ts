@@ -9,11 +9,17 @@ type CaptureResult =
 
 // Keep the same request ID across a lost response. If the job already belongs to the board,
 // reuse the card without replacing its details or silently ordering a new analysis.
-export async function saveOffer(draft: OfferDraft, requestId: string, analyze: boolean, savedId: string | null = null): Promise<CaptureResult> {
+export async function saveOffer(
+  draft: OfferDraft,
+  requestId: string,
+  analyze: boolean,
+  savedId: string | null = null,
+  revalidate = true,
+): Promise<CaptureResult> {
   let id = savedId;
   try {
     if (!id) {
-      const saved = await createJobOffer(draft, requestId);
+      const saved = await createJobOffer(draft, requestId, revalidate);
       if (!saved.success) return { status: 'failed', code: saved.code, id: null };
       if (!saved.created && saved.id !== requestId) return { status: 'existing', id: saved.id };
       id = saved.id;

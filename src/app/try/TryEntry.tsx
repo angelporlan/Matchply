@@ -177,7 +177,7 @@ export default function TryEntry({ extensionStoreUrl = null, fromComparison = fa
         sessionStorage.removeItem('matchply_optimize_params');
         const result = await saveOffer({
           title: identity.jobTitle, company: identity.company, description, url: identity.url, platform: identity.platform,
-        }, matchRequest.current ??= crypto.randomUUID(), true, savedOfferId);
+        }, matchRequest.current ??= crypto.randomUUID(), true, savedOfferId, false);
         if (result.status === 'failed') {
           setSavedOfferId(result.id);
           setError(userErrorMessage(result.code, language, 'SAVE_FAILED'));

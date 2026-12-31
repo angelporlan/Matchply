@@ -33,6 +33,7 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
   const received = useRef<FormQuestion[] | null>(null);
   const aiRequest = useRef<string | null>(null);
   const [busy, setBusy] = useState<Action | null>('load');
+  const [pendingFocus, setPendingFocus] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [reading, setReading] = useState(false);
   const [needsPaste, setNeedsPaste] = useState(false);
@@ -163,11 +164,23 @@ export default function ApplicationFormDialog({ offerId, title, company, url, po
     else if (dirty || text.trim()) setDiscard('close');
     else onClose();
   };
-  const focusRow = (index: number) => requestAnimationFrame(() => {
+  const focusField = useCallback((index: number) => {
     const field = document.getElementById('application-answer-' + index);
-    field?.focus({ preventScroll: true });
-    field?.scrollIntoView({ block: 'center' });
-  });
+    if (!field) return false;
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: 'center', behavior: 'instant' });
+    return true;
+  }, []);
+  const focusRow = useCallback((index: number) => {
+    if (index < 0) return;
+    if (!busy && focusField(index)) return;
+    setPendingFocus(index);
+  }, [busy, focusField]);
+  useEffect(() => {
+    if (busy || pendingFocus === null) return;
+    focusField(pendingFocus);
+    setPendingFocus(null);
+  }, [busy, pendingFocus, focusField]);
   const start = (action: Action) => {
     setIssue(''); setNotice(''); setBusy(action); setCopied('');
   };

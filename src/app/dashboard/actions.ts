@@ -31,7 +31,6 @@ export async function createTryBaseCv(input: { id: string; title: string; conten
     const actor = await getActor({ allowGuest: true });
     if (!actor) throw new Error('Unauthorized');
     const cvId = await createTrySourceCv(actor.userId, input);
-    revalidatePath('/dashboard');
     return { success: true, cvId };
   } catch (error) {
     log({ event: 'try_source_cv_failed', level: 'error', error });
