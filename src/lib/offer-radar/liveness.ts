@@ -9,8 +9,8 @@ import { detailEndpoint, type PostingDetail } from './detail-api';
 import { adpDetail, adpOrganization, avatureDetail, hiBobDetail, zohoDetail } from './career-feeds';
 import { infoJobsDetail, infoJobsId } from './infojobs';
 import { paced } from './net';
-import { clean, join, namedMonthDate, postingDate, record, type Fields } from './posting';
-import type { LiveCheck, LiveReason, LiveStatus } from './types';
+import { clean, closingDates, join, namedMonthDate, postingDate, record, type Fields } from './posting';
+import type { LiveCheck, LiveReason, LiveStatus, RadarCard } from './types';
 
 export type Inspection = { check: LiveCheck; detail?: PostingDetail };
 export type CheckOptions = {
@@ -27,11 +27,17 @@ function result(status: LiveStatus, reason: LiveReason, now: Date, detail?: Post
 }
 
 export function deadlinePassed(value: unknown, now: Date) {
-  const end = postingDate(value);
-  if (!end) return false;
-  // A date without a time includes that entire UTC day.
-  return typeof value === 'string' && value.length === 10
-    ? value < now.toISOString().slice(0, 10) : end.getTime() <= now.getTime();
+  const dates = closingDates(value);
+  return !!dates && dates.closingAt <= now.toISOString();
+}
+
+/** Repeated reads often omit the deadline. Only a new explicit date can
+ * extend a deadline that has already passed. */
+export function respectDeadline(inspection: Inspection, card: Pick<RadarCard, 'closingAt' | 'closingDate'>, now = new Date()): Inspection {
+  if (inspection.check.status !== 'active') return inspection;
+  const end = inspection.detail?.validThrough;
+  const passed = end ? deadlinePassed(end, now) : deadlinePassed(card.closingAt, now) || deadlinePassed(card.closingDate, now);
+  return passed ? result('expired', 'deadline', now) : inspection;
 }
 
 function fromDetail(data: PostingDetail, reason: 'api' | 'posting' | 'apply', now: Date): Inspection {

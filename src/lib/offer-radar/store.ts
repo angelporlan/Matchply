@@ -88,19 +88,24 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
   const now = Date.now();
   const utcDay = (offset: number) => new Date(now + offset * 86_400_000).toISOString().slice(0, 10);
   const closing = sql`${radarItems.card}->>'closingDate'`;
+  // The instant and the date are normalized on ingestion. A previously open
+  // posting can expire between two reads without another network request.
+  const elapsed = sql`(${closing} < ${utcDay(0)} or ${radarItems.card}->>'closingAt' <= ${new Date(now).toISOString()})`;
+  const pastDeadline = sql`${radarItems.checkStatus} = 'active' and ${elapsed}`;
+  const status = sql<string>`case when ${pastDeadline} then 'expired' else ${radarItems.checkStatus} end`;
   const sortKeys: Record<RadarSort, SQL> = {
     position: sql`null::text`,
     // Neither the private CV nor a candidate-specific score is persisted. Matching
     // runs only on explicit request, using the terms from inspected public jobs.
-    skills: base?.labels.size ? sql`case when ${radarItems.checkStatus} = 'active'
+    skills: base?.labels.size ? sql`case when ${status} = 'active'
       and ${radarItems.checkedAt} is not null and cardinality(${radarItems.publicSkills}) > 0
       then (select count(*)::int from unnest(${radarItems.publicSkills}) as job_skill(label)
         where label = any(${sql.param(Array.from(base.labels))}::text[])) end` : sql`null::int`,
     newest: sql`${radarItems.card}->>'publishedAt'`,
-    closing: sql`case when ${closing} >= ${utcDay(0)} then ${closing} end`,
+    closing: sql`case when ${elapsed} is not true then ${closing} end`,
     salary: sql`case when jsonb_typeof(${radarItems.card}->'annualMaxEur') = 'number'
       then (${radarItems.card}->>'annualMaxEur')::numeric end`,
-    verified: sql`case when ${radarItems.checkStatus} = 'active' then ${radarItems.checkedAt} end`,
+    verified: sql`case when ${status} = 'active' then ${radarItems.checkedAt} end`,
   };
   // Nulls are listings without evidence. Break every tie using the series order
   // so later pages and "check the next 100" follow the same stable sequence.
@@ -112,10 +117,10 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
   else if (view !== 'all') {
     filters.push(isNull(radarItems.dismissedAt), isNull(radarItems.offerId));
     if (view === 'unchecked') filters.push(isNull(radarItems.checkedAt));
-    else if (['active', 'unknown', 'expired'].includes(view)) filters.push(isNotNull(radarItems.checkedAt), eq(radarItems.checkStatus, view));
-    else filters.push(ne(radarItems.checkStatus, 'expired'));
+    else if (['active', 'unknown', 'expired'].includes(view)) filters.push(isNotNull(radarItems.checkedAt), eq(status, view));
+    else filters.push(ne(status, 'expired'));
     if (view === 'new') filters.push(eq(radarResults.fresh, true));
-    if (view === 'closing') filters.push(sql`${closing} >= ${utcDay(0)} and ${closing} < ${utcDay(7)}`);
+    if (view === 'closing') filters.push(sql`${elapsed} is not true and ${closing} < ${utcDay(7)}`);
     if (view === 'reposts') filters.push(eq(radarResults.repost, true));
     if (view === 'added') filters.push(sql`${radarResults.position} > ${results - added}`);
   }
@@ -151,7 +156,8 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
   };
   const rows = entries?.length ? await db.select({ id: radarItems.id, card: radarItems.card, first: radarItems.firstSeenAt, dismissed: radarItems.dismissedAt,
     ...(base && { publicSkills: radarItems.publicSkills }),
-    checkedAt: radarItems.checkedAt, reason: radarItems.checkReason, status: radarItems.checkStatus, offerId: radarItems.offerId })
+    checkedAt: radarItems.checkedAt, reason: sql<string>`case when ${pastDeadline} then 'deadline' else ${radarItems.checkReason} end`,
+    status, offerId: radarItems.offerId })
     .from(radarItems).where(and(eq(radarItems.userId, userId), inArray(radarItems.id, entries.map(row => row.id)))) : [];
   const byId = new Map(rows.map(row => [row.id, row]));
   const list = (entries ?? []).flatMap(entry => {

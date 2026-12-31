@@ -279,6 +279,10 @@ test('hard dates, currency, duplicates, reposts and per-company caps apply befor
   assert.equal(salaryRange(10, 55, 'EUR', false).annualMaxEur, null);
   assert.deepEqual(match([old, recent, card()], { salaryMin: 55000, postedDays: 3 }), [recent]);
   assert.equal(match([card({ closingDate: '2026-04-14' })], {}).length, 0);
+  const atNoon = posting({ ...raw, closingDate: '2026-04-15T14:00:00+02:00' })!;
+  assert.equal(atNoon.closingAt, date.toISOString());
+  assert.equal(match([atNoon], {}).length, 0);
+  assert.equal(match([posting({ ...raw, closingDate: '2026-04-15' })!], {}).length, 1);
   assert.equal(signature(old), signature(recent));
   const result = shortlist([{ ...old, source: 'map' }, old, recent], parseCriteria({ perCompany: 1 }), date);
   assert.deepEqual(result.items, [recent]);

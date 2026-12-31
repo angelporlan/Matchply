@@ -7,8 +7,8 @@ import { discoveryIdentity, existingOfferKeys, externalIdentity } from '@/lib/of
 import { offerPlatform, usableOfferDescription } from '@/lib/offer-import/types';
 import { consumeUsageItem, getUsageAllowance, releaseUsage, reserveUsage } from '@/lib/usage';
 import { listingKey, signature } from './filter';
-import type { Inspection } from './liveness';
-import { asDate } from './posting';
+import { respectDeadline, type Inspection } from './liveness';
+import { asDate, closingDates } from './posting';
 import { publicSkills } from './skills';
 import { RADAR_JOB, RadarError, type RadarCard, type RadarPayload, type StoredProgress } from './types';
 
@@ -66,9 +66,8 @@ export async function publishResults(tx: Tx, job: AiJob, cards: RadarCard[], res
       // List feeds often omit dates visible only on the employer's detail page.
       set: { card: sql`excluded.card || jsonb_build_object(
           'publishedAt', coalesce(excluded.card->>'publishedAt', ${radarItems.card}->>'publishedAt'),
-          'closingDate', coalesce(excluded.card->>'closingDate', case
-            when ${radarItems.card}->>'closingDate' >= ${new Date().toISOString().slice(0, 10)}
-            then ${radarItems.card}->>'closingDate' end))`,
+          'closingDate', least(excluded.card->>'closingDate', ${radarItems.card}->>'closingDate'),
+          'closingAt', least(excluded.card->>'closingAt', ${radarItems.card}->>'closingAt'))`,
         signature: sql`excluded.signature`, lastSeenAt: new Date(), offerId: sql`excluded."offerId"` },
     }).returning({ id: radarItems.id, identity: radarItems.identity });
     for (const row of saved) ids.set(row.identity, row.id);
@@ -87,8 +86,7 @@ export async function publishResults(tx: Tx, job: AiJob, cards: RadarCard[], res
 export function verifiedDates({ check, detail }: Inspection) {
   if (check.status !== 'active' || !detail) return {};
   const publishedAt = asDate(detail.datePosted);
-  const closingDate = asDate(detail.validThrough);
-  return { ...(publishedAt && { publishedAt }), ...(closingDate && { closingDate }) };
+  return { ...(publishedAt && { publishedAt }), ...closingDates(detail.validThrough) };
 }
 
 /** All items belong to the same user. Stale results never replace a newer check. */
@@ -120,7 +118,7 @@ export async function saveResults(tx: Tx, job: AiJob, task: RadarPayload, rows: 
     if (existingId) {
       result.saved.push({ itemId: row.id, offerId: existingId, created: false });
       result.duplicates++;
-    } else if (applied.has(row.id) && row.inspection.check.status === 'active' && row.inspection.detail &&
+    } else if (applied.has(row.id) && respectDeadline(row.inspection, row.card).check.status === 'active' && row.inspection.detail &&
       usableOfferDescription(row.inspection.detail.description)) ready.push(row);
     else result.skipped++;
   }
@@ -143,7 +141,7 @@ export async function saveResults(tx: Tx, job: AiJob, task: RadarPayload, rows: 
         livenessReason: inspection.check.reason,
         sourceMetadata: { method: card.source, provider: card.provider, radarItemId: id, retrievedAt: inspection.check.checkedAt,
           location: card.location, workplace: card.workplace, salary: card.salary, contract: card.contract,
-          publishedAt: card.publishedAt, closingDate: card.closingDate, ...verifiedDates(inspection) },
+          publishedAt: card.publishedAt, closingDate: card.closingDate, closingAt: card.closingAt, ...verifiedDates(inspection) },
       }).onConflictDoNothing().returning({ id: jobOffers.id });
       if (!created) {
         const duplicate = (await existingOfferKeys(userId, [card], tx)).get(discoveryIdentity(card.url));

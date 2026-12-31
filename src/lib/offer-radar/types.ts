@@ -53,6 +53,8 @@ export type RadarCard = {
   contract: Contract | null;
   publishedAt: string | null;
   closingDate: string | null;
+  /** Exclusive UTC cutoff. Older cards may only contain a calendar date. */
+  closingAt?: string | null;
   salary: string | null;
   annualMaxEur: number | null;
   provider: string;
@@ -67,6 +69,7 @@ export type RadarPreview = {
   check: LiveCheck;
   publishedAt?: string;
   closingDate?: string;
+  closingAt?: string;
   description?: string;
   languages?: string[];
   workAuthorization?: string[];

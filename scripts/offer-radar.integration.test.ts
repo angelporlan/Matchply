@@ -291,10 +291,15 @@ test('public job search, checks and admission are durable and private', { skip: 
       const result = await run(input, makeScan(items));
       const id = (await enqueueRadar(owner, input)).id;
       assert.equal(result.results, 5000);
-      assert.equal(result.active, 12);
+      assert.equal(result.active, 11);
+      assert.equal(result.expired, 1);
       assert.equal(result.hasMore, false);
       assert.ok(JSON.stringify(result).length < 1500);
       const screen = (value: string) => radarPage(owner, id, new URLSearchParams(value));
+      const expired = await screen('view=expired');
+      assert.equal(expired.total, 1);
+      assert.equal(expired.items[0].title, 'Developer 0');
+      assert.equal(expired.items[0].check?.reason, 'deadline');
       const last = await screen('view=all&page=200');
       assert.equal(last.items.length, 25);
       assert.equal(last.items[24].title, 'Developer 4999');
@@ -372,6 +377,58 @@ test('public job search, checks and admission are durable and private', { skip: 
       const repeated = await radarPage(owner, (await enqueueRadar(owner, again)).id, new URLSearchParams());
       assert.equal(repeated.items[0].publishedAt, result.publishedAt);
       assert.equal(repeated.items[0].closingDate, result.closingDate);
+    });
+
+    await t.test('a deadline ends a cached positive check even within the same day and across repeated searches', async t => {
+      const { previewResult } = await import('@/lib/offer-radar/preview');
+      const user = randomUUID();
+      await db.insert(users).values({ id: user, email: user + '@cutoff.example.test' });
+      t.after(async () => { await db.delete(users).where(eq(users.id, user)); });
+      await db.insert(cvs).values({ userId: user, title: 'Base', content: 'TypeScript', isBase: true });
+      const signal = new AbortController().signal;
+      const offer = card('cutoff');
+      const submit = async (input: object) => {
+        const job = await enqueueRadar(user, input);
+        const result = await processRadar(await claim(job.id), signal, { scan: makeScan([offer]), inspect });
+        return { result, id: job.id };
+      };
+      const first = await submit(search());
+      const read = (view: string, id = first.id) => radarPage(user, id, new URLSearchParams({ view, sort: 'skills' }));
+      const opened = await read('active');
+      assert.equal(opened.skillRanking?.comparable, 1);
+      const id = opened.items[0].id;
+      const cutoff = new Date(Date.now() - 10_000);
+      // Simulate time passing without sleeping or changing the system clock.
+      await db.update(radarItems).set({ checkedAt: new Date(cutoff.getTime() - 5000),
+        card: { ...offer, closingAt: cutoff.toISOString(), closingDate: cutoff.toISOString().slice(0, 10) },
+      }).where(eq(radarItems.id, id));
+      assert.equal((await read('active')).total, 0);
+      assert.equal((await read('closing')).total, 0);
+      assert.equal((await read('expired')).total, 1);
+      const all = await read('all');
+      assert.equal(all.items[0].check?.reason, 'deadline');
+      assert.equal(all.items[0].sharedSkills, undefined);
+      assert.equal(all.skillRanking?.comparable, 0);
+      const repeat = await submit(search());
+      assert.equal((await read('active', repeat.id)).total, 0);
+      const before = await getUsageAllowance(user, 'discovery');
+      assert.ok(before.remaining > 0);
+      const save = await submit(task('save', { ids: [id] }));
+      assert.deepEqual(save.result.saved, []);
+      assert.equal(save.result.expired, 1);
+      assert.equal(save.result.skipped, 1);
+      assert.equal((await getUsageAllowance(user, 'discovery')).remaining, before.remaining);
+      const args = { action: 'preview', id };
+      assert.equal((await previewResult(user, args, signal, inspect)).check.reason, 'deadline');
+      const future = new Date(Date.now() + 86_400_000).toISOString();
+      const renewed = await previewResult(user, args, signal, async url => {
+        const inspection = await inspect(url);
+        inspection.check.checkedAt = new Date(Date.now() + 1000).toISOString();
+        inspection.detail!.validThrough = future;
+        return inspection;
+      });
+      assert.equal(renewed.closingAt, future);
+      assert.equal((await read('active')).skillRanking?.comparable, 1);
     });
 
     await t.test('skill order uses the selected base at read time, keeps every row and never exposes private terms', async t => {

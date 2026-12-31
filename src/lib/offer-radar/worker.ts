@@ -7,7 +7,7 @@ import { usageInputHash } from '@/lib/usage';
 import { publishChecks } from './application-checks';
 import { parseCriteria, parseTask } from './criteria';
 import { listingKey, terms } from './filter';
-import { inspectOffer, type Inspection } from './liveness';
+import { inspectOffer, respectDeadline, type Inspection } from './liveness';
 import { parallel } from './net';
 import { posting } from './posting';
 import { publishItemChecks, publishRadar, publishResults, saveResults, type InspectedItem } from './publish';
@@ -108,13 +108,13 @@ export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
       throw new RadarError('RADAR_LEASE_LOST', 409);
     }
   };
-  const check = async (urls: Array<string | null>) => {
+  const check = async (targets: { url: string | null; card?: RadarCard }[]) => {
     const blocked = new Set<string>();
-    const total = urls.length;
+    const total = targets.length;
     let done = 0;
     let saving = Promise.resolve();
     await progress('checking', done, total);
-    const inspections = await parallel(urls, 4, signal, async (url): Promise<Inspection> => {
+    const inspections = await parallel(targets, 4, signal, async ({ url, card }): Promise<Inspection> => {
       let host = '';
       try { if (url) host = new URL(url).hostname; } catch { /* Classified by inspectOffer. */ }
       const inspection: Inspection = host && blocked.has(host)
@@ -126,7 +126,7 @@ export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
         saving = saving.then(() => progress('checking', count, total));
         await saving;
       }
-      return inspection;
+      return card ? respectDeadline(inspection, card) : inspection;
     });
     for (const status of ['active', 'expired', 'unknown'] as const) {
       result[status] = inspections.filter(row => row.check.status === status).length;
@@ -157,10 +157,10 @@ export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
           delete result.cursors;
         }
         const pending = await toCheck(userId, items);
-        const inspections = await check(pending.map(item => item.url));
+        const inspections = await check(pending.map(card => ({ url: card.url, card })));
         pending.forEach((card, i) => byKey.set(listingKey(card.url), inspections[i]));
       } else {
-        const inspections = await check(task.links);
+        const inspections = await check(task.links.map(url => ({ url })));
         result.found = task.links.length;
         result.duplicates = 0;
         result.importIssues = [];
@@ -196,7 +196,7 @@ export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
     if (task.action === 'checkApplications') {
       const offers = await db.select({ id: jobOffers.id, url: jobOffers.url }).from(jobOffers)
         .where(and(eq(jobOffers.userId, userId), inArray(jobOffers.id, task.ids)));
-      const inspections = await check(offers.map(offer => offer.url));
+      const inspections = await check(offers);
       const links = offers.map((offer, i) => ({ ...offer, check: inspections[i].check }));
       return await db.transaction(tx => publishRadar(tx, job, result, async () => {
         signal.throwIfAborted();
@@ -209,7 +209,7 @@ export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
       .where(and(eq(radarItems.userId, userId), inArray(radarItems.id, task.ids)));
     if (selected.length !== task.ids.length) throw new RadarError('RADAR_NOT_FOUND', 404);
     selected.sort((a, b) => task.ids.indexOf(a.id) - task.ids.indexOf(b.id));
-    const inspections = await check(selected.map(row => row.card.url));
+    const inspections = await check(selected.map(({ card }) => ({ url: card.url, card })));
     const checked = selected.map((row, i) => ({ ...row, inspection: inspections[i] }));
     return await db.transaction(tx => publishRadar(tx, job, result, async () => {
       signal.throwIfAborted();

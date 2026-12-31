@@ -50,7 +50,8 @@ export function listingKey(url: string) {
 export function shortlist(cards: RadarCard[], criteria: RadarCriteria, now = new Date()) {
   const role = phrases(criteria.role), employers = phrases(criteria.employers), exclude = phrases(criteria.exclude);
   const place = terms(criteria.location);
-  const today = now.toISOString().slice(0, 10);
+  const instant = now.toISOString();
+  const today = instant.slice(0, 10);
   const since = new Date(now.getTime() - criteria.postedDays * 86400000).toISOString().slice(0, 10);
   const unique = new Map<string, RadarCard>();
   const overlap = new Set<string>();
@@ -67,7 +68,7 @@ export function shortlist(cards: RadarCard[], criteria: RadarCriteria, now = new
           !(criteria.remoteRegions && card.source === 'map' && card.remoteRegion && card.workplace === 'remote')) ||
         (criteria.workplace !== 'any' && criteria.workplace !== card.workplace) ||
         (criteria.contract !== 'any' && criteria.contract !== card.contract) ||
-        (posted && posted > today) || (card.closingDate && card.closingDate < today) ||
+        (posted && posted > today) || (card.closingDate && card.closingDate < today) || (card.closingAt && card.closingAt <= instant) ||
         (criteria.postedDays && (!posted || posted < since)) ||
         (criteria.salaryMin && (!card.annualMaxEur || card.annualMaxEur < criteria.salaryMin))) {
       filtered++;

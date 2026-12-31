@@ -42,6 +42,14 @@ export function postingDate(raw: unknown): Date | null {
 export function asDate(raw: unknown): string | null {
   return postingDate(raw)?.toISOString().slice(0, 10) ?? null;
 }
+export function closingDates(raw: unknown) {
+  const end = postingDate(raw);
+  if (!end) return null;
+  const closingDate = end.toISOString().slice(0, 10);
+  // Date-only listings remain open to the end of the advertised UTC day.
+  if (typeof raw === 'string' && raw.length === 10) end.setUTCDate(end.getUTCDate() + 1);
+  return { closingDate, closingAt: end.toISOString() };
+}
 const months = [
   'jan january ene enero', 'feb february febrero', 'mar march marzo', 'apr april abr abril',
   'may mayo', 'jun june junio', 'jul july julio', 'aug august ago agosto',
@@ -145,7 +153,7 @@ export function posting(raw: RawPosting): RadarCard | null {
     .filter(code => /^[A-Z]{2}$/.test(code)))).slice(0, 30);
   const workplace = clean(raw.workplace) ? normalizeMode(raw.workplace) : inferredWorkplace(title, location);
   return { title, company, url: url.href, location: location || null, countries, workplace,
-    contract: normalizeContract(raw.contract), publishedAt: asDate(raw.publishedAt), closingDate: asDate(raw.closingDate),
+    contract: normalizeContract(raw.contract), publishedAt: asDate(raw.publishedAt), ...(closingDates(raw.closingDate) ?? { closingDate: null }),
     salary: clean(raw.salary, 180) || null, annualMaxEur: raw.annualMaxEur ?? null,
     provider: raw.provider || inferProvider(url.href), source: raw.source ?? 'direct' };
 }

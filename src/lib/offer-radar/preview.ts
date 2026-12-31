@@ -6,7 +6,7 @@ import { compareJobTerms } from '@/lib/cv-optimization/facts';
 import { extractRequirementsSection } from '@/lib/matching/offer-card';
 import { requireUserFeature } from '@/lib/permissions';
 import { onlyKeys, parseId } from './criteria';
-import { inspectOffer } from './liveness';
+import { inspectOffer, respectDeadline } from './liveness';
 import { publishItemChecks, verifiedDates } from './publish';
 import { radarBaseText } from './base';
 import { RadarError, type RadarPreview } from './types';
@@ -20,7 +20,7 @@ export async function previewResult(userId: string, input: unknown, signal: Abor
   const [row] = await db.select({ id: radarItems.id, card: radarItems.card }).from(radarItems)
     .where(and(eq(radarItems.userId, userId), eq(radarItems.id, id))).limit(1);
   if (!row) throw new RadarError('RADAR_NOT_FOUND', 404);
-  const inspection = await inspect(row.card.url, { signal, timeoutMs: 8500 });
+  const inspection = respectDeadline(await inspect(row.card.url, { signal, timeoutMs: 8500 }), row.card);
   signal.throwIfAborted();
   const { check, detail } = inspection;
   const applied = await db.transaction(tx => publishItemChecks(tx, userId, [{ ...row, inspection }]));
