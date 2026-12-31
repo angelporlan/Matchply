@@ -238,7 +238,10 @@ export async function inspectOffer(raw: string | null, options: CheckOptions = {
         : await paced(new URL(endpoint!.url).hostname, signal, () => (options.api ?? downloadPublicText)(endpoint!.url, signal));
       const data = record(JSON.parse(page.html));
       const detail = id ? infoJobsDetail(id, data) : endpoint!.parse(data);
+      // An identified but conflicting API record must not be overridden by
+      // stale HTML. Missing endpoints still fall back to the public page.
       const verdict = detail && fromDetail(detail, 'api', now);
+      if (id || data.jobPostingInfo) return verdict ?? result('unknown', 'ambiguous', now);
       return verdict?.check.status === 'unknown' ? null : verdict;
     } catch (error) {
       signal.throwIfAborted();

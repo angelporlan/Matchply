@@ -189,9 +189,26 @@ test('Workday locale and application URLs identify one posting, without merging 
   }
   const api = detailEndpoint(new URL(apply));
   assert.equal(api?.url, root + '/wday/cxs/acme' + path);
-  assert.equal(api?.parse({ jobPostingInfo: { jobReqId: 'R0155', title } })?.title, title);
-  assert.equal(api?.parse({ jobPostingInfo: { jobReqId: 'R015', title } }), null);
+  assert.equal(api?.parse({ jobPostingInfo: { jobReqId: 'R0155', title, canApply: true } })?.title, title);
+  assert.equal(api?.parse({ jobPostingInfo: { jobReqId: 'R0155', title } }), null);
+  assert.equal(api?.parse({ jobPostingInfo: { jobReqId: 'R015', title, canApply: true } }), null);
   assert.equal(detailEndpoint(new URL(detail.replace('Engineer', '%2fEngineer'))), null);
+});
+
+test('Workday validates the exact posting URL before trusting canApply for a numbered copy', async () => {
+  const url = 'https://acme.wd1.myworkdayjobs.com/External/job/Madrid/Engineer_2026-1168-2';
+  const job = { title, jobDescription: desc, jobReqId: '2026-1168', externalUrl: url, canApply: true };
+  const check = (fields: object) => inspectOffer(url, { now: date,
+    api: async () => page(JSON.stringify({ jobPostingInfo: { ...job, ...fields } })),
+    page: async () => page(jobHtml(), url) });
+  assert.equal((await check({})).check.reason, 'api');
+  assert.equal((await check({ canApply: false })).check.status, 'expired');
+  assert.equal((await check({ canApply: 'false' })).check.status, 'unknown');
+  for (const fields of [{ jobReqId: '2026' }, { externalUrl: undefined },
+    { externalUrl: url.slice(0, -1) + '1' }, { externalUrl: url.replace('Madrid', 'Lisbon') },
+    { externalUrl: url.replace('acme', 'another'), canApply: false }]) {
+    assert.equal((await check(fields)).check.status, 'unknown');
+  }
 });
 
 test('title, employer, exclusion, geography and remote matching use only stated evidence', () => {
@@ -724,6 +741,14 @@ test('InfoJobs list and detail require the exact employer link, offer ID and act
   const actual = await inspectOffer(ijUrl, { infoJobs: async () => page(JSON.stringify({ ...ijRow, profile: { name: company }, active: true, description: desc })) });
   assert.equal(actual.check.status, 'active');
   assert.equal(actual.detail?.company, company);
+  for (const [fields, status] of [[{ active: false }, 'expired'], [{ active: true, id: 'mismatch' }, 'unknown'],
+    [{ active: 'false' }, 'unknown']] as const) {
+    const inspected = await inspectOffer(ijUrl, {
+      infoJobs: async () => page(JSON.stringify({ ...ijRow, ...fields, description: desc })),
+      page: async () => page(jobHtml(), ijUrl),
+    });
+    assert.equal(inspected.check.status, status);
+  }
 });
 
 test('InfoJobs cannot forward credentials or accept an arbitrary URL or posting ID', async t => {

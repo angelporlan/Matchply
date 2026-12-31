@@ -1,5 +1,5 @@
 import { atsRoute } from '@/lib/offer-import/ats-route';
-import { discoveryUrl } from '@/lib/offer-import/identity';
+import { discoveryUrl, samePublicPosting } from '@/lib/offer-import/identity';
 import { htmlText } from '@/lib/offer-import/extract';
 import { clean, join, record, rows, type Fields } from './posting';
 import { amazonJobQuery, amazonPosting } from './amazon';
@@ -120,7 +120,11 @@ export function detailEndpoint(url: URL): Endpoint | null {
       parse: data => {
         const job = record(data.jobPostingInfo);
         const id = clean(job.jobReqId);
-        if (!id || !path.endsWith('_' + id)) return null;
+        // Workday can publish several copies of R123 as R123-1, R123-2…
+        // Only the exact external URL ties a suffixed copy to its requisition.
+        const linked = typeof job.externalUrl === 'string' && samePublicPosting(job.externalUrl, url.href);
+        if (!id || typeof job.canApply !== 'boolean' || (job.externalUrl != null && !linked)) return null;
+        if (route.id !== id && !(linked && route.id.startsWith(id + '-') && /^\d+$/.test(route.id.slice(id.length + 1)))) return null;
         return { title: clean(job.title), company: clean(job.company) || tenant, description: toText(job.jobDescription),
           closed: job.canApply === false, datePosted: job.startDate, validThrough: job.endDate, location: clean(job.location) };
       },
