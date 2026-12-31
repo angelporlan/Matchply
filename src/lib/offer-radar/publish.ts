@@ -9,6 +9,7 @@ import { consumeUsageItem, getUsageAllowance, releaseUsage, reserveUsage } from 
 import { listingKey, signature } from './filter';
 import type { Inspection } from './liveness';
 import { asDate } from './posting';
+import { publicSkills } from './skills';
 import { RADAR_JOB, RadarError, type RadarCard, type RadarPayload, type StoredProgress } from './types';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -93,11 +94,11 @@ export function verifiedDates({ check, detail }: Inspection) {
 /** All items belong to the same user. Stale results never replace a newer check. */
 export async function publishItemChecks(tx: Tx, userId: string, rows: InspectedItem[]) {
   if (!rows.length) return new Set<string>();
-  const checks = rows.map(({ id, inspection }) => ({ id, ...inspection.check, dates: verifiedDates(inspection) }));
+  const checks = rows.map(({ id, inspection }) => ({ id, ...inspection.check, dates: verifiedDates(inspection), skills: publicSkills(inspection) }));
   const updated = await tx.execute(sql`
     update radar_item as r set "checkStatus" = c.status, "checkedAt" = c."checkedAt", "checkReason" = c.reason,
-      card = r.card || c.dates
-    from jsonb_to_recordset(${JSON.stringify(checks)}::jsonb) as c(id uuid, status text, reason text, "checkedAt" timestamp, dates jsonb)
+      card = r.card || c.dates, "publicSkills" = c.skills
+    from jsonb_to_recordset(${JSON.stringify(checks)}::jsonb) as c(id uuid, status text, reason text, "checkedAt" timestamp, dates jsonb, skills text[])
     where r.id = c.id and r."userId" = ${userId}::uuid and (r."checkedAt" is null or r."checkedAt" <= c."checkedAt")
       and (r."checkStatus" <> 'expired' or c.status = 'expired'
         or (c.status = 'active' and c."checkedAt" > r."checkedAt"))
