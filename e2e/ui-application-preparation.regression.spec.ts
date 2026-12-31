@@ -64,6 +64,7 @@ test('a guest works through ranked jobs without the extension, reuses only confi
     await expect(dialog).toContainText('2 de 3 con respuesta');
     await expect(dialog.locator('section[data-matchply-question]').first()).toHaveAttribute('data-matchply-question', 'Salario esperado');
     await expect(answer(/Salario esperado/)).toBeInViewport();
+    await expect(answer(/Salario esperado/)).toBeFocused();
     for (const width of [320,375,768,1024,1440]) {
       await page.setViewportSize({ width, height: width < 400 ? 640 : 900 });
       expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&

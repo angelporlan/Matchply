@@ -35,9 +35,21 @@ test('a first-time guest checks the match before tailoring the resume', async ({
     const check = page.getByRole('button', { name: 'Ver mi encaje' });
     await expect(check).toBeEnabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await check.dblclick();
-    await expect(page).toHaveURL(/\/dashboard\/applications\/offer\/[a-f0-9-]+\?matchJob=/);
-    await expect(page.getByText('Analizando el encaje.', { exact: false })).toBeVisible();
+    const revalidatedActions: string[] = [];
+    const onResponse = (response: import('@playwright/test').Response) => {
+      if (response.request().method() !== 'POST' || !response.url().endsWith('/try')) return;
+      const header = response.headers()['x-action-revalidated'];
+      if (header && JSON.parse(header)[1] !== 0) revalidatedActions.push(header);
+    };
+    page.on('response', onResponse);
+    try {
+      await check.dblclick();
+      await expect(page).toHaveURL(/\/dashboard\/applications\/offer\/[a-f0-9-]+\?matchJob=/);
+      await expect(page.getByText('Analizando el encaje.', { exact: false })).toBeVisible();
+    } finally {
+      page.off('response', onResponse);
+    }
+    expect(revalidatedActions).toEqual([]);
     expect(await page.evaluate(() => sessionStorage.getItem('matchply_optimize_params'))).toBeNull();
     expect((await db.query('select "isBase","isPrincipal" from cv where "userId"=$1', [userId])).rows)
       .toEqual([{ isBase: true, isPrincipal: true }]);

@@ -148,7 +148,7 @@ export async function deleteJobOffer(offerId: string) {
   }
 }
 
-export async function createJobOffer(offerData: OfferDraft, requestId: string) {
+export async function createJobOffer(offerData: OfferDraft, requestId: string, revalidate = true) {
   try {
     const ctx = await requireApplicationContext();
     const userId = ctx.effectiveUser!.id;
@@ -157,7 +157,7 @@ export async function createJobOffer(offerData: OfferDraft, requestId: string) {
       void createAuditLog("job_offer_create", userId, ctx.effectiveUser!.email || null, {
         offerId: saved.id, title: offerData.title, company: offerData.company, platform: offerData.platform,
       }, auditActorFields(ctx));
-      revalidateApplicationPaths(saved.companyId);
+      if (revalidate) revalidateApplicationPaths(saved.companyId);
     }
     return { success: true as const, id: saved.id, created: saved.created };
   } catch (error) {
