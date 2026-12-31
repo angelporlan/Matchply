@@ -238,6 +238,8 @@ export const radarItems = pgTable('radar_item', {
   identity: text('identity').notNull(),
   signature: text('signature').notNull(),
   card: jsonb('card').$type<RadarCard>().notNull(),
+  // Canonical terms observed in an active public posting, never terms from a user's CV.
+  publicSkills: text('publicSkills').array(),
   firstSeenAt: timestamp('firstSeenAt', { mode: 'date' }).notNull().defaultNow(),
   lastSeenAt: timestamp('lastSeenAt', { mode: 'date' }).notNull().defaultNow(),
   checkedAt: timestamp('checkedAt', { mode: 'date' }),

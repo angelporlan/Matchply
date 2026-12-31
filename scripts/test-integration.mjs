@@ -15,7 +15,7 @@ if (mode === 'http') {
 }
 const files = readdirSync('scripts').filter(file => file.endsWith('.test.ts')).filter(file => {
   const source = readFileSync(`scripts/${file}`, 'utf8');
-  const isMigration = file === 'discovery-quota-migration.integration.test.ts';
+  const isMigration = file.endsWith('-migration.integration.test.ts');
   const isHttp = file.endsWith('-http.test.ts');
   for (const [, key] of source.matchAll(/process\.env\.([A-Z_]+_TEST_DATABASE_URL)/g)) env[key] = database;
   if (isHttp) for (const [, key] of source.matchAll(/process\.env\.([A-Z_]+_TEST_APP_URL)/g)) env[key] = process.env.INTEGRATION_TEST_APP_URL;
