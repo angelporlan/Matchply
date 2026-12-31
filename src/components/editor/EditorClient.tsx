@@ -940,6 +940,7 @@ function EditorContent({ cv, initialPhoto, isPremium, availablePrompts, baseCvCo
             <EditorReviewRail
               cvId={cv.id}
               content={reviewContent}
+              originalContent={diffBase || undefined}
               onContentChange={onEditorContent}
               setSaveStatus={setSaveStatus}
               isBase={cv.isBase}
