@@ -13,7 +13,7 @@ const live = process.env.MATCHPLY_RADAR_LIVE === '1';
 
 // CI exercises the real stdio client, HTTP server and database, replacing only
 // the external board reads. Live mode uses a compiled MCP and a separate worker.
-test('MCP moves one verified listing from the directory into the CRM and insights', {
+test('MCP checks public links, ranks by base skills and records one unsent opportunity in the CRM and insights', {
   skip: !database || !origin, timeout: live ? 180_000 : 30_000,
 }, async t => {
   const local = (url: string) => ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname);
@@ -21,7 +21,7 @@ test('MCP moves one verified listing from the directory into the CRM and insight
   assert.ok(local(origin!) && new URL(origin!).origin === origin);
   process.env.DATABASE_URL = database;
   const { db, pool } = await import('@/db');
-  const { users, userApiTokens, companies } = await import('@/db/schema');
+  const { users, userApiTokens, companies, cvs, aiJobs } = await import('@/db/schema');
   const { generateApiToken } = await import('@/lib/api-key-auth');
   const { claimAiJobById } = await import('@/lib/ai-jobs/queue');
   const { processRadar } = await import('@/lib/offer-radar/worker');
@@ -31,6 +31,8 @@ test('MCP moves one verified listing from the directory into the CRM and insight
   const { token, tokenHash, lastChars } = generateApiToken();
   const fixture = posting({ company: 'Synthetic ' + userId, title: 'Software Engineer',
     url: 'https://jobs.example.com/' + userId, location: 'Barcelona', provider: 'Greenhouse' })!;
+  const otherStack = { ...fixture, url: fixture.url + '/other', title: 'Systems Engineer' };
+  const sentinel = 'PRIVATE_BASE_' + userId;
   const client = new Client({ name: 'matchply-radar-regression', version: '1' });
   const transport = new StdioClientTransport({
     command: process.execPath,
@@ -42,6 +44,7 @@ test('MCP moves one verified listing from the directory into the CRM and insight
     const block = Array.isArray(result.content) && result.content[0];
     assert.equal(block?.type, 'text', name);
     assert.ok(!block.text.includes(token));
+    assert.ok(!block.text.includes(sentinel), 'A tool exposed the synthetic resume');
     const body = JSON.parse(block.text);
     assert.ok(!result.isError, name + ' returned ' + body.code);
     return body.data as T;
@@ -51,11 +54,12 @@ test('MCP moves one verified listing from the directory into the CRM and insight
       const claimed = await claimAiJobById(job.id);
       assert.ok(claimed && claimed.userId === userId);
       await processRadar(claimed, t.signal, {
-        scan: async () => ({ items: [fixture], found: 1, duplicates: 0, held: 0, filtered: 0, sources: [], cursors: undefined }),
-        inspect: async () => ({
+        scan: async () => ({ items: [otherStack, fixture], found: 2, duplicates: 0, held: 0, filtered: 0, sources: [], cursors: undefined }),
+        inspect: async url => ({
           check: { status: 'active', reason: 'api', checkedAt: new Date().toISOString() },
-          detail: { title: fixture.title, company: fixture.company,
-            description: 'Build TypeScript services for customer teams. Maintain production systems, test changes and review code with other engineers.' },
+          detail: { title: url === otherStack.url ? otherStack.title : fixture.title, company: fixture.company,
+            description: 'Build ' + (url === otherStack.url ? 'Rust' : 'TypeScript') +
+              ' services for customer teams. Maintain production systems, test changes and review code with other engineers.' },
         }),
       });
     }
@@ -68,19 +72,39 @@ test('MCP moves one verified listing from the directory into the CRM and insight
   }
   try {
     await db.insert(users).values({ id: userId, email: 'mcp-' + userId + '@example.test', subscriptionStatus: 'active' });
-    await db.insert(userApiTokens).values({ userId, tokenHash, lastChars, name: 'MCP test', scopes: ['applications:read', 'applications:write'] });
+    await db.insert(cvs).values({ userId, title: 'Synthetic base', isBase: true, isPrincipal: true,
+      content: '# ' + sentinel + '\n\n## Skills\nTypeScript, Java, Kotlin, Swift, Python, SQL, AWS, Docker, Kubernetes, Excel, Figma' });
+    await db.insert(userApiTokens).values({ userId, tokenHash, lastChars, name: 'MCP test', scopes: ['applications:read', 'applications:write', 'cv:read'] });
     await client.connect(transport);
     const directory = await call<BoardLookup>('find_employer_boards', { name: 'Wallapop' });
     const board = directory.boards.find(b => b.name === 'Wallapop' && b.provider === 'Greenhouse');
     assert.ok(board);
     const search = await call<RadarJobView>('search_jobs', {
-      criteria: { defaults: false, boards: [{ name: board.name, url: board.url }] },
+      criteria: { country: 'ES', defaults: false, boards: [{ name: board.name, url: board.url }] },
     });
     assert.equal(search.criteria?.useMap, false);
     const progress = await complete(search);
-    const page = await call<RadarPage>('get_job_search', { searchId: search.id, view: 'active', origin: 'direct', sort: 'newest' });
+    const query = { searchId: search.id, view: 'active', origin: 'direct' };
+    const initial = await call<RadarPage>('get_job_search', query);
+    assert.ok(initial.items.length, 'No public posting was confirmed open');
+    assert.equal(initial.skillRanking, undefined);
+    assert.ok(initial.items.every(item => !item.sharedSkills));
+    const verified = await complete(await call<RadarJobView>('check_job_links', {
+      target: 'results', ids: initial.items.slice(0, 2).map(item => item.id),
+    }));
+    assert.ok(verified.active && verified.active > 0, 'No selected link passed verification');
+    const page = await call<RadarPage>('get_job_search', { ...query, sort: 'skills' });
+    assert.ok(page.skillRanking?.hasBase && page.skillRanking.comparable > 0);
     const first = page.items[0];
     assert.ok(first?.check?.status === 'active', 'No active vacancy returned');
+    assert.ok(first.sharedSkills?.length, 'No public skill matches the synthetic base');
+    assert.ok(page.items.every(item => (item.sharedSkills?.length ?? 0) <= first.sharedSkills!.length));
+    if (!live) {
+      assert.equal(page.total, initial.total);
+      assert.equal(initial.items[0].url, otherStack.url);
+      assert.equal(first.url, fixture.url);
+      assert.deepEqual(first.sharedSkills, ['TypeScript']);
+    }
     assert.equal(first.origin, 'direct');
     assert.equal((await call<RadarPage>('get_job_search', { searchId: search.id, origin: 'map' })).total, 0);
     assert.equal(first.offerId, null);
@@ -102,7 +126,12 @@ test('MCP moves one verified listing from the directory into the CRM and insight
     assert.equal(result.total.sent, 0);
     assert.equal(result.channels[0].source, 'direct');
     assert.equal(result.portals[0].source, first.provider);
+    const jobs = await db.select({ payload: aiJobs.payload, result: aiJobs.result, ai: aiJobs.resolvedAiConfig })
+      .from(aiJobs).where(eq(aiJobs.userId, userId));
+    assert.ok(jobs.length >= 4 && jobs.every(job => !job.ai));
+    assert.ok(!JSON.stringify(jobs).includes(sentinel));
     if (live) t.diagnostic(JSON.stringify({ board: board.name, found: progress.found, active: page.total,
+      verified: verified.active, comparable: page.skillRanking.comparable, shared: first.sharedSkills.length,
       saved: result.total.saved, sent: result.total.sent, rechecked: check.checks[0].status }));
   } finally {
     await client.close();
