@@ -22,12 +22,12 @@ const description = 'Join our team to develop APIs, help with delivery and impro
 test('Oracle keeps the site identity, honors all pages and checks the exact requisition and closing date', async () => {
   const board = company('https://acme.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/es/sites/CX_102/jobs');
   const seen: string[] = [];
-  const feed = await readBoard(board, signal, async url => {
+  const feed = await readBoard(board, signal, { read: async url => {
     seen.push(url);
     const start = Number(new URL(url).searchParams.get('offset'));
     return page(JSON.stringify({ items: [{ TotalJobsCount: 51, requisitionList: Array.from({ length: Math.min(50, 51 - start) }, (_, i) =>
       ({ Title: 'Software Engineer', Id: String(start + i + 10), PrimaryLocationCountry: 'ES', PrimaryLocation: 'Madrid' })) }] }), url);
-  });
+  } });
   assert.equal(feed.report.state, 'ok');
   assert.equal(feed.report.count, 51);
   assert.match(seen[1], /siteNumber=CX_102,limit=50,sortBy=POSTING_DATES_DESC,offset=50/);
@@ -52,9 +52,9 @@ test('ADP keeps the public tenant and exact requisition together. Inactive and m
   const job = { reqId: '1234567890', jobTitle: 'Engineer', canApply: true, jobDescription: description,
     requisitionLocations: [{ address: { cityName: 'Bilbao', country: { longName: 'Spain' } } }] };
   const data = (canApply: boolean) => page(JSON.stringify({ count: 1, jobRequisitions: [{ ...job, canApply }] }), board.endpoint);
-  const feed = await readBoard(board, signal, async url => page(site, url), undefined, async (org, query) => {
+  const feed = await readBoard(board, signal, { read: async url => page(site, url), adp: async (org, query) => {
     assert.equal(org, 'public-organization'); assert.deepEqual(query, { offset: 0 }); return data(true);
-  });
+  } });
   assert.equal(feed.report.state, 'ok');
   assert.equal(feed.items[0].location, 'Bilbao, Spain');
   const url = feed.items[0].url;
@@ -64,7 +64,7 @@ test('ADP keeps the public tenant and exact requisition together. Inactive and m
     assert.equal(org, 'public-organization'); assert.deepEqual(query, { id: job.reqId }); return data(false);
   } });
   assert.equal(result.check.status, 'expired');
-  const mismatch = await readBoard(board, signal, async url => page(site.replace('employer', 'other'), url), undefined, async () => data(true));
+  const mismatch = await readBoard(board, signal, { read: async url => page(site.replace('employer', 'other'), url), adp: async () => data(true) });
   assert.equal(mismatch.report.state, 'failed');
   assert.throws(() => downloadAdpJobs('tenant\r\nInjected', { offset: 0 }, signal), /OFFER_URL_INVALID/);
   assert.throws(() => downloadAdpJobs('demo', { id: '../client' }, signal), /OFFER_URL_INVALID/);
@@ -112,11 +112,11 @@ test('Avature and Homerun accept only links on the configured employer site', ()
 test('Keka uses the public tenant identifier and requires a matching apply button', async () => {
   const board = company('https://demo.keka.com/careers');
   const calls: string[] = [];
-  const feed = await readBoard(board, signal, async url => {
+  const feed = await readBoard(board, signal, { read: async url => {
     calls.push(url);
     return page(calls.length === 1 ? `<script>fetch('/ats/documents/${uuid}/careerportal/key.html')</script>` :
       JSON.stringify([{ id: 123, title: 'Engineer', jobLocations: [{ city: 'Madrid', countryCode: 'ES' }] }]), url);
-  });
+  } });
   assert.deepEqual(calls, [board.url, board.url + '/api/embedjobs/default/active/' + uuid]);
   assert.deepEqual(feed.items[0].countries, ['ES']);
   const html = `<h1>Engineer</h1><div selectedJobId="123" class="job-description-container">${description}</div><button id="apply-job">Apply</button>`;
@@ -158,9 +158,9 @@ test('local directory search normalizes accents, paginates, and contacts only se
   const options = parseCriteria({ defaults: false, boards: [{ name, url }, { name, url }] });
   const urls: string[] = [];
   await scanOffers(options, { signal, map: async () => assert.fail('Unexpected Map call'),
-    board: async (board, stop) => readBoard(board, stop, async endpoint => {
+    board: async (board, stop) => readBoard(board, stop, { read: async endpoint => {
       urls.push(endpoint); return page('{"jobs":[]}', endpoint);
-    }) });
+    } }) });
   assert.deepEqual(urls, ['https://boards-api.greenhouse.io/v1/boards/vercel/jobs']);
 });
 
@@ -192,7 +192,7 @@ test('ApplicantPro identifiers select a fixed same-site JSON endpoint and accept
     { title: 'QA', id: 12 }, { title: 'No', id: 13, jobUrl: 'https://other.example/job/13' },
   ] } })];
   const calls: string[] = [];
-  const result = await readBoard(board, signal, async url => { calls.push(url); return page(pending.shift()!, url); });
+  const result = await readBoard(board, signal, { read: async url => { calls.push(url); return page(pending.shift()!, url); } });
   assert.deepEqual(calls, ['https://demo.applicantpro.com/jobs/', 'https://demo.applicantpro.com/core/jobs/123?getParams=%7B%7D']);
   assert.equal(result.items.length, 1);
   const { url } = result.items[0];

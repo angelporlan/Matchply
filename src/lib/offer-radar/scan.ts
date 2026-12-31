@@ -27,13 +27,20 @@ function resumePoint(cursor?: string) {
   return { page: Number(found[1]), row: Number(found[2]), total: Number(found[3]), seen: Number(found[4]), last: found[5], facet };
 }
 
-export async function readBoard(board: Board & { cursor?: string; country?: string }, signal: AbortSignal, read = downloadBoardFeed, workday = downloadWorkdayPage, adp = downloadAdpJobs): Promise<BoardResult> {
+type BoardReaders = {
+  read?: typeof downloadBoardFeed;
+  workday?: typeof downloadWorkdayPage;
+  adp?: typeof downloadAdpJobs;
+};
+
+export async function readBoard(board: Board & { cursor?: string; country?: string }, signal: AbortSignal, readers: BoardReaders = {}): Promise<BoardResult> {
+  const { read = downloadBoardFeed, workday = downloadWorkdayPage, adp = downloadAdpJobs } = readers;
   const { endpoint, name, provider } = board;
   const position = resumePoint(board.cursor);
   const host = new URL(endpoint).hostname;
   const country = provider === 'Workday' ? board.country : undefined;
   const cacheKey = country ? endpoint + '#' + country : endpoint;
-  const share = !board.cursor && (!country || country === 'ES') && read === downloadBoardFeed && workday === downloadWorkdayPage && adp === downloadAdpJobs &&
+  const share = !board.cursor && (!country || country === 'ES') && !Object.keys(readers).length &&
     STARTER_SOURCES.some(source => source.name === name && new URL(source.url).href === board.url);
   const cached = share && publicCache.get(cacheKey);
   if (cached && cached.until > Date.now()) return cached.data;

@@ -284,13 +284,13 @@ test('Amazon Spain keeps verified country, dates and job identity across pages a
   const second = { ...job, id_icims: 12345679, job_path: '/en/jobs/12345679/manager', posted_date: 'February 31, 2026',
     locations: [...job.locations, { city: 'Paris', countryIso2a: 'FR', type: 'ONSITE' }] };
   const offsets: string[] = [];
-  const result = await readBoard(source, signal, async raw => {
+  const result = await readBoard(source, signal, { read: async raw => {
     const url = new URL(raw);
     assert.equal(url.origin, 'https://www.amazon.jobs');
     assert.equal(url.searchParams.get('normalized_country_code[]'), 'ESP');
     offsets.push(url.searchParams.get('offset')!);
     return page(JSON.stringify({ hits: 101, jobs: offsets.length === 1 ? [job] : [second] }));
-  });
+  } });
   assert.deepEqual(offsets, ['0', '100']);
   const [first, mixed] = result.items;
   assert.equal(first.publishedAt, '2026-04-04');
@@ -370,14 +370,14 @@ test('Joppy retains completed employers, stops at a block and never follows an e
   const id = randomUUID();
   const root = 'https://www.joppy.me/es/companies/';
   const fetched: string[] = [];
-  const result = await readBoard(source, signal, async url => {
+  const result = await readBoard(source, signal, { read: async url => {
     fetched.push(url);
     if (url === JOPPY_INDEX) return page('<urlset>' + ['demo', 'demo', 'blocked', 'later']
       .map(slug => '<url><loc>' + root + slug + '/' + id + '</loc></url>').join('') + '</urlset>', url);
     if (url !== root + 'demo') throw new PublicHttpError(429);
     const data = { props: { pageProps: { company: { name: company, slug: 'demo', jobs: [{ title, uid: id }] } } } };
     return page('<script id="__NEXT_DATA__" type="application/json">' + JSON.stringify(data) + '</script>', url);
-  });
+  } });
   assert.deepEqual(fetched, [JOPPY_INDEX, root + 'demo', root + 'blocked']);
   assert.equal(result.report.state, 'partial');
   assert.equal(result.report.count, 1);
@@ -387,31 +387,31 @@ test('Joppy retains completed employers, stops at a block and never follows an e
 test('board pagination stops at the last page, retains partial results and isolates failed sources', async () => {
   const urls: string[] = [];
   const input = board('https://jobs.acme.test/jobs');
-  const entries = await readBoard(input, signal, async url => {
+  const entries = await readBoard(input, signal, { read: async url => {
     urls.push(url);
     const i = urls.length;
     return page('<a class="job-card" href="/jobs/role-' + i + '"><span class="title">QA</span></a><a href="?page=' + (i === 1 ? 2 : 1) + '">Other page</a>');
-  });
+  } });
   assert.deepEqual(urls, [input.endpoint, input.endpoint + '?page=2']);
   assert.equal(entries.items.length, 2);
   assert.equal(entries.report.state, 'ok');
-  const incomplete = await readBoard(board('https://careers.smartrecruiters.com/acme'), signal, async url => {
+  const incomplete = await readBoard(board('https://careers.smartrecruiters.com/acme'), signal, { read: async url => {
     if (url.includes('offset=100')) throw new PublicHttpError(429);
     return page('{"totalFound":101,"content":[{"id":"123456","name":"Dev"}]}');
-  });
+  } });
   assert.equal(incomplete.report.state, 'partial');
   assert.equal(incomplete.items.length, 1);
-  const got = await readBoard(board('https://work.example.test/'), signal, async () => { throw new PublicHttpError(403); });
+  const got = await readBoard(board('https://work.example.test/'), signal, { read: async () => { throw new PublicHttpError(403); } });
   assert.equal(got.report.state, 'blocked');
 });
 
 test('Workday preserves the total when subsequent pages report zero', async () => {
   const offsets: number[] = [];
-  const data = await readBoard(board('https://acme.wd1.myworkdayjobs.com/External'), signal, undefined, async (_, offset) => {
+  const data = await readBoard(board('https://acme.wd1.myworkdayjobs.com/External'), signal, { workday: async (_, offset) => {
     offsets.push(offset);
     return page(JSON.stringify({ total: offset ? 0 : 41, jobPostings: Array.from({ length: Math.min(20, 41 - offset) },
       (_, n) => ({ title: 'Engineer', externalPath: '/job/Engineer_R0155' + (offset + n) })) }));
-  });
+  } });
   assert.deepEqual(offsets, [0, 20, 40]);
   assert.equal(data.report.total, 41);
   assert.equal(data.report.state, 'ok');
@@ -432,13 +432,13 @@ test('Workday uses only a matching public country facet and dates precise enough
   assert.equal(workdayDate('Posted 30+ Days Ago', date), null);
   assert.equal(workdayDate('Posted Yesterday', date), '2026-04-14');
   assert.equal(workdayDate('Publicado hace 3 días', date), '2026-04-12');
-  const result = await readBoard(source, signal, undefined, async (_url, offset, _signal, _, filter) => {
+  const result = await readBoard(source, signal, { workday: async (_url, offset, _signal, _, filter) => {
     assert.equal(offset, 0);
     if (!filter) return page(JSON.stringify({ total: 700, facets, jobPostings: [{ title, externalPath: '/job/Paris/Developer_R12' }] }));
     assert.equal(filter.parameter, 'locationCountry');
     assert.equal(filter.id, id);
     return page(JSON.stringify({ total: 1, jobPostings: [{ title, externalPath: '/job/Sevilla-Andalucia/Developer_R13', timeType: 'Part time' }] }));
-  });
+  } });
   assert.deepEqual(result.items[0].countries, ['ES']);
   assert.equal(result.items[0].contract, 'part_time');
   assert.equal(result.items[0].location, 'Sevilla Andalucia');
@@ -450,10 +450,10 @@ test('an ignored or blocked Workday facet does not relabel an unfiltered job as 
   const facets = [{ facetParameter: 'Country', values: [{ descriptor: 'Spain', count: 1, id: 'f'.repeat(32) }] }];
   const job = { title, externalPath: '/job/Paris/Developer_R1200' };
   for (const blocked of [true, false]) {
-    const data = await readBoard(source, signal, undefined, async (_url, _offset, _signal, _, filter) => {
+    const data = await readBoard(source, signal, { workday: async (_url, _offset, _signal, _, filter) => {
       if (blocked && filter) throw new PublicHttpError(429);
       return page(JSON.stringify({ total: 2, facets, jobPostings: [job, { ...job, externalPath: '/job/Paris/Developer_R1201' }] }));
-    });
+    } });
     assert.equal(data.report.state, blocked ? 'partial' : 'ok');
     assert.equal(data.items.length, 2);
     assert.equal(match(data.items, { country: 'ES' }).length, 0);
@@ -507,11 +507,11 @@ test('direct board cursors resume at the next offset, preserve totals and ignore
       otherCalls++;
       return { items: [], report: { name: 'other', provider: 'HTML', count: 0, state: 'ok' } };
     }
-    return readBoard(item, stop, undefined, async (_, offset) => {
+    return readBoard(item, stop, { workday: async (_, offset) => {
       offsets.push(offset);
       return page(JSON.stringify({ total: offset ? 0 : 161, jobPostings: Array.from({ length: Math.min(20, 161 - offset) },
         (_, n) => ({ title: 'Engineer', externalPath: '/job/Engineer_R0155' + (offset + n) })) }));
-    });
+    } });
   };
   const first = await scanOffers(criteria, { signal, date, board: read });
   assert.equal(first.items.length, 160);
@@ -530,10 +530,10 @@ test('direct board cursors resume at the next offset, preserve totals and ignore
 
 test('repeating the same page stops without generating another cursor or double-counting rows', async () => {
   let hits = 0;
-  const result = await readBoard(board('https://careers.smartrecruiters.com/repeat'), signal, async () => {
+  const result = await readBoard(board('https://careers.smartrecruiters.com/repeat'), signal, { read: async () => {
     hits++;
     return page('{"totalFound":5000,"content":[{"id":"123456","name":"Dev"}]}');
-  });
+  } });
   assert.equal(hits, 2);
   assert.equal(result.items.length, 1);
   assert.equal(result.report.state, 'partial');
