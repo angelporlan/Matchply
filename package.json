@@ -17,6 +17,7 @@
     "test:integration:migration": "node scripts/test-integration.mjs migration",
     "test:integration:single-connection": "node scripts/test-integration.mjs single-connection",
     "test:http": "node scripts/test-integration.mjs http",
+    "test:radar:mcp": "node scripts/test-radar-mcp.mjs",
     "test:e2e": "playwright test",
     "perf:seed": "tsx scripts/performance-fixtures.ts",
     "perf:browser": "playwright test --project=performance",
