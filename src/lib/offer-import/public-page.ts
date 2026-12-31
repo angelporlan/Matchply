@@ -250,12 +250,16 @@ function readMap(method: 'search_postings' | 'get_postings', filters: Record<str
   });
 }
 
-export type WorkdayCountry = { parameter: 'Country' | 'locationCountry'; id: string };
+const workdayCountryFields = ['Country', 'locationCountry', 'Location_Country', 'locationHierarchy1'] as const;
+export type WorkdayCountry = { parameter: typeof workdayCountryFields[number]; id: string };
+export function isWorkdayCountryField(value: unknown): value is WorkdayCountry['parameter'] {
+  return workdayCountryFields.some(field => field === value);
+}
 export function downloadWorkdayPage(url: string, offset: number, signal: AbortSignal, dependencies: DownloadDependencies = {}, country?: WorkdayCountry) {
   const target = assertPublicWebUrl(url);
   if (target.protocol !== 'https:' || !/^[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com$/.test(target.host) ||
       !/^\/wday\/cxs\/[\w-]+\/[\w-]+\/jobs$/.test(target.pathname) || target.search || !Number.isSafeInteger(offset) || offset < 0 ||
-      (country && (!['Country', 'locationCountry'].includes(country.parameter) || !/^[0-9a-f]{32}$/i.test(country.id)))) {
+      (country && (!isWorkdayCountryField(country.parameter) || !/^[0-9a-f]{32}$/i.test(country.id)))) {
     throw new Error('OFFER_URL_INVALID');
   }
   const appliedFacets = country ? { [country.parameter]: [country.id] } : {};

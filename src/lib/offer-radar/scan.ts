@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { downloadAdpJobs, downloadBoardFeed, downloadPhenomJobs, downloadWorkdayPage, type WorkdayCountry } from '@/lib/offer-import/public-page';
+import { downloadAdpJobs, downloadBoardFeed, downloadPhenomJobs, downloadWorkdayPage, isWorkdayCountryField, type WorkdayCountry } from '@/lib/offer-import/public-page';
 import { boardsFor, STARTER_SOURCES, type Board } from './boards';
 import { parseFeed } from './feeds';
 import { adpOrganization, oracleFeed } from './career-feeds';
@@ -20,11 +20,12 @@ const MAX_BOARD_PAGES = 100;
 // using the same board parser as the first page, even after a worker upgrade.
 function resumePoint(cursor?: string) {
   if (!cursor) return { page: 0, row: 0, total: 0, seen: 0, last: '' };
-  const found = cursor.match(/^(\d{1,2}):(\d{1,6}):(\d{1,9}):(\d{1,7}):([a-f0-9]{24})(?::(Country|locationCountry):([a-fA-F0-9]{32}))?$/);
-  if (!found || !Number(found[1])) throw new RadarError('RADAR_CONFLICT', 409);
-  const facet: WorkdayCountry | undefined = found[6] === 'Country' || found[6] === 'locationCountry'
+  const found = cursor.match(/^(\d{1,2}):(\d{1,6}):(\d{1,9}):(\d{1,7}):([a-f0-9]{24})(?::(\w{1,32}):([a-fA-F0-9]{32})(:local)?)?$/);
+  if (!found || !Number(found[1]) || (found[6] && !isWorkdayCountryField(found[6]))) throw new RadarError('RADAR_CONFLICT', 409);
+  const facet: WorkdayCountry | undefined = isWorkdayCountryField(found[6])
     ? { parameter: found[6], id: found[7] } : undefined;
-  return { page: Number(found[1]), row: Number(found[2]), total: Number(found[3]), seen: Number(found[4]), last: found[5], facet };
+  return { page: Number(found[1]), row: Number(found[2]), total: Number(found[3]), seen: Number(found[4]), last: found[5],
+    facet, localOnly: Boolean(found[8]) };
 }
 
 type BoardReaders = {
@@ -57,6 +58,7 @@ export async function readBoard(board: Board & { cursor?: string; country?: stri
   const maxPages = provider === 'Workday' ? 8 : 5;
   let startRow = position.row;
   let facet = position.facet;
+  let localOnly = position.localOnly;
   let nextCursor: string | undefined;
   const previous = new Set([position.last]);
   const end = Math.min(position.page + maxPages, MAX_BOARD_PAGES);
@@ -81,10 +83,13 @@ export async function readBoard(board: Board & { cursor?: string; country?: stri
         if (selected) {
           try {
             const scoped = await paced(host, signal, () => workday(endpoint, 0, signal, {}, selected));
-            // A tenant may silently ignore a filter. Only trust matching public counts.
-            if (JSON.parse(scoped.html)?.total === selected.count) {
+            // Some tenants publish stale facet counts. A narrower response can
+            // still save pages, but then only the posting's own place is evidence.
+            const total = JSON.parse(scoped.html)?.total;
+            if (total === selected.count || (Number.isSafeInteger(total) && total > 0 && total < JSON.parse(response.html)?.total)) {
               response = scoped;
               facet = selected;
+              localOnly = total !== selected.count;
             }
           } catch {
             signal.throwIfAborted();
@@ -105,7 +110,7 @@ export async function readBoard(board: Board & { cursor?: string; country?: stri
         response = await paced(host, signal, () => read(publicJobs.href, signal));
       }
       const feed = parseFeed(board, response.html, page + 1);
-      if (provider === 'Workday' && country && facet) for (const item of feed.items) item.countries = [country];
+      if (provider === 'Workday' && country && facet && !localOnly) for (const item of feed.items) item.countries = [country];
       report.provider = feed.provider;
       // Some Workday tenants only report the real total for offset zero.
       if (feed.total !== undefined && feed.total < 1_000_000_000) report.total = Math.max(report.total ?? 0, feed.total);
@@ -127,7 +132,7 @@ export async function readBoard(board: Board & { cursor?: string; country?: stri
         else {
           report.state = 'more';
           nextCursor = [end, startRow, report.total ?? 0, position.seen + items.length, signature].join(':');
-          if (facet) nextCursor += ':' + facet.parameter + ':' + facet.id;
+          if (facet) nextCursor += ':' + facet.parameter + ':' + facet.id + (localOnly ? ':local' : '');
         }
       }
     }

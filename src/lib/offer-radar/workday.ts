@@ -1,4 +1,4 @@
-import type { WorkdayCountry } from '@/lib/offer-import/public-page';
+import { isWorkdayCountryField, type WorkdayCountry } from '@/lib/offer-import/public-page';
 import { asDate, clean, rows } from './posting';
 
 const locales = ['en', 'es', 'fr', 'de', 'pt'].map(language => new Intl.DisplayNames([language], { type: 'region', fallback: 'none' }));
@@ -11,7 +11,7 @@ export function workdayCountry(facets: unknown, code: string): (WorkdayCountry &
   const groups = rows(facets).flatMap(group => group.facetParameter === 'locationMainGroup' ? rows(group.values) : [group]);
   for (const group of groups) {
     const parameter = group.facetParameter;
-    if (parameter !== 'Country' && parameter !== 'locationCountry') continue;
+    if (!isWorkdayCountryField(parameter)) continue;
     const matches = rows(group.values).filter(item => labels.has(clean(item.descriptor).toLowerCase()));
     if (matches.length !== 1) continue;
     const { id, count } = matches[0];

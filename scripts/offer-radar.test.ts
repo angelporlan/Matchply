@@ -426,6 +426,9 @@ test('Workday uses only a matching public country facet and dates precise enough
   assert.deepEqual(workdayCountry(facets, 'ES'), { parameter: 'locationCountry', count: 1, id });
   assert.equal(workdayCountry(facets, 'PT'), undefined);
   assert.equal(workdayCountry([{ ...locations, facetParameter: 'city' }], 'ES'), undefined);
+  for (const parameter of ['Location_Country', 'locationHierarchy1']) {
+    assert.deepEqual(workdayCountry([{ ...locations, facetParameter: parameter }], 'ES'), { parameter, id, count: 1 });
+  }
   assert.equal(workdayCountry([{ ...locations, values: [{ ...spain, id: 'foreign-value' }] }], 'ES'), undefined);
   assert.equal(workdayCountry([{ ...locations, values: [spain, spain] }], 'ES'), undefined);
   assert.throws(() => downloadWorkdayPage(source.endpoint, 0, signal, {}, { parameter: 'Country', id: 'arbitrary text' }));
@@ -443,6 +446,32 @@ test('Workday uses only a matching public country facet and dates precise enough
   assert.equal(result.items[0].contract, 'part_time');
   assert.equal(result.items[0].location, 'Sevilla Andalucia');
   assert.equal(result.report.total, 1);
+});
+
+test('a changing Workday facet count only narrows pages and never overrides the advertised location', async () => {
+  const source = { ...board('https://drift.wd1.myworkdayjobs.com/External'), country: 'ES' };
+  const id = '1'.repeat(32);
+  const facets = [{ facetParameter: 'Location_Country', values: [{ descriptor: 'Spain', id, count: 3 }] }];
+  const data = await readBoard(source, signal, { workday: async (_url, _offset, _signal, _, filter) => {
+    if (!filter) return page(JSON.stringify({ total: 700, facets, jobPostings: [] }));
+    assert.equal(filter.parameter, 'Location_Country');
+    return page(JSON.stringify({ total: 2, jobPostings: [
+      { title, externalPath: '/job/Barcelona/Engineer_R0155' },
+      { title, externalPath: '/job/Berlin/Engineer_R0156' },
+    ] }));
+  } });
+  assert.equal(data.report.total, 2);
+  assert.deepEqual(data.items.map(item => item.countries), [[], []]);
+  assert.deepEqual(match(data.items, { country: 'ES' }).map(item => item.location), ['Barcelona']);
+  const cursor = '8:0:161:160:0123456789abcdef01234567:Location_Country:' + id + ':local';
+  const more = await readBoard({ ...source, cursor }, signal, { workday: async (_url, offset, _signal, _, filter) => {
+    assert.equal(offset, 160);
+    assert.deepEqual(filter, { parameter: 'Location_Country', id });
+    return page(JSON.stringify({ total: 0, jobPostings: [{ title, externalPath: '/job/Berlin/Engineer_R0999' }] }));
+  } });
+  assert.equal(more.report.state, 'ok');
+  assert.equal(match(more.items, { country: 'ES' }).length, 0);
+  await assert.rejects(readBoard({ ...source, cursor: cursor.replace('Location_Country', 'Unsupported') }, signal), /RADAR_CONFLICT/);
 });
 
 test('an ignored or blocked Workday facet does not relabel an unfiltered job as local', async () => {
