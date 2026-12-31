@@ -22,6 +22,7 @@ import { readBoard, scanOffers } from '@/lib/offer-radar/scan';
 import { tecnoFeed, tecnoPosting } from '@/lib/offer-radar/tecnoempleo';
 import { defaultCriteria, MAX_RESULTS, type RadarCard } from '@/lib/offer-radar/types';
 import { workAuthorizationQuotes } from '@/lib/offer-radar/work-authorization';
+import { workdayCountry, workdayDate } from '@/lib/offer-radar/workday';
 
 const date = new Date('2026-04-15T12:00:00Z');
 test('cancelling a queued check returns immediately without letting the next request overtake the current one', async () => {
@@ -380,6 +381,49 @@ test('Workday preserves the total when subsequent pages report zero', async () =
   assert.deepEqual(offsets, [0, 20, 40]);
   assert.equal(data.report.total, 41);
   assert.equal(data.report.state, 'ok');
+});
+
+test('Workday uses only a matching public country facet and dates precise enough for strict filters', async () => {
+  const source = { ...board('https://country.wd3.myworkdayjobs.com/External'), country: 'ES' };
+  const id = 'a'.repeat(32);
+  const spain = { descriptor: 'España', count: 1, id };
+  const locations = { facetParameter: 'locationCountry', values: [spain] };
+  const facets = [{ facetParameter: 'locationMainGroup', values: [locations] }];
+  assert.deepEqual(workdayCountry(facets, 'ES'), { parameter: 'locationCountry', count: 1, id });
+  assert.equal(workdayCountry(facets, 'PT'), undefined);
+  assert.equal(workdayCountry([{ ...locations, facetParameter: 'city' }], 'ES'), undefined);
+  assert.equal(workdayCountry([{ ...locations, values: [{ ...spain, id: 'foreign-value' }] }], 'ES'), undefined);
+  assert.equal(workdayCountry([{ ...locations, values: [spain, spain] }], 'ES'), undefined);
+  assert.throws(() => downloadWorkdayPage(source.endpoint, 0, signal, {}, { parameter: 'Country', id: 'arbitrary text' }));
+  assert.equal(workdayDate('Posted 30+ Days Ago', date), null);
+  assert.equal(workdayDate('Posted Yesterday', date), '2026-04-14');
+  assert.equal(workdayDate('Publicado hace 3 días', date), '2026-04-12');
+  const result = await readBoard(source, signal, undefined, async (_url, offset, _signal, _, filter) => {
+    assert.equal(offset, 0);
+    if (!filter) return page(JSON.stringify({ total: 700, facets, jobPostings: [{ title, externalPath: '/job/Paris/Developer_R12' }] }));
+    assert.equal(filter.parameter, 'locationCountry');
+    assert.equal(filter.id, id);
+    return page(JSON.stringify({ total: 1, jobPostings: [{ title, externalPath: '/job/Sevilla-Andalucia/Developer_R13', timeType: 'Part time' }] }));
+  });
+  assert.deepEqual(result.items[0].countries, ['ES']);
+  assert.equal(result.items[0].contract, 'part_time');
+  assert.equal(result.items[0].location, 'Sevilla Andalucia');
+  assert.equal(result.report.total, 1);
+});
+
+test('an ignored or blocked Workday facet does not relabel an unfiltered job as local', async () => {
+  const source = { ...board('https://fallback.wd1.myworkdayjobs.com/Site'), country: 'ES' };
+  const facets = [{ facetParameter: 'Country', values: [{ descriptor: 'Spain', count: 1, id: 'f'.repeat(32) }] }];
+  const job = { title, externalPath: '/job/Paris/Developer_R1200' };
+  for (const blocked of [true, false]) {
+    const data = await readBoard(source, signal, undefined, async (_url, _offset, _signal, _, filter) => {
+      if (blocked && filter) throw new PublicHttpError(429);
+      return page(JSON.stringify({ total: 2, facets, jobPostings: [job, { ...job, externalPath: '/job/Paris/Developer_R1201' }] }));
+    });
+    assert.equal(data.report.state, blocked ? 'partial' : 'ok');
+    assert.equal(data.items.length, 2);
+    assert.equal(match(data.items, { country: 'ES' }).length, 0);
+  }
 });
 
 test('direct board cursors resume at the next offset, preserve totals and ignore finished or reordered boards', async () => {

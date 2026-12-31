@@ -228,12 +228,15 @@ function readMap(method: 'search_postings' | 'get_postings', filters: Record<str
   });
 }
 
-export function downloadWorkdayPage(url: string, offset: number, signal: AbortSignal, dependencies: DownloadDependencies = {}) {
+export type WorkdayCountry = { parameter: 'Country' | 'locationCountry'; id: string };
+export function downloadWorkdayPage(url: string, offset: number, signal: AbortSignal, dependencies: DownloadDependencies = {}, country?: WorkdayCountry) {
   const target = assertPublicWebUrl(url);
   if (target.protocol !== 'https:' || !/^[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com$/.test(target.host) ||
-      !/^\/wday\/cxs\/[\w-]+\/[\w-]+\/jobs$/.test(target.pathname) || target.search || !Number.isSafeInteger(offset) || offset < 0) {
+      !/^\/wday\/cxs\/[\w-]+\/[\w-]+\/jobs$/.test(target.pathname) || target.search || !Number.isSafeInteger(offset) || offset < 0 ||
+      (country && (!['Country', 'locationCountry'].includes(country.parameter) || !/^[0-9a-f]{32}$/i.test(country.id)))) {
     throw new Error('OFFER_URL_INVALID');
   }
+  const appliedFacets = country ? { [country.parameter]: [country.id] } : {};
   return download(target.href, signal, dependencies, { kind: 'board', timeoutMs: 10_000, maxRedirects: 0,
-    jsonBody: JSON.stringify({ appliedFacets: {}, limit: 20, offset, searchText: '' }) });
+    jsonBody: JSON.stringify({ appliedFacets, limit: 20, offset, searchText: '' }) });
 }

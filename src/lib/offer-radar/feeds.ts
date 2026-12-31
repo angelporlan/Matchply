@@ -4,6 +4,7 @@ import type { Board } from './boards';
 import { parseCareerFeed } from './career-feeds';
 import { clean, join, namedMonthDate, posting, record, rows, salaryRange, type Fields, type RawPosting } from './posting';
 import { amazonPosting } from './amazon';
+import { workdayDate } from './workday';
 import type { RadarCard } from './types';
 import { tecnoPosting } from './tecnoempleo';
 
@@ -115,8 +116,11 @@ function jsonPosting(board: Board, root: Fields, row: Fields): RawPosting | null
     }
     case 'Workday': {
       const path = clean(row.externalPath, 1200);
-      if (!/^\/job\/[^?#]+/.test(path) || path.includes('..')) return null;
-      return { title: row.title, company, url: url.replace(/\/$/, '') + path, location: row.locationsText };
+      if (!/^\/job\/[^?#\\]+$/.test(path) || path.includes('..') || /%(?:2f|5c|2e|25)/i.test(path)) return null;
+      const location = path.match(/^\/job\/([^/]+)\//)?.[1];
+      return { title: row.title, company, url: url.replace(/\/$/, '') + path,
+        location: clean(row.locationsText) || location?.replace(/-/g, ' '),
+        publishedAt: workdayDate(row.postedOn), contract: row.timeType, workplace: row.remoteType };
     }
     case 'LaraJobs': {
       const path = clean(row.applyUrl);

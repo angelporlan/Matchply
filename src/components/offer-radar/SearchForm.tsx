@@ -136,7 +136,8 @@ export function SearchForm({ busy, sources, infoJobs, criteria: c, onChange, sea
         </label>
       </div>
       <p id="radar-map-hint" className="text-xs leading-5 text-text-muted">
-        {es ? 'Al activarlo, compartes con ' : 'When enabled, you share with '}
+        {es ? 'Las fuentes directas pueden recibir el código del país o la provincia. Al activar el mapa compartes con ' :
+          'Direct sources may receive a country or province code. When you enable the map, you share with '}
         <a className="font-semibold underline underline-offset-2" href={MAP_URL} target="_blank" rel="noreferrer">career-ops Map<ExternalLink aria-hidden="true" className="ml-1 inline h-3 w-3" /></a>
         {es ? ' el puesto, empresas, lugar, modalidad, tipo de empleo y fecha. Tu CV y tu perfil quedan en Matchply.' :
           ' the title, employers, location, workplace, employment type and date. Your resume and profile stay in Matchply.'}

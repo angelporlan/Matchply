@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { downloadAdpJobs, downloadBoardFeed, downloadWorkdayPage } from '@/lib/offer-import/public-page';
+import { downloadAdpJobs, downloadBoardFeed, downloadWorkdayPage, type WorkdayCountry } from '@/lib/offer-import/public-page';
 import { boardsFor, STARTER_SOURCES, type Board } from './boards';
 import { parseFeed } from './feeds';
 import { adpOrganization, oracleFeed } from './career-feeds';
@@ -8,6 +8,7 @@ import { searchInfoJobs } from './infojobs';
 import { searchJoppy } from './joppy';
 import { searchMap } from './map';
 import { failureState, paced, parallel } from './net';
+import { workdayCountry } from './workday';
 import { RadarError, type RadarCard, type RadarCriteria, type SourceReport } from './types';
 
 export type BoardResult = { items: RadarCard[]; report: SourceReport; nextCursor?: string };
@@ -19,18 +20,22 @@ const MAX_BOARD_PAGES = 100;
 // using the same board parser as the first page, even after a worker upgrade.
 function resumePoint(cursor?: string) {
   if (!cursor) return { page: 0, row: 0, total: 0, seen: 0, last: '' };
-  const found = cursor.match(/^(\d{1,2}):(\d{1,6}):(\d{1,9}):(\d{1,7}):([a-f0-9]{24})$/);
+  const found = cursor.match(/^(\d{1,2}):(\d{1,6}):(\d{1,9}):(\d{1,7}):([a-f0-9]{24})(?::(Country|locationCountry):([a-fA-F0-9]{32}))?$/);
   if (!found || !Number(found[1])) throw new RadarError('RADAR_CONFLICT', 409);
-  return { page: Number(found[1]), row: Number(found[2]), total: Number(found[3]), seen: Number(found[4]), last: found[5] };
+  const facet: WorkdayCountry | undefined = found[6] === 'Country' || found[6] === 'locationCountry'
+    ? { parameter: found[6], id: found[7] } : undefined;
+  return { page: Number(found[1]), row: Number(found[2]), total: Number(found[3]), seen: Number(found[4]), last: found[5], facet };
 }
 
-export async function readBoard(board: Board & { cursor?: string }, signal: AbortSignal, read = downloadBoardFeed, workday = downloadWorkdayPage, adp = downloadAdpJobs): Promise<BoardResult> {
+export async function readBoard(board: Board & { cursor?: string; country?: string }, signal: AbortSignal, read = downloadBoardFeed, workday = downloadWorkdayPage, adp = downloadAdpJobs): Promise<BoardResult> {
   const { endpoint, name, provider } = board;
   const position = resumePoint(board.cursor);
   const host = new URL(endpoint).hostname;
-  const share = !board.cursor && read === downloadBoardFeed && workday === downloadWorkdayPage && adp === downloadAdpJobs &&
+  const country = provider === 'Workday' ? board.country : undefined;
+  const cacheKey = country ? endpoint + '#' + country : endpoint;
+  const share = !board.cursor && (!country || country === 'ES') && read === downloadBoardFeed && workday === downloadWorkdayPage && adp === downloadAdpJobs &&
     STARTER_SOURCES.some(source => source.name === name && new URL(source.url).href === board.url);
-  const cached = share && publicCache.get(endpoint);
+  const cached = share && publicCache.get(cacheKey);
   if (cached && cached.until > Date.now()) return cached.data;
   if (provider === 'Joppy') {
     const data = await searchJoppy(name, endpoint, signal, read);
@@ -43,6 +48,7 @@ export async function readBoard(board: Board & { cursor?: string }, signal: Abor
   const pageSize = provider === 'Workday' ? 20 : ['ADP-MyJobs', 'OracleCloud'].includes(provider) ? 50 : 100;
   const maxPages = provider === 'Workday' ? 8 : 5;
   let startRow = position.row;
+  let facet = position.facet;
   let nextCursor: string | undefined;
   const previous = new Set([position.last]);
   const end = Math.min(position.page + maxPages, MAX_BOARD_PAGES);
@@ -57,7 +63,24 @@ export async function readBoard(board: Board & { cursor?: string }, signal: Abor
         : provider === 'Avature' && startRow ? `${endpoint}?jobOffset=${startRow}`
         : startRow ? `${endpoint}?startrow=${startRow}` : page ? `${endpoint}?page=${page + 1}` : endpoint;
       let response = await paced(host, signal, () => org ? adp(org, { offset }, signal) : provider === 'Workday'
-        ? workday(endpoint, offset, signal) : read(target, signal));
+        ? workday(endpoint, offset, signal, {}, facet) : read(target, signal));
+      if (country && page === 0) {
+        const selected = workdayCountry(JSON.parse(response.html)?.facets, country);
+        if (selected) {
+          try {
+            const scoped = await paced(host, signal, () => workday(endpoint, 0, signal, {}, selected));
+            // A tenant may silently ignore a filter. Only trust matching public counts.
+            if (JSON.parse(scoped.html)?.total === selected.count) {
+              response = scoped;
+              facet = selected;
+            }
+          } catch {
+            signal.throwIfAborted();
+            // Retain the original page for local filtering. Stop on a blocked or faulty endpoint.
+            report.state = 'partial';
+          }
+        }
+      }
       if (provider === 'Keka') {
         const key = response.html.match(/\/ats\/documents\/([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\/careerportal\//i)?.[1];
         if (!key) throw new Error('RADAR_FEED_FORMAT');
@@ -70,6 +93,7 @@ export async function readBoard(board: Board & { cursor?: string }, signal: Abor
         response = await paced(host, signal, () => read(publicJobs.href, signal));
       }
       const feed = parseFeed(board, response.html, page + 1);
+      if (country && facet) for (const item of feed.items) item.countries = [country];
       report.provider = feed.provider;
       // Some Workday tenants only report the real total for offset zero.
       if (feed.total !== undefined && feed.total < 1_000_000_000) report.total = Math.max(report.total ?? 0, feed.total);
@@ -77,6 +101,7 @@ export async function readBoard(board: Board & { cursor?: string }, signal: Abor
       if (previous.has(signature)) { report.state = 'partial'; break; }
       previous.add(signature);
       items.push(...feed.items);
+      if (report.state === 'partial') break;
       const apiPages = ['SmartRecruiters', 'Workday', 'ADP-MyJobs', 'OracleCloud', 'Amazon Jobs'].includes(provider) && (report.total ?? 0) > offset + pageSize;
       const nextRow = feed.offsets?.filter(n => n > startRow && n <= startRow + 500).sort((a, b) => a - b)[0];
       const htmlPages = (feed.provider === 'Bizneo' && feed.next && new URL(endpoint).pathname === '/jobs') || !!nextRow;
@@ -90,6 +115,7 @@ export async function readBoard(board: Board & { cursor?: string }, signal: Abor
         else {
           report.state = 'more';
           nextCursor = [end, startRow, report.total ?? 0, position.seen + items.length, signature].join(':');
+          if (facet) nextCursor += ':' + facet.parameter + ':' + facet.id;
         }
       }
     }
@@ -99,7 +125,7 @@ export async function readBoard(board: Board & { cursor?: string }, signal: Abor
   }
   report.count = items.length;
   const data = { items, report, ...(nextCursor && { nextCursor }) };
-  if (share && items.length && (report.state === 'ok' || report.state === 'more')) publicCache.set(endpoint, { until: Date.now() + 5 * 60_000, data });
+  if (share && items.length && (report.state === 'ok' || report.state === 'more')) publicCache.set(cacheKey, { until: Date.now() + 5 * 60_000, data });
   return data;
 }
 
@@ -122,7 +148,7 @@ export async function scanOffers(criteria: RadarCriteria, options: ScanOptions) 
     const key = 'board-' + fingerprint(board.endpoint);
     if (cursors && !Object.hasOwn(cursors, key)) continue;
     tasks.push(async () => {
-      const result = await (options.board ?? readBoard)({ ...board, cursor: cursors?.[key] }, signal);
+      const result = await (options.board ?? readBoard)({ ...board, cursor: cursors?.[key], country: criteria.country }, signal);
       if (result.nextCursor) next = { ...next, [key]: result.nextCursor };
       return result;
     });
