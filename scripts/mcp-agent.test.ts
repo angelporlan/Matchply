@@ -197,3 +197,35 @@ test('a failed or truncated download leaves the destination empty', async t => {
   }
   assert.deepEqual(await readdir(folder), []);
 });
+
+test('radar tools isolate reads from worker jobs and require a recognized check target', async () => {
+  const calls: { url: URL; method: string; body: Record<string, unknown> }[] = [];
+  const options = { token: 'mp_live_testtoken', baseUrl: 'https://matchply.com', fetch: (async (url, init) => {
+    calls.push({ url: new URL(String(url)), method: init?.method ?? 'GET', body: JSON.parse(String(init?.body ?? '{}')) });
+    return Response.json({ data: { ok: true } });
+  }) as typeof fetch };
+  for (const [tool, input] of [
+    ['matchply_search_jobs', { criteria: { role: 'C++', defaults: true }, requestId: cvId }],
+    ['matchply_get_job_search', { searchId: cvId, view: 'unchecked', page: 2 }],
+    ['matchply_import_job_links', { links: ['https://job.example.test/42'] }],
+    ['matchply_check_job_links', { target: 'results', ids: [cvId] }],
+    ['matchply_check_job_links', { target: 'applications', ids: [cvId] }],
+    ['matchply_save_job_results', { ids: [cvId] }],
+    ['matchply_application_insights', { days: 30 }],
+    ['matchply_find_employer_boards', { name: 'Telefónica', page: 1 }],
+  ] as const) {
+    assert.equal((await runMatchplyTool(tool, input, options)).isError, undefined);
+    const definition = matchplyToolDefinitions().find(row => row.name === tool);
+    assert.ok(definition);
+    assert.equal(Boolean(definition.annotations.readOnlyHint), calls.at(-1)?.method === 'GET');
+  }
+  assert.equal((await runMatchplyTool('matchply_check_job_links', { target: 'other', ids: [cvId] }, options)).isError, true);
+  assert.ok(calls.every(call => call.url.pathname === '/api/v1/agent/radar'));
+  assert.deepEqual(calls.map(call => call.body.action ?? call.method), ['search', 'GET', 'import', 'verify', 'checkApplications', 'save', 'GET', 'GET']);
+  assert.deepEqual(calls[0].body, { action: 'search', requestId: cvId, criteria: { role: 'C++', defaults: true } });
+  assert.equal(calls[1].url.searchParams.get('view'), 'unchecked');
+  assert.equal(calls[1].url.searchParams.get('page'), '2');
+  assert.equal(calls[6].url.searchParams.get('insights'), '30');
+  assert.equal(calls[7].url.searchParams.get('directory'), 'Telefónica');
+  assert.ok(calls.filter(call => call.method === 'POST').every(call => typeof call.body.requestId === 'string'));
+});
