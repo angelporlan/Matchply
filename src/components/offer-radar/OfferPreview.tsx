@@ -6,7 +6,7 @@ import { ArrowUpRight, Loader2, Plus, X } from 'lucide-react';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import type { RadarPreview, RadarRow } from '@/lib/offer-radar/types';
-import { radarError, radarRequest } from './client';
+import { displayDate, radarError, radarRequest } from './client';
 import { CheckBadge } from './LinkCheck';
 
 const icon = 'h-4 w-4 shrink-0 stroke-[1.75]';
@@ -26,7 +26,8 @@ export function useJobInspections(items: RadarRow[]) {
     const inspect = async (item: RadarRow): Promise<Inspection> => {
       try {
         const detail = await radarRequest<RadarPreview>({}, { action: 'preview', id: item.id }, controller.signal);
-        return { item: { ...item, check: detail.check }, detail };
+        return { item: { ...item, check: detail.check, publishedAt: detail.publishedAt ?? item.publishedAt,
+          closingDate: detail.closingDate ?? item.closingDate }, detail };
       } catch (issue) { return { item, error: radarError(issue, language) }; }
     };
     // Strict Mode can mount and immediately dispose the dialog. Only the live
@@ -91,6 +92,10 @@ export default function OfferPreview({ items, canSave, onClose, onSave }: Previe
           {es ? 'Comprobando el anuncio original…' : 'Checking the original posting…'}</p>}
         {error && <p className="text-danger-text" role="alert">{error}</p>}
         {detail && <div role="status"><CheckBadge check={detail.check} /></div>}
+        {detail && (item.publishedAt || item.closingDate) && <p className="text-sm text-text-muted">
+          {[item.publishedAt && (es ? 'Publicada el ' : 'Posted ') + displayDate(item.publishedAt, es, true),
+            item.closingDate && (es ? 'Cierre ' : 'Closes ') + displayDate(item.closingDate, es, true)].filter(Boolean).join(' · ')}
+        </p>}
         {detail && !detail.description && <p>{detail.check.status === 'expired' ?
           (es ? 'Este anuncio ha cerrado. Puedes comprobarlo de nuevo si la empresa lo vuelve a abrir.' : 'This posting is closed. Check again if the employer reopens it.') :
           (es ? 'No pudimos verificar el anuncio. Abre la página original para revisarlo.' : 'We could not verify the posting. Open the original to review it.')}</p>}

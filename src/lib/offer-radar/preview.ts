@@ -9,11 +9,11 @@ import { extractRequirementsSection } from '@/lib/matching/offer-card';
 import { requireUserFeature } from '@/lib/permissions';
 import { onlyKeys, parseId } from './criteria';
 import { inspectOffer } from './liveness';
-import { publishItemChecks } from './publish';
+import { publishItemChecks, verifiedDates } from './publish';
 import { RadarError, type RadarPreview } from './types';
 import { workAuthorizationQuotes } from './work-authorization';
 
-/** A single user-initiated read. Only liveness persists. Never give the remote site a CV, profile or search query. */
+/** Only liveness and public posting dates persist. Never give the remote site a CV, profile or search query. */
 export async function previewResult(userId: string, input: unknown, signal: AbortSignal, inspect = inspectOffer): Promise<RadarPreview> {
   onlyKeys(input, ['id', 'action']);
   const id = parseId(input.id);
@@ -42,6 +42,6 @@ export async function previewResult(userId: string, input: unknown, signal: Abor
   const description = detail.description;
   const requirements = extractRequirementsSection(description).text;
   const languages = new Set(detectOfferLanguageRequirements(requirements).filter(lang => lang.required).map(lang => lang.evidence));
-  return { check, description, languages: Array.from(languages).slice(0, 5), workAuthorization: workAuthorizationQuotes(description),
+  return { check, description, ...verifiedDates(inspection), languages: Array.from(languages).slice(0, 5), workAuthorization: workAuthorizationQuotes(description),
     keywords: compareJobTerms(detail.title + '\n' + requirements, source?.content ?? '') };
 }

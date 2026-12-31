@@ -18,8 +18,18 @@ export function clean(value: unknown, max = 500) {
 export function join(values: unknown[], separator = ' · ') {
   return Array.from(new Set(values.map(value => clean(value)).filter(Boolean))).join(separator);
 }
-export function asDate(value: unknown): string | null {
-  if (typeof value !== 'string' && typeof value !== 'number') return null;
+export function asDate(raw: unknown): string | null {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+  let value = raw;
+  // SuccessFactors also publishes validThrough using Java's UTC date format.
+  if (typeof value === 'string') {
+    const utc = value.match(/^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{2}) (\d{2}:\d{2}:\d{2}) (?:UTC|GMT) (\d{4})$/);
+    if (utc) {
+      const standard = utc[1] + ', ' + utc[3] + ' ' + utc[2] + ' ' + utc[5] + ' ' + utc[4] + ' GMT';
+      if (new Date(standard).toUTCString() !== standard) return null;
+      value = standard;
+    }
+  }
   if (typeof value === 'string' && !/^(?:\d{4}-\d\d-\d\d(?:[T ]|$)|[A-Z][a-z]{2}, \d{1,2} [A-Z][a-z]{2} \d{4})/.test(value)) return null;
   if (typeof value === 'string' && /^\d/.test(value)) {
     const day = value.slice(0, 10), date = new Date(day);

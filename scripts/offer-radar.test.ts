@@ -374,6 +374,11 @@ test('SuccessFactors matches the requisition on a Spanish application button and
   const check = (text: string) => inspectPage(page(text, item.url), item.url, date);
   assert.equal(check(detail).check.status, 'active');
   assert.equal(check(detail).detail?.company, 'Telefónica');
+  const withDeadline = (time: string) => check(detail + '<meta itemprop="validThrough" content="' + time + '">');
+  assert.equal(withDeadline('Wed Apr 15 11:59:59 UTC 2026').check.reason, 'deadline');
+  assert.equal(withDeadline('Wed Apr 15 12:00:01 UTC 2026').check.status, 'active');
+  assert.equal(asDate('Thu Jan 21 23:00:00 UTC 2027'), '2027-01-21');
+  assert.equal(asDate('Tue Feb 31 12:00:00 UTC 2026'), null);
   assert.equal(check(detail.replace('123456', '123457')).check.status, 'unknown');
   assert.equal(check(detail.replace('/talentcommunity', 'https://elsewhere.test/talentcommunity')).check.status, 'unknown');
   assert.equal(check(detail.replace('class="dialogApplyBtn"', 'aria-disabled="true" class="dialogApplyBtn"')).check.status, 'unknown');

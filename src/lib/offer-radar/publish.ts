@@ -8,6 +8,7 @@ import { offerPlatform, usableOfferDescription } from '@/lib/offer-import/types'
 import { consumeUsageItem, getUsageAllowance, releaseUsage, reserveUsage } from '@/lib/usage';
 import { listingKey, signature } from './filter';
 import type { Inspection } from './liveness';
+import { asDate } from './posting';
 import { RADAR_JOB, RadarError, type RadarCard, type RadarPayload, type StoredProgress } from './types';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -53,7 +54,13 @@ export async function publishResults(tx: Tx, job: AiJob, cards: RadarCard[], res
     const batch = items.slice(start, start + 250);
     const saved = await tx.insert(radarItems).values(batch).onConflictDoUpdate({
       target: [radarItems.userId, radarItems.identity],
-      set: { card: sql`excluded.card`, signature: sql`excluded.signature`, lastSeenAt: new Date(), offerId: sql`excluded."offerId"` },
+      // List feeds often omit dates visible only on the employer's detail page.
+      set: { card: sql`excluded.card || jsonb_build_object(
+          'publishedAt', coalesce(excluded.card->>'publishedAt', ${radarItems.card}->>'publishedAt'),
+          'closingDate', coalesce(excluded.card->>'closingDate', case
+            when ${radarItems.card}->>'closingDate' >= ${new Date().toISOString().slice(0, 10)}
+            then ${radarItems.card}->>'closingDate' end))`,
+        signature: sql`excluded.signature`, lastSeenAt: new Date(), offerId: sql`excluded."offerId"` },
     }).returning({ id: radarItems.id, identity: radarItems.identity });
     for (const row of saved) ids.set(row.identity, row.id);
     const members = batch.map((item, index) => ({
@@ -67,13 +74,21 @@ export async function publishResults(tx: Tx, job: AiJob, cards: RadarCard[], res
   return ids;
 }
 
+export function verifiedDates({ check, detail }: Inspection) {
+  if (check.status !== 'active' || !detail) return {};
+  const publishedAt = asDate(detail.datePosted);
+  const closingDate = asDate(detail.validThrough);
+  return { ...(publishedAt && { publishedAt }), ...(closingDate && { closingDate }) };
+}
+
 /** All items belong to the same user. Stale results never replace a newer check. */
 export async function publishItemChecks(tx: Tx, userId: string, rows: InspectedItem[]) {
   if (!rows.length) return new Set<string>();
-  const checks = rows.map(({ id, inspection }) => ({ id, ...inspection.check }));
+  const checks = rows.map(({ id, inspection }) => ({ id, ...inspection.check, dates: verifiedDates(inspection) }));
   const updated = await tx.execute(sql`
-    update radar_item as r set "checkStatus" = c.status, "checkedAt" = c."checkedAt", "checkReason" = c.reason
-    from jsonb_to_recordset(${JSON.stringify(checks)}::jsonb) as c(id uuid, status text, reason text, "checkedAt" timestamp)
+    update radar_item as r set "checkStatus" = c.status, "checkedAt" = c."checkedAt", "checkReason" = c.reason,
+      card = r.card || c.dates
+    from jsonb_to_recordset(${JSON.stringify(checks)}::jsonb) as c(id uuid, status text, reason text, "checkedAt" timestamp, dates jsonb)
     where r.id = c.id and r."userId" = ${userId}::uuid and (r."checkedAt" is null or r."checkedAt" <= c."checkedAt")
       and (r."checkStatus" <> 'expired' or c.status = 'expired'
         or (c.status = 'active' and c."checkedAt" > r."checkedAt"))
@@ -118,7 +133,7 @@ export async function saveResults(tx: Tx, job: AiJob, task: RadarPayload, rows: 
         livenessReason: inspection.check.reason,
         sourceMetadata: { method: card.source, provider: card.provider, radarItemId: id, retrievedAt: inspection.check.checkedAt,
           location: card.location, workplace: card.workplace, salary: card.salary, contract: card.contract,
-          publishedAt: card.publishedAt, closingDate: card.closingDate },
+          publishedAt: card.publishedAt, closingDate: card.closingDate, ...verifiedDates(inspection) },
       }).onConflictDoNothing().returning({ id: jobOffers.id });
       if (!created) {
         const duplicate = (await existingOfferKeys(userId, [card], tx)).get(discoveryIdentity(card.url));

@@ -63,6 +63,8 @@ export type LiveReason = 'api' | 'posting' | 'apply' | 'http404' | 'http410' | '
 export type LiveCheck = { status: LiveStatus; reason: LiveReason; checkedAt: string };
 export type RadarPreview = {
   check: LiveCheck;
+  publishedAt?: string;
+  closingDate?: string;
   description?: string;
   languages?: string[];
   workAuthorization?: string[];

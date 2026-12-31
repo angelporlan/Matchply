@@ -281,12 +281,15 @@ test('public job search, checks and admission are durable and private', { skip: 
       const args = { action: 'preview', id: page.items[0].id };
       const before = await getUsageAllowance(owner, 'discovery');
       const signal = new AbortController().signal;
+      const deadline = new Date(Date.now() + 2 * 86_400_000).toISOString();
       let hits = 0;
       const fetch = async (url: string | null) => {
         hits++;
         assert.equal(url, card('check-me').url);
         const checked = await inspect(url);
         checked.detail!.description = description + ' Python, Postgres and K8s. English B2 required.';
+        checked.detail!.validThrough = deadline;
+        checked.detail!.datePosted = '2026-04-04T16:30:00Z';
         return checked;
       };
       await assert.rejects(previewResult(other, args, signal, fetch), /RADAR_NOT_FOUND/);
@@ -295,6 +298,8 @@ test('public job search, checks and admission are durable and private', { skip: 
       const result = await previewResult(owner, args, signal, fetch);
       assert.equal(hits, 1);
       assert.equal(result.check.status, 'active');
+      assert.equal(result.closingDate, deadline.slice(0, 10));
+      assert.equal(result.publishedAt, '2026-04-04');
       assert.deepEqual(result.keywords?.shared, ['TypeScript', 'Postgres']);
       assert.deepEqual(result.keywords?.other, ['Python', 'K8s']);
       assert.match(result.languages?.join(' ') ?? '', /English B2/);
@@ -305,7 +310,14 @@ test('public job search, checks and admission are durable and private', { skip: 
       assert.equal(closed.description, undefined);
       assert.equal((await getUsageAllowance(owner, 'discovery')).remaining, before.remaining);
       const [stored] = await db.select({ card: radarItems.card }).from(radarItems).where(eq(radarItems.id, args.id));
+      assert.equal(stored.card.closingDate, result.closingDate);
+      assert.equal(stored.card.publishedAt, result.publishedAt);
       assert.doesNotMatch(JSON.stringify(stored), /Python|PostgreSQL|TypeScript|Never return/);
+      const again = search();
+      await run(again, makeScan([card('check-me')]));
+      const repeated = await radarPage(owner, (await enqueueRadar(owner, again)).id, new URLSearchParams());
+      assert.equal(repeated.items[0].publishedAt, result.publishedAt);
+      assert.equal(repeated.items[0].closingDate, result.closingDate);
     });
 
     await t.test('manual and archived ATS aliases are reused without mistaking another tenant for the same job', async () => {
