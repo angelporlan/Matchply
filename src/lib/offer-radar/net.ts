@@ -9,6 +9,11 @@ export function failureState(error: unknown): SourceReport['state'] {
   return 'failed';
 }
 
+/** A source deadline may leave usable pages. A cancelled job must still stop. */
+export function checkCancellation(signal: AbortSignal, completed: number) {
+  if (!completed || signal.reason?.name !== 'TimeoutError') signal.throwIfAborted();
+}
+
 /** Workers share one lane per host. A queued task cannot bypass the pace of a previous scan. */
 type Lane = { end: Promise<void>; next: number; paused?: { until: number; status: number } };
 const lanes = new Map<string, Lane>();

@@ -1,6 +1,6 @@
 import { load } from 'cheerio';
 import { downloadBoardFeed } from '@/lib/offer-import/public-page';
-import { failureState, paced } from './net';
+import { checkCancellation, failureState, paced } from './net';
 import { clean, join, posting, record, rows } from './posting';
 import type { BoardResult } from './scan';
 import type { RadarCard } from './types';
@@ -76,7 +76,7 @@ export async function searchJoppy(name: string, endpoint: string, signal: AbortS
     }
     if (completed && completed < slugs.length) report.state = 'partial';
   } catch (issue) {
-    signal.throwIfAborted();
+    checkCancellation(signal, items.length);
     report.state = items.length ? 'partial' : failureState(issue);
   }
   report.count = items.length;

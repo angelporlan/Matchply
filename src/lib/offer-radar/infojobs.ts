@@ -2,7 +2,7 @@ import { htmlText } from '@/lib/offer-import/extract';
 import { downloadInfoJobs } from '@/lib/offer-import/public-page';
 import { alternatives } from './criteria';
 import type { PostingDetail } from './detail-api';
-import { failureState, paced } from './net';
+import { checkCancellation, failureState, paced } from './net';
 import { clean, join, posting, record, rows, salaryRange, type Fields } from './posting';
 import type { RadarCard, RadarCriteria, SourceReport } from './types';
 
@@ -70,7 +70,7 @@ export async function searchInfoJobs(criteria: RadarCriteria, signal: AbortSigna
         else report.state = 'partial';
       }
     } catch (error) {
-      signal.throwIfAborted();
+      checkCancellation(signal, n);
       report.state = n ? 'partial' : failureState(error);
       if (report.state === 'blocked' || !n && !previous) pending.clear();
       break;

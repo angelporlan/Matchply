@@ -539,6 +539,36 @@ test('slow sources leave time to publish successful boards and never start after
   assert.deepEqual(progress, [0, 3, 6, 7]);
   assert.equal(result.items.length, 1);
   assert.deepEqual(result.sources.map(source => source.state), ['ok', 'blocked', ...Array(5).fill('timeout')]);
+  assert.deepEqual(Object.values(result.cursors!), Array(5).fill(''));
+  const resumed = await scanOffers(criteria, { signal, date, cursors: result.cursors, board: async ({ name, provider }) =>
+    ({ items: [], report: { name, provider, count: 0, state: 'ok' } }) });
+  assert.deepEqual(resumed.sources.map(source => source.name), boards.slice(2).map(board => board.name));
+  assert.equal(resumed.cursors, undefined);
+});
+
+test('a deadline halfway through a board preserves complete pages and resumes from the first unread offset', async () => {
+  const source = board('https://deadline.wd1.myworkdayjobs.com/External');
+  const criteria = parseCriteria({ defaults: false, boards: [{ name: source.name, url: source.url }] });
+  const budget = new AbortController();
+  const offsets: number[] = [];
+  const read: typeof readBoard = (input, stop) => readBoard(input, stop, { workday: async (_, offset) => {
+    offsets.push(offset);
+    if (offset && !budget.signal.aborted) {
+      budget.abort(new DOMException('Source budget', 'TimeoutError'));
+      stop.throwIfAborted();
+    }
+    return page(JSON.stringify({ total: offset ? 0 : 21, jobPostings: Array.from({ length: offset ? 1 : 20 },
+      (_, n) => ({ title: 'Engineer', externalPath: '/job/Engineer_R999' + (offset + n) })) }));
+  } });
+  const first = await scanOffers(criteria, { signal, date, deadline: budget.signal, board: read });
+  assert.equal(first.items.length, 20);
+  assert.equal(first.sources[0].state, 'partial');
+  assert.match(Object.values(first.cursors!)[0], /^1:0:21:20:/);
+  const rest = await scanOffers(criteria, { signal, date, cursors: first.cursors, board: read });
+  assert.deepEqual(offsets, [0, 20, 20]);
+  assert.equal(rest.items.length, 1);
+  assert.equal(rest.sources[0].state, 'ok');
+  assert.equal(rest.cursors, undefined);
 });
 
 test('cancellation and a lost progress lease invalidate the entire search even when a board responded', async () => {

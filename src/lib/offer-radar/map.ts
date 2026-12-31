@@ -2,7 +2,7 @@ import { downloadMapDetails, downloadMapPage } from '@/lib/offer-import/public-p
 import { discoveryIdentity } from '@/lib/offer-import/identity';
 import { alternatives } from './criteria';
 import { terms } from './filter';
-import { failureState, paced } from './net';
+import { checkCancellation, failureState, paced } from './net';
 import { clean, join, posting, record, rows, type Fields } from './posting';
 import type { RadarCard, RadarCriteria, SourceReport } from './types';
 
@@ -135,7 +135,7 @@ export async function searchMap(criteria: RadarCriteria, signal: AbortSignal, da
       expandMapCards(page.html, extra, criteria);
     }
   } catch (error) {
-    signal.throwIfAborted();
+    checkCancellation(signal, pages);
     report.state = pages ? 'partial' : failureState(error);
     if (!pages && !previous || failureState(error) === 'blocked') pending.clear();
   }

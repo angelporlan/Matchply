@@ -7,7 +7,7 @@ import { shortlist } from './filter';
 import { searchInfoJobs } from './infojobs';
 import { searchJoppy } from './joppy';
 import { MAP_PROVIDER, searchMap } from './map';
-import { failureState, paced, parallel } from './net';
+import { checkCancellation, failureState, paced, parallel } from './net';
 import { workdayCountry } from './workday';
 import { RadarError, type RadarCard, type RadarCriteria, type SourceReport } from './types';
 
@@ -60,6 +60,7 @@ export async function readBoard(board: Board & { cursor?: string; country?: stri
   let facet = position.facet;
   let localOnly = position.localOnly;
   let nextCursor: string | undefined;
+  let checkpoint: string | undefined;
   const previous = new Set([position.last]);
   const end = Math.min(position.page + maxPages, MAX_BOARD_PAGES);
   try {
@@ -92,7 +93,7 @@ export async function readBoard(board: Board & { cursor?: string; country?: stri
               localOnly = total !== selected.count;
             }
           } catch {
-            signal.throwIfAborted();
+            checkCancellation(signal, 1);
             // Retain the original page for local filtering. Stop on a blocked or faulty endpoint.
             report.state = 'partial';
           }
@@ -127,18 +128,18 @@ export async function readBoard(board: Board & { cursor?: string; country?: stri
         if ((report.total ?? 0) > position.seen + items.length || feed.next && !htmlPages) report.state = 'partial';
         break;
       }
+      if (page + 1 === MAX_BOARD_PAGES) { report.state = 'partial'; break; }
+      checkpoint = [page + 1, startRow, report.total ?? 0, position.seen + items.length, signature].join(':');
+      if (facet) checkpoint += ':' + facet.parameter + ':' + facet.id + (localOnly ? ':local' : '');
       if (page + 1 === end) {
-        if (end === MAX_BOARD_PAGES) report.state = 'partial';
-        else {
-          report.state = 'more';
-          nextCursor = [end, startRow, report.total ?? 0, position.seen + items.length, signature].join(':');
-          if (facet) nextCursor += ':' + facet.parameter + ':' + facet.id + (localOnly ? ':local' : '');
-        }
+        report.state = 'more';
+        nextCursor = checkpoint;
       }
     }
   } catch (error) {
-    signal.throwIfAborted();
+    checkCancellation(signal, items.length);
     report.state = items.length ? 'partial' : failureState(error);
+    if (failureState(error) === 'timeout') nextCursor = checkpoint;
   }
   report.count = items.length;
   const data = { items, report, ...(nextCursor && { nextCursor }) };
@@ -163,12 +164,12 @@ export async function scanOffers(criteria: RadarCriteria, options: ScanOptions) 
   const { signal: parent, deadline = AbortSignal.timeout(150_000), date = new Date(), cursors, onProgress } = options;
   const signal = AbortSignal.any([parent, deadline]);
   const boards = boardsFor(criteria.boards, criteria.defaults, criteria.location, criteria.country);
-  const tasks: Array<{ name: string; provider: string; run: () => Promise<BoardResult> }> = [];
+  const tasks: Array<{ name: string; provider: string; key?: string; run: () => Promise<BoardResult> }> = [];
   let next: Record<string, string> | undefined;
   for (const board of boards) {
     const key = 'board-' + fingerprint(board.endpoint);
     if (cursors && !Object.hasOwn(cursors, key)) continue;
-    tasks.push({ name: board.name, provider: board.provider, run: async () => {
+    tasks.push({ name: board.name, provider: board.provider, key, run: async () => {
       const result = await (options.board ?? readBoard)({ ...board, cursor: cursors?.[key], country: criteria.country }, signal);
       if (result.nextCursor) next = { ...next, [key]: result.nextCursor };
       return result;
@@ -189,7 +190,7 @@ export async function scanOffers(criteria: RadarCriteria, options: ScanOptions) 
   if (!tasks.length && cursors) throw new RadarError('RADAR_CONFLICT', 409);
   let saving = Promise.resolve();
   await onProgress?.(0, tasks.length);
-  const results = await parallel(tasks, 4, parent, async ({ name, provider, run }) => {
+  const results = await parallel(tasks, 4, parent, async ({ name, provider, key, run }) => {
     let result: BoardResult;
     try {
       signal.throwIfAborted();
@@ -198,6 +199,8 @@ export async function scanOffers(criteria: RadarCriteria, options: ScanOptions) 
       parent.throwIfAborted();
       if (error instanceof RadarError) throw error;
       const state = deadline.aborted && error === deadline.reason ? 'timeout' : failureState(error);
+      // An empty cursor means "start at page one". Do not revisit completed or blocked hosts.
+      if (key && deadline.aborted && state === 'timeout') next = { ...next, [key]: cursors?.[key] ?? '' };
       result = { items: [], report: { name, provider, count: 0, state } };
     }
     parent.throwIfAborted();
