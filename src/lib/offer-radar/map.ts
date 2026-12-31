@@ -6,7 +6,7 @@ import { failureState, paced } from './net';
 import { clean, join, posting, record, rows, type Fields } from './posting';
 import type { RadarCard, RadarCriteria, SourceReport } from './types';
 
-const MAP_PROVIDER = 'career-ops Map';
+export const MAP_PROVIDER = 'career-ops Map';
 const LIMIT = 50;
 const PAGE_BUDGET = 4;
 const mapQueries = (criteria: RadarCriteria) => criteria.role ? alternatives(criteria.role) : criteria.employers ? [''] : [];

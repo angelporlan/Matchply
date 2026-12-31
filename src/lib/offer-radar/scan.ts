@@ -6,7 +6,7 @@ import { adpOrganization, oracleFeed } from './career-feeds';
 import { shortlist } from './filter';
 import { searchInfoJobs } from './infojobs';
 import { searchJoppy } from './joppy';
-import { searchMap } from './map';
+import { MAP_PROVIDER, searchMap } from './map';
 import { failureState, paced, parallel } from './net';
 import { workdayCountry } from './workday';
 import { RadarError, type RadarCard, type RadarCriteria, type SourceReport } from './types';
@@ -131,6 +131,7 @@ export async function readBoard(board: Board & { cursor?: string; country?: stri
 
 export type ScanOptions = {
   signal: AbortSignal;
+  deadline?: AbortSignal;
   date?: Date;
   cursors?: Record<string, string>;
   board?: typeof readBoard;
@@ -140,36 +141,49 @@ export type ScanOptions = {
 };
 
 export async function scanOffers(criteria: RadarCriteria, options: ScanOptions) {
-  const { signal, date = new Date(), cursors, onProgress } = options;
+  // Reserve time within the worker's four minutes for link checks and publication.
+  // Exhausting the source budget can yield partial results. Losing the job cannot.
+  const { signal: parent, deadline = AbortSignal.timeout(150_000), date = new Date(), cursors, onProgress } = options;
+  const signal = AbortSignal.any([parent, deadline]);
   const boards = boardsFor(criteria.boards, criteria.defaults, criteria.location);
-  const tasks: Array<() => Promise<BoardResult>> = [];
+  const tasks: Array<{ name: string; provider: string; run: () => Promise<BoardResult> }> = [];
   let next: Record<string, string> | undefined;
   for (const board of boards) {
     const key = 'board-' + fingerprint(board.endpoint);
     if (cursors && !Object.hasOwn(cursors, key)) continue;
-    tasks.push(async () => {
+    tasks.push({ name: board.name, provider: board.provider, run: async () => {
       const result = await (options.board ?? readBoard)({ ...board, cursor: cursors?.[key], country: criteria.country }, signal);
       if (result.nextCursor) next = { ...next, [key]: result.nextCursor };
       return result;
-    });
+    } });
   }
   const resumes = (pattern: RegExp) => !cursors || Object.keys(cursors).some(key => pattern.test(key));
-  if (criteria.useInfoJobs && resumes(/^ij\d+$/)) tasks.unshift(async () => {
+  if (criteria.useInfoJobs && resumes(/^ij\d+$/)) tasks.unshift({ name: 'InfoJobs', provider: 'InfoJobs', run: async () => {
     const result = await (options.infoJobs ?? searchInfoJobs)(criteria, signal, cursors);
     next = { ...next, ...result.cursors };
     return result;
-  });
-  if (criteria.useMap && resumes(/^\d+$/)) tasks.unshift(async () => {
+  } });
+  if (criteria.useMap && resumes(/^\d+$/)) tasks.unshift({ name: MAP_PROVIDER, provider: MAP_PROVIDER, run: async () => {
     const result = await (options.map ?? searchMap)(criteria, signal, date, cursors);
     next = { ...next, ...result.cursors };
     return result;
-  });
+  } });
   let done = 0;
   if (!tasks.length && cursors) throw new RadarError('RADAR_CONFLICT', 409);
   let saving = Promise.resolve();
   await onProgress?.(0, tasks.length);
-  const results = await parallel(tasks, 4, signal, async run => {
-    const result = await run();
+  const results = await parallel(tasks, 4, parent, async ({ name, provider, run }) => {
+    let result: BoardResult;
+    try {
+      signal.throwIfAborted();
+      result = await run();
+    } catch (error) {
+      parent.throwIfAborted();
+      if (error instanceof RadarError) throw error;
+      const state = deadline.aborted && error === deadline.reason ? 'timeout' : failureState(error);
+      result = { items: [], report: { name, provider, count: 0, state } };
+    }
+    parent.throwIfAborted();
     const count = ++done;
     if (count % 3 === 0 || count === tasks.length) {
       saving = saving.then(() => onProgress?.(count, tasks.length));
@@ -177,6 +191,7 @@ export async function scanOffers(criteria: RadarCriteria, options: ScanOptions) 
     }
     return result;
   });
+  parent.throwIfAborted();
   const cards = results.flatMap(result => result.items);
   // Later pages apply the company limit across all earlier pages after removing duplicates.
   const filters = cursors ? { ...criteria, perCompany: 0 } : criteria;

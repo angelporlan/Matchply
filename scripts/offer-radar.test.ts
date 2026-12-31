@@ -441,6 +441,42 @@ test('an ignored or blocked Workday facet does not relabel an unfiltered job as 
   }
 });
 
+test('slow sources leave time to publish successful boards and never start after the scan deadline', async () => {
+  const boards = Array.from({ length: 7 }, (_, i) => ({ name: 'Board ' + i, url: 'https://board' + i + '.example.test/jobs' }));
+  const criteria = parseCriteria({ defaults: false, boards });
+  const budget = new AbortController();
+  const progress: number[] = [];
+  const started: string[] = [];
+  const result = await scanOffers(criteria, { signal, date, deadline: budget.signal,
+    onProgress: async done => { progress.push(done); },
+    board: async ({ name, provider }, stop) => {
+      started.push(name);
+      if (name === 'Board 0') return { items: [card()], report: { name, provider, count: 1, state: 'ok' } };
+      if (name === 'Board 1') throw new PublicHttpError(403);
+      if (name === 'Board 3') budget.abort();
+      if (!stop.aborted) await new Promise(resolve => stop.addEventListener('abort', resolve, { once: true }));
+      throw stop.reason;
+    },
+  });
+  assert.deepEqual(started, boards.slice(0, 4).map(board => board.name));
+  assert.deepEqual(progress, [0, 3, 6, 7]);
+  assert.equal(result.items.length, 1);
+  assert.deepEqual(result.sources.map(source => source.state), ['ok', 'blocked', ...Array(5).fill('timeout')]);
+});
+
+test('cancellation and a lost progress lease invalidate the entire search even when a board responded', async () => {
+  const criteria = parseCriteria({ defaults: false, boards: [{ name: company, url: 'https://acme.example.test/jobs' }] });
+  const parent = new AbortController();
+  const success = { items: [card()], report: { name: company, provider: 'HTML', count: 1, state: 'ok' as const } };
+  await assert.rejects(scanOffers(criteria, { signal: parent.signal, date, board: async () => {
+    parent.abort(new Error('JOB_CANCELLED'));
+    return success;
+  } }), /JOB_CANCELLED/);
+  await assert.rejects(scanOffers(criteria, { signal, date, board: async () => success,
+    onProgress: async done => { if (done) throw new Error('RADAR_LEASE_LOST'); },
+  }), /RADAR_LEASE_LOST/);
+});
+
 test('direct board cursors resume at the next offset, preserve totals and ignore finished or reordered boards', async () => {
   const source = board('https://acme.wd1.myworkdayjobs.com/External');
   const secondary = board('https://jobs.example.test/jobs');
