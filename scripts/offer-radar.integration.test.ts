@@ -451,6 +451,24 @@ test('public job search, checks and admission are durable and private', { skip: 
       assert.equal(workdayKeys.has(discoveryIdentity(distinct)), false);
     });
 
+    await t.test('Spanish portal aliases reuse manually saved links including localized application forms', async () => {
+      const { existingOfferKeys, discoveryIdentity } = await import('@/lib/offer-import/identity');
+      const pairs = [
+        ['https://acme.jobs.personio.de/job/1234567/apply?language=es', 'https://acme.jobs.personio.de/job/1234567'],
+        ['https://acme.factorial.com/job_posting/engineer-1234567', 'https://acme.factorial.com/apply/engineer-1234567'],
+        ['https://www.tecnoempleo.com/old/rf-1234567', 'https://www.tecnoempleo.com/new/sql/rf-1234567'],
+      ];
+      const archived = await db.insert(jobOffers).values(pairs.map(([url]) => ({
+        userId: owner, title: 'Archived', company, url, status: 'archived:applied',
+      }))).returning({ id: jobOffers.id, url: jobOffers.url });
+      const otherTenant = 'https://other.jobs.personio.de/job/1234567';
+      const keys = await existingOfferKeys(owner, [...pairs.map(([, url]) => ({ url })), { url: otherTenant }]);
+      for (const [original, alias] of pairs) {
+        assert.equal(keys.get(discoveryIdentity(alias)), archived.find(row => row.url === original)!.id);
+      }
+      assert.equal(keys.has(discoveryIdentity(otherTenant)), false);
+    });
+
     await t.test('5,000 LinkedIn IDs still match localized manual captures and archives without a large regex', async () => {
       const { existingOfferKeys } = await import('@/lib/offer-import/identity');
       const links = Array.from({ length: 5000 }, (_, i) => ({ url: 'https://www.linkedin.com/jobs/view/' + (4100000000 + i) + '/' }));

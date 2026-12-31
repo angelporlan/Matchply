@@ -176,6 +176,26 @@ test('posting keys recognize supported alternate URLs without collapsing differe
   assert.notEqual(discoveryIdentity('https://jobs.elastic.co/jobs?gh_jid=1&gh_jid=2'), discoveryIdentity('https://jobs.elastic.co/jobs?gh_jid=1'));
 });
 
+test('Personio, Factorial and Tecnoempleo deduplicate equivalent Map and direct links only', () => {
+  for (const [direct, alias] of [
+    ['https://acme.jobs.personio.de/job/1234567', 'https://acme.jobs.personio.de/job/1234567/apply?language=es'],
+    ['https://acme.factorial.com/job_posting/engineer-1234567', 'https://acme.factorial.com/apply/engineer-1234567'],
+    ['https://www.tecnoempleo.com/qa/sql/rf-1234567', 'https://tecnoempleo.com/other/rf-1234567/'],
+  ]) {
+    const variant = alias.replace('1234567', '1234568');
+    const merged = shortlist([card({ url: alias, source: 'map' }), card({ url: direct }), card({ url: variant })],
+      parseCriteria({ role: 'software' }), date);
+    assert.deepEqual(merged.items.map(row => row.url).sort(), [direct, variant].sort());
+    assert.equal(merged.duplicates, 1);
+    assert.deepEqual(merged.overlap, new Set([listingKey(direct)]));
+    assert.equal(receiptLinks([direct, alias, variant].join('\n')).length, 2);
+    assert.notEqual(discoveryIdentity(alias + (alias.includes('?') ? '&' : '?') + 'id=4'), discoveryIdentity(direct));
+    if (alias.includes('acme')) assert.notEqual(discoveryIdentity(alias.replace('acme', 'other')), discoveryIdentity(direct));
+  }
+  const personio = 'https://acme.jobs.personio.de/job/1234567';
+  assert.notEqual(discoveryIdentity(personio + '?language=es&language=de'), discoveryIdentity(personio));
+});
+
 test('Workday locale and application URLs identify one posting, without merging sites or requisition variants', () => {
   const root = 'https://acme.wd1.myworkdayjobs.com';
   const path = '/External/job/Madrid/Engineer_R0155';

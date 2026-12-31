@@ -1,7 +1,7 @@
-import { hiBobTenant, isPhenomHost } from './hosted-boards';
+import { hiBobTenant, isFactorialHost, isPersonioHost, isPhenomHost } from './hosted-boards';
 
 type PostingRoute = { key: string; id: string; greenhouse?: string; oracleSite?: string; adpSite?: string;
-  workday?: { site: string; path: string } };
+  workday?: { site: string; path: string }; applicationPath?: string };
 
 /** Known alternate URL shapes for a single public posting. Keep the tenant and region in the key.
  * A Workable shortcode is also a standalone public permalink. Other unrecognised query strings
@@ -57,6 +57,18 @@ export function atsRoute(url: URL): PostingRoute | null {
   if ((host === 'www.infojobs.net' || host === 'infojobs.net') && only() &&
       (m = path.match(/\/of-i([a-f0-9]{24,64})$/i))) {
     return { key: 'infojobs.net/of-i' + m[1].toLowerCase(), id: m[1].toLowerCase() };
+  }
+  if ((host === 'www.tecnoempleo.com' || host === 'tecnoempleo.com') && only() &&
+    (m = path.match(/\/rf-([a-zA-Z0-9]{6,64})$/))) {
+    return { key: 'www.tecnoempleo.com/rf-' + m[1], id: m[1] };
+  }
+  if (isPersonioHost(host) && only('language') && searchParams.getAll('language').length <= 1 &&
+    (!searchParams.has('language') || /^[a-z]{2}(?:-[A-Z]{2})?$/.test(searchParams.get('language')!)) &&
+    (m = path.match(/^\/job\/(\d{1,20})(?:\/apply)?$/))) {
+    return { key: host + '/job/' + m[1], id: m[1], applicationPath: '/job/' + m[1] + '/apply' };
+  }
+  if (isFactorialHost(host) && only() && (m = path.match(/^\/(?:job_posting|apply)\/((?:[\w-]+-)?(\d{1,20}))$/))) {
+    return { key: host + '/job_posting/' + m[1], id: m[2], applicationPath: '/apply/' + m[1] };
   }
   if (/^[\w-]+\.applicantpro\.com$/.test(host) && only() && (m = path.match(/^\/jobs\/(\d+)(?:\.html)?$/))) {
     return { key: host + '/jobs/' + m[1], id: m[1] };

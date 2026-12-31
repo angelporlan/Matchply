@@ -69,7 +69,10 @@ export async function existingOfferKeys(userId: string, offers: { url: string }[
     const url = new URL(discoveryUrl(offer.url));
     const route = atsRoute(url);
     if (route) {
-      if (route.workday) workday.add(route.id);
+      if (route.applicationPath) {
+        paths.add(route.key);
+        paths.add(url.hostname + route.applicationPath);
+      } else if (route.workday) workday.add(route.id);
       else atsIds.add(route.id);
       if (route.key.startsWith('atoz.amazon/jobs/job/')) amazon.add(route.id);
       if (route.greenhouse === 'elastic') paths.add('jobs.elastic.co/jobs');
@@ -86,7 +89,7 @@ export async function existingOfferKeys(userId: string, offers: { url: string }[
     inArray(path, Array.from(paths)),
     // Imported/manual rows may predate canonical ATS identities or use a different localized slug.
     // These are only candidates. Compare the full tenant-aware identity again below.
-    atsIds.size ? inArray(sql`substring(${path} from '/(?:of-i)?([0-9A-Za-z]{6,64}|[a-fA-F0-9-]{36})(?:-[^/]*|/apply|/application)?$')`, Array.from(atsIds)) : undefined,
+    atsIds.size ? inArray(sql`substring(${path} from '/(?:of-i|rf-)?([0-9A-Za-z]{6,64}|[a-fA-F0-9-]{36})(?:-[^/]*|/apply|/application)?$')`, Array.from(atsIds)) : undefined,
     amazon.size ? inArray(sql`substring(${path} from '^amazon[.]jobs/(?:[A-Za-z-]+/)?jobs/([0-9]{6,12})(?:/[^/]+)?$')`, Array.from(amazon)) : undefined,
     workday.size ? inArray(sql`substring(${path} from '_([A-Za-z0-9-]{1,100})(?:/apply)?$')`, Array.from(workday)) : undefined,
     discovered.size ? and(eq(jobOffers.externalSource, 'offer_discovery'), inArray(jobOffers.externalId, Array.from(discovered))) : undefined,

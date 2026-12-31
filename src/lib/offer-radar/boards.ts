@@ -1,5 +1,5 @@
 import { assertPublicWebUrl } from '@/lib/offer-import/public-page';
-import { hiBobTenant, isPhenomHost } from '@/lib/offer-import/hosted-boards';
+import { hiBobTenant, isFactorialHost, isPersonioHost, isPhenomHost } from '@/lib/offer-import/hosted-boards';
 import { normalizeCompanyName } from '@/lib/company-name';
 import { RadarError, sourcesForCountry, type BoardInput, type SourceLabel } from './types';
 import { TECNO_RSS, tecnoFeed } from './tecnoempleo';
@@ -83,12 +83,12 @@ export function parseBoard(input: BoardInput): Board {
     if (/^[\w-]+\.pinpointhq\.com$/.test(host)) return board('Pinpoint', origin + '/postings.json');
     if (/^[\w-]+\.taleez\.com$/.test(host)) return board('Taleez', origin + '/api/careez');
     if (/^[\w-]+\.varbi\.com$/.test(host)) return board('Varbi', origin + '/');
-    if (/^[\w-]+\.jobs\.personio\.(?:de|com)$/.test(host)) return board('Personio', origin + '/xml?language=en');
+    if (isPersonioHost(host)) return board('Personio', origin + '/xml?language=en');
     if (/^[\w-]+\.recruitee\.com$/.test(host)) return board('Recruitee', origin + '/api/offers/');
     if (/^[\w-]+\.teamtailor\.com$/.test(host) || slug === 'jobs.rss') return board('Teamtailor', origin + '/jobs.rss');
     if (/^[\w-]+\.bamboohr\.com$/.test(host)) return board('BambooHR', origin + '/careers/list');
     if (/^[\w-]+\.hire\.trakstar\.com$/.test(host)) return board('Trakstar', origin + '/jobs');
-    if (/^[\w-]+\.factorial(?:hr)?\.(?:com|es|pt|fr|it|de|co\.uk|com\.br)$/.test(host)) {
+    if (isFactorialHost(host)) {
       return board('Factorial', origin.replace(/\.factorialhr\.com$/, '.factorial.com') + '/');
     }
     if (host === 'careers.prosegur.com' || host.endsWith('.viterbit.site')) return board('Viterbit', origin + '/');
