@@ -246,6 +246,16 @@ test('public job search, checks and admission are durable and private', { skip: 
     await t.test('a 5,000-result search keeps bounded responses, distinct unchecked and unknown views, and stable pages', async () => {
       const input = search();
       const items = Array.from({ length: 5000 }, (_, i) => card('large-' + i, 'Developer ' + i));
+      const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+      items[0].closingDate = day(-1);
+      items[1].closingDate = day(7);
+      items[2].closingDate = day(6);
+      items[4999].closingDate = day(0);
+      items[4999].annualMaxEur = 115_000;
+      items[4998].annualMaxEur = 90_000;
+      items[4997].annualMaxEur = 90_000;
+      items[4997].publishedAt = day(-2);
+      items[4998].publishedAt = day(-1);
       const result = await run(input, makeScan(items));
       const id = (await enqueueRadar(owner, input)).id;
       assert.equal(result.results, 5000);
@@ -263,6 +273,16 @@ test('public job search, checks and admission are durable and private', { skip: 
       assert.equal(pending.nextChecks?.length, 100);
       assert.equal(pending.items[0].title, 'Developer 12');
       assert.ok(JSON.stringify(pending).length < 30000);
+      const closing = await screen('view=closing');
+      assert.deepEqual(closing.items.map(card => card.title), ['Developer 4999', 'Developer 2']);
+      const byPay = await screen('view=unchecked&sort=salary');
+      assert.deepEqual(byPay.items.slice(0, 4).map(row => row.title), ['Developer 4999', 'Developer 4997', 'Developer 4998', 'Developer 12']);
+      assert.deepEqual(byPay.nextChecks?.slice(0, 25), byPay.items.map(row => row.id));
+      const next = await screen('view=unchecked&sort=salary&page=2');
+      assert.deepEqual(byPay.nextChecks?.slice(25, 50), next.items.map(row => row.id));
+      assert.equal((await screen('sort=newest')).items[0].title, 'Developer 4998');
+      assert.equal((await screen('sort=verified')).items[0].check?.status, 'active');
+      await assert.rejects(screen('sort=invalid'), /RADAR_INVALID/);
       assert.equal((await screen('view=unchecked&query=Developer%204999')).nextChecks?.length, 1);
       const completed = await run(task('verify', { ids: pending.nextChecks! }), scan, async () => inspect(null));
       assert.equal(completed.unknown, 100);

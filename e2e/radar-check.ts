@@ -49,7 +49,9 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
       const card = { title: 'Engineer ' + i, company: 'Company ' + i, url: 'https://jobs.example.test/' + id,
-        location: 'Madrid', countries: ['ES'], workplace: 'hybrid', contract: 'full_time', salary: '45 000 EUR / año', provider: 'HTML', source: 'direct' };
+        location: 'Madrid', countries: ['ES'], workplace: 'hybrid', contract: 'full_time', provider: 'HTML', source: 'direct',
+        salary: (45 + i) + ' 000 EUR / año', annualMaxEur: (45 + i) * 1000,
+        closingDate: i === 1 ? new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) : null };
       await client.query('insert into radar_item (id, "userId", identity, signature, card) values ($1,$2,$3,$3,$4)', [id, owner, card.url, card]);
       await client.query('insert into radar_result ("seriesId", "itemId", position, fresh, repost) values ($1,$2,$3,true,false)', [jobId, id, i + 1]);
     }
@@ -106,6 +108,20 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
     await page.getByRole('button', { name: /Quitar fuente 1|Remove source 1/ }).click();
     await page.getByRole('button', { name: /Quitar de guardadas Directory check|Unpin Directory check/ }).click();
     await expect(pinned).not.toBeVisible();
+    const view = page.getByRole('combobox', { name: /^(Vista|View)$/ });
+    const sort = page.getByRole('combobox', { name: /Ordenar por|Sort by/ });
+    const titles = page.getByRole('heading', { name: /^Engineer \d/ });
+    await view.selectOption('closing');
+    await expect(titles).toHaveCount(1);
+    await expect(titles.first()).toContainText('Engineer 1');
+    await expect(sort).toHaveValue('closing');
+    await view.selectOption('available');
+    await expect(titles).toHaveCount(3);
+    await sort.selectOption('salary');
+    await expect(titles.first()).toContainText('Engineer 2');
+    await expect(page.getByText(/máximo anual publicado|highest annual amount/)).toBeVisible();
+    await sort.selectOption('position');
+    await expect(titles.first()).toContainText('Engineer 0');
     const inspected: string[] = [];
     // Real HTML, data, auth and saved searches. Only external posting reads are synthetic.
     await page.route('**/api/offers/radar', async route => {

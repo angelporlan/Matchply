@@ -11,8 +11,8 @@ import { onlyKeys, parseCriteria, parseId, parseIds, parseTask } from './criteri
 import { titleMatches } from './filter';
 import { employerBoards } from './directory';
 import {
-  MAX_CHECK, PAGE_SIZE, RADAR_JOB, RadarError, VIEWS, type LiveCheck, type RadarHistory,
-  type RadarJobView, type RadarPage, type RadarPayload, type RadarView, type StoredProgress,
+  MAX_CHECK, PAGE_SIZE, RADAR_JOB, RadarError, SORTS, VIEWS, type LiveCheck, type RadarHistory,
+  type RadarJobView, type RadarPage, type RadarPayload, type RadarSort, type RadarView, type StoredProgress,
 } from './types';
 
 const jobColumns = {
@@ -65,9 +65,10 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
   const { seriesId = job.id, results = 0, added = 0 } = (job.result ?? {}) as StoredProgress;
   const page = Number(params.get('page') ?? 1);
   const view = (params.get('view') ?? 'available') as RadarView;
+  const sort = (params.get('sort') ?? (view === 'closing' ? 'closing' : 'position')) as RadarSort;
   const query = params.get('query')?.trim() || '';
   const provider = params.get('provider') || '';
-  if (!['search', 'import'].includes((job.payload as RadarPayload).action) || !VIEWS.includes(view) ||
+  if (!['search', 'import'].includes((job.payload as RadarPayload).action) || !VIEWS.includes(view) || !SORTS.includes(sort) ||
       !Number.isSafeInteger(page) || page < 1 || page > 1000 || query.length > 120 || provider.length > 80) throw new RadarError('RADAR_INVALID');
   const publicJob = jobView(job);
   // Keep the original URL list private, including on errors. Only the owner's
@@ -80,6 +81,21 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
     }) : undefined;
   if (!results || job.status !== 'completed') return { items: [], total: 0, page, unfiltered: 0, providers: [], job: publicJob, importIssues };
   const membership = eq(radarItems.id, radarResults.itemId);
+  const now = Date.now();
+  const utcDay = (offset: number) => new Date(now + offset * 86_400_000).toISOString().slice(0, 10);
+  const closing = sql`${radarItems.card}->>'closingDate'`;
+  const sortKeys: Record<RadarSort, SQL> = {
+    position: sql`null::text`,
+    newest: sql`${radarItems.card}->>'publishedAt'`,
+    closing: sql`case when ${closing} >= ${utcDay(0)} then ${closing} end`,
+    salary: sql`case when jsonb_typeof(${radarItems.card}->'annualMaxEur') = 'number'
+      then (${radarItems.card}->>'annualMaxEur')::numeric end`,
+    verified: sql`case when ${radarItems.checkStatus} = 'active' then ${radarItems.checkedAt} end`,
+  };
+  // Nulls are listings without evidence. Break every tie using the series order
+  // so later pages and "check the next 100" follow the same stable sequence.
+  const order = sort === 'position' ? sql`position` :
+    sort === 'closing' ? sql`sort_key asc nulls last, position` : sql`sort_key desc nulls last, position`;
   const filters: (SQL | undefined)[] = [];
   if (view === 'hidden') filters.push(isNotNull(radarItems.dismissedAt));
   else if (view === 'saved') filters.push(isNotNull(radarItems.offerId));
@@ -89,6 +105,7 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
     else if (['active', 'unknown', 'expired'].includes(view)) filters.push(isNotNull(radarItems.checkedAt), eq(radarItems.checkStatus, view));
     else filters.push(ne(radarItems.checkStatus, 'expired'));
     if (view === 'new') filters.push(eq(radarResults.fresh, true));
+    if (view === 'closing') filters.push(sql`${closing} >= ${utcDay(0)} and ${closing} < ${utcDay(7)}`);
     if (view === 'reposts') filters.push(eq(radarResults.repost, true));
     if (view === 'added') filters.push(sql`${radarResults.position} > ${results - added}`);
   }
@@ -101,17 +118,17 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
     with members as materialized (
       select ${radarResults.position}, ${radarResults.fresh}, ${radarResults.repost}, ${radarItems.id},
         ${radarItems.userId} = ${userId}::uuid as owned, ${radarItems.card}->>'provider' as provider,
-        (${and(...filters) ?? sql`true`}) as visible
+        ${sortKeys[sort]} as sort_key, (${and(...filters) ?? sql`true`}) as visible
       from ${radarResults} join ${radarItems} on ${membership}
       where ${radarResults.seriesId} = ${seriesId}::uuid and ${radarResults.position} <= ${results}
     ), matching as materialized (
-      select position, id, fresh, repost from members where owned and visible
+      select position, id, fresh, repost, sort_key from members where owned and visible
     )
     select (select count(*)::int from matching) as total,
       array(select distinct provider from members where owned order by provider) as providers,
-      (select jsonb_agg(entry order by entry.position) from
-        (select * from matching order by position limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}) entry) as entries,
-      ${view === 'unchecked' ? sql`array(select id from matching order by position limit ${MAX_CHECK})` : sql`null`} as pending
+      (select jsonb_agg(entry order by ${order}) from
+        (select * from matching order by ${order} limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}) entry) as entries,
+      ${view === 'unchecked' ? sql`array(select id from matching order by ${order} limit ${MAX_CHECK})` : sql`null`} as pending
   `);
   const { entries, providers, total, pending } = snapshot.rows[0] as {
     entries: { id: string; fresh: boolean; repost: boolean }[] | null; total: number; providers: string[]; pending: string[] | null;

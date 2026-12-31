@@ -140,8 +140,10 @@ export type RadarHistory = {
   active: RadarJobView | null;
   allowance: { remaining: number; limit: number; unlimited?: boolean };
 };
-export const VIEWS = ['available', 'new', 'added', 'reposts', 'unchecked', 'active', 'unknown', 'expired', 'saved', 'hidden', 'all'] as const;
+export const VIEWS = ['available', 'new', 'added', 'closing', 'reposts', 'unchecked', 'active', 'unknown', 'expired', 'saved', 'hidden', 'all'] as const;
 export type RadarView = typeof VIEWS[number];
+export const SORTS = ['position', 'newest', 'closing', 'salary', 'verified'] as const;
+export type RadarSort = typeof SORTS[number];
 export type RadarPage = {
   items: RadarRow[];
   importIssues?: Array<{ position: number; check: LiveCheck; linkedInUrl?: string }>;

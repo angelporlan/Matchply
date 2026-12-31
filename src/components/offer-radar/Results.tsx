@@ -4,16 +4,16 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Columns2, Eye, EyeOff, Link2, MapPin, Plus, RotateCw, Search, X } from 'lucide-react';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
-import { MAP_URL, MAX_CHECK, MAX_RESULTS, MAX_SAVE, PAGE_SIZE, VIEWS,
-  type RadarHistory, type RadarJobView, type RadarPage, type RadarRow, type RadarView, type SourceReport } from '@/lib/offer-radar/types';
+import { MAP_URL, MAX_CHECK, MAX_RESULTS, MAX_SAVE, PAGE_SIZE, SORTS, VIEWS,
+  type RadarHistory, type RadarJobView, type RadarPage, type RadarRow, type RadarSort, type RadarView, type SourceReport } from '@/lib/offer-radar/types';
 import { checkBox, displayDate, field, jobLabel, label } from './client';
 import { CheckBadge } from './LinkCheck';
 import OfferPreview from './OfferPreview';
 import CompareOffers from './CompareOffers';
 import { contracts, workplaces } from './SearchForm';
 
-export type ResultFilter = { view: RadarView; query: string; provider: string; page: number };
-export const initialFilter: ResultFilter = { view: 'available', query: '', provider: '', page: 1 };
+export type ResultFilter = { view: RadarView; sort: RadarSort; query: string; provider: string; page: number };
+export const initialFilter: ResultFilter = { view: 'available', sort: 'position', query: '', provider: '', page: 1 };
 type Action = 'verify' | 'save' | 'hide' | 'restore';
 type Props = {
   data: RadarPage; filters: ResultFilter; loading: boolean; busy: boolean;
@@ -23,9 +23,15 @@ type Props = {
 const views: Record<RadarView, [string, string]> = {
   available: ['Por revisar', 'To review'], new: ['Nuevas', 'New'], active: ['Abiertas', 'Open'],
   added: ['Última ampliación', 'Latest batch'], reposts: ['Posibles republicaciones', 'Possible reposts'],
+  closing: ['Cierran en 7 días', 'Closing within 7 days'],
   unchecked: ['Sin comprobar', 'Unchecked'],
   unknown: ['Sin confirmar', 'Unconfirmed'], expired: ['Cerradas', 'Closed'],
   saved: ['En tu tablero', 'On your board'], hidden: ['Ocultas', 'Hidden'], all: ['Todas', 'All'],
+};
+const sorts: Record<RadarSort, [string, string]> = {
+  position: ['Orden inicial', 'Original order'], newest: ['Publicación reciente', 'Newest postings'],
+  closing: ['Cierre más próximo', 'Closing soonest'], salary: ['Mayor salario anual (€)', 'Highest annual pay (€)'],
+  verified: ['Apertura verificada', 'Recently verified open'],
 };
 const sourceLabels: Record<SourceReport['state'], [string, string]> = {
   more: ['Hay más resultados', 'More results available'],
@@ -209,29 +215,40 @@ export default function Results({ data, filters, busy, loading, onFilter, run, o
           </li>)}
         </ul>
       </details>}
-      <form className="grid min-w-0 items-end gap-3 border-y border-subtle py-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_2fr]" onSubmit={event => {
+      <form className="grid min-w-0 items-end gap-3 border-y border-subtle py-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_1.5fr]" onSubmit={event => {
         event.preventDefault(); filter({ query: query.trim() });
       }}>
         <label className={label}>{es ? 'Vista' : 'View'}
-          <select className={field} value={filters.view} disabled={loading} onChange={event => filter({ view: event.target.value as RadarView })}>
+          <select className={field} value={filters.view} disabled={disabled} onChange={event => {
+            const view = event.target.value as RadarView;
+            filter({ view, ...(view === 'closing' && { sort: 'closing' }) });
+          }}>
             {VIEWS.filter(view => view !== 'added' || !!data.job.progress.added).map(view =>
               <option key={view} value={view}>{views[view][es ? 0 : 1]}</option>)}
           </select>
         </label>
         <label className={label}>{es ? 'Portal' : 'Job site'}
-          <select className={field} value={filters.provider} disabled={loading} onChange={event => filter({ provider: event.target.value })}>
+          <select className={field} value={filters.provider} disabled={disabled} onChange={event => filter({ provider: event.target.value })}>
             <option value="">{es ? 'Todos' : 'All'}</option>
             {data.providers.map(name => <option key={name}>{name}</option>)}
           </select>
         </label>
-        <div className="flex min-w-0 items-end gap-2 sm:col-span-2 xl:col-span-1">
+        <label className={label}>{es ? 'Ordenar por' : 'Sort by'}
+          <select className={field} value={filters.sort} disabled={disabled} onChange={event => filter({ sort: event.target.value as RadarSort })}>
+            {SORTS.map(sort => <option key={sort} value={sort}>{sorts[sort][es ? 0 : 1]}</option>)}
+          </select>
+        </label>
+        <div className="flex min-w-0 items-end gap-2">
           <label className={label + ' flex-1'}>{es ? 'Dentro de los resultados' : 'Within results'}
             <input className={field} type="search" maxLength={120} value={query} onChange={event => setQuery(event.target.value)}
               placeholder={es ? 'Puesto, empresa o lugar' : 'Job, company or location'} />
           </label>
-          <Button type="submit" className="min-w-11 px-3" variant="secondary" disabled={loading} aria-label={es ? 'Filtrar resultados' : 'Filter results'}><Search aria-hidden="true" className={icon} /></Button>
+          <Button type="submit" className="min-w-11 px-3" variant="secondary" disabled={disabled} aria-label={es ? 'Filtrar resultados' : 'Filter results'}><Search aria-hidden="true" className={icon} /></Button>
         </div>
       </form>
+      {filters.sort === 'salary' && <p className="mt-3 text-xs leading-5 text-text-muted">{es
+        ? 'Se usa el máximo anual publicado en euros. Las ofertas sin una cifra comparable aparecen al final.'
+        : 'Sorted by the highest annual amount listed in euros. Jobs without comparable pay appear last.'}</p>}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
         <span role="status" className="text-sm font-semibold tabular-nums">
           {loading ? (es ? 'Actualizando…' : 'Updating…') : es ? `${data.total} en esta vista` : `${data.total} in this view`}
