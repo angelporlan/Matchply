@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { downloadAdpJobs, downloadBoardFeed, downloadWorkdayPage } from '@/lib/offer-import/public-page';
 import { boardsFor, STARTER_SOURCES, type Board } from './boards';
 import { parseFeed } from './feeds';
@@ -7,15 +8,27 @@ import { searchInfoJobs } from './infojobs';
 import { searchJoppy } from './joppy';
 import { searchMap } from './map';
 import { failureState, paced, parallel } from './net';
-import type { RadarCard, RadarCriteria, SourceReport } from './types';
+import { RadarError, type RadarCard, type RadarCriteria, type SourceReport } from './types';
 
-export type BoardResult = { items: RadarCard[]; report: SourceReport };
+export type BoardResult = { items: RadarCard[]; report: SourceReport; nextCursor?: string };
 const publicCache = new Map<string, { until: number; data: BoardResult }>();
+const fingerprint = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 24);
+const MAX_BOARD_PAGES = 100;
 
-export async function readBoard(board: Board, signal: AbortSignal, read = downloadBoardFeed, workday = downloadWorkdayPage, adp = downloadAdpJobs): Promise<BoardResult> {
+// A resume point contains no URL or arbitrary query string. Rebuild each request
+// using the same board parser as the first page, even after a worker upgrade.
+function resumePoint(cursor?: string) {
+  if (!cursor) return { page: 0, row: 0, total: 0, seen: 0, last: '' };
+  const found = cursor.match(/^(\d{1,2}):(\d{1,6}):(\d{1,9}):(\d{1,7}):([a-f0-9]{24})$/);
+  if (!found || !Number(found[1])) throw new RadarError('RADAR_CONFLICT', 409);
+  return { page: Number(found[1]), row: Number(found[2]), total: Number(found[3]), seen: Number(found[4]), last: found[5] };
+}
+
+export async function readBoard(board: Board & { cursor?: string }, signal: AbortSignal, read = downloadBoardFeed, workday = downloadWorkdayPage, adp = downloadAdpJobs): Promise<BoardResult> {
   const { endpoint, name, provider } = board;
+  const position = resumePoint(board.cursor);
   const host = new URL(endpoint).hostname;
-  const share = read === downloadBoardFeed && workday === downloadWorkdayPage && adp === downloadAdpJobs &&
+  const share = !board.cursor && read === downloadBoardFeed && workday === downloadWorkdayPage && adp === downloadAdpJobs &&
     STARTER_SOURCES.some(source => source.name === name && new URL(source.url).href === board.url);
   const cached = share && publicCache.get(endpoint);
   if (cached && cached.until > Date.now()) return cached.data;
@@ -26,13 +39,17 @@ export async function readBoard(board: Board, signal: AbortSignal, read = downlo
   }
   const items: RadarCard[] = [];
   const report: SourceReport = { name, provider, count: 0, state: 'ok' };
+  if (position.total) report.total = position.total;
   const pageSize = provider === 'Workday' ? 20 : ['ADP-MyJobs', 'OracleCloud'].includes(provider) ? 50 : 100;
   const maxPages = provider === 'Workday' ? 8 : 5;
-  let startRow = 0;
+  let startRow = position.row;
+  let nextCursor: string | undefined;
+  const previous = new Set([position.last]);
+  const end = Math.min(position.page + maxPages, MAX_BOARD_PAGES);
   try {
     const org = provider === 'ADP-MyJobs' ? adpOrganization((await paced(host, signal, () => read(endpoint, signal))).html,
       new URL(board.url).pathname.split('/')[1]).org : undefined;
-    for (let page = 0; page < maxPages; page++) {
+    for (let page = position.page; page < end; page++) {
       const offset = pageSize * page;
       const target = provider === 'SmartRecruiters' ? `${endpoint}?limit=100&offset=${offset}&status=PUBLIC`
         : provider === 'Amazon Jobs' ? `${endpoint}&offset=${offset}`
@@ -55,25 +72,34 @@ export async function readBoard(board: Board, signal: AbortSignal, read = downlo
       const feed = parseFeed(board, response.html, page + 1);
       report.provider = feed.provider;
       // Some Workday tenants only report the real total for offset zero.
-      if (feed.total !== undefined) report.total = Math.max(report.total ?? 0, feed.total);
+      if (feed.total !== undefined && feed.total < 1_000_000_000) report.total = Math.max(report.total ?? 0, feed.total);
+      const signature = fingerprint(feed.items.map(item => item.url).join('\n'));
+      if (previous.has(signature)) { report.state = 'partial'; break; }
+      previous.add(signature);
       items.push(...feed.items);
       const apiPages = ['SmartRecruiters', 'Workday', 'ADP-MyJobs', 'OracleCloud', 'Amazon Jobs'].includes(provider) && (report.total ?? 0) > offset + pageSize;
       const nextRow = feed.offsets?.filter(n => n > startRow && n <= startRow + 500).sort((a, b) => a - b)[0];
       const htmlPages = (feed.provider === 'Bizneo' && feed.next && new URL(endpoint).pathname === '/jobs') || !!nextRow;
       if (nextRow) startRow = nextRow;
       if ((!apiPages && !htmlPages) || !feed.items.length) {
-        if ((report.total ?? 0) > items.length || feed.next && !htmlPages) report.state = 'partial';
+        if ((report.total ?? 0) > position.seen + items.length || feed.next && !htmlPages) report.state = 'partial';
         break;
       }
-      if (page + 1 === maxPages) report.state = 'partial';
+      if (page + 1 === end) {
+        if (end === MAX_BOARD_PAGES) report.state = 'partial';
+        else {
+          report.state = 'more';
+          nextCursor = [end, startRow, report.total ?? 0, position.seen + items.length, signature].join(':');
+        }
+      }
     }
   } catch (error) {
     signal.throwIfAborted();
     report.state = items.length ? 'partial' : failureState(error);
   }
   report.count = items.length;
-  const data = { items, report };
-  if (share && items.length && report.state === 'ok') publicCache.set(endpoint, { until: Date.now() + 5 * 60_000, data });
+  const data = { items, report, ...(nextCursor && { nextCursor }) };
+  if (share && items.length && (report.state === 'ok' || report.state === 'more')) publicCache.set(endpoint, { until: Date.now() + 5 * 60_000, data });
   return data;
 }
 
@@ -89,9 +115,18 @@ export type ScanOptions = {
 
 export async function scanOffers(criteria: RadarCriteria, options: ScanOptions) {
   const { signal, date = new Date(), cursors, onProgress } = options;
-  const boards = cursors ? [] : boardsFor(criteria.boards, criteria.defaults, criteria.location);
-  const tasks: Array<() => Promise<BoardResult>> = boards.map(board => () => (options.board ?? readBoard)(board, signal));
+  const boards = boardsFor(criteria.boards, criteria.defaults, criteria.location);
+  const tasks: Array<() => Promise<BoardResult>> = [];
   let next: Record<string, string> | undefined;
+  for (const board of boards) {
+    const key = 'board-' + fingerprint(board.endpoint);
+    if (cursors && !Object.hasOwn(cursors, key)) continue;
+    tasks.push(async () => {
+      const result = await (options.board ?? readBoard)({ ...board, cursor: cursors?.[key] }, signal);
+      if (result.nextCursor) next = { ...next, [key]: result.nextCursor };
+      return result;
+    });
+  }
   const resumes = (pattern: RegExp) => !cursors || Object.keys(cursors).some(key => pattern.test(key));
   if (criteria.useInfoJobs && resumes(/^ij\d+$/)) tasks.unshift(async () => {
     const result = await (options.infoJobs ?? searchInfoJobs)(criteria, signal, cursors);
@@ -104,6 +139,7 @@ export async function scanOffers(criteria: RadarCriteria, options: ScanOptions) 
     return result;
   });
   let done = 0;
+  if (!tasks.length && cursors) throw new RadarError('RADAR_CONFLICT', 409);
   let saving = Promise.resolve();
   await onProgress?.(0, tasks.length);
   const results = await parallel(tasks, 4, signal, async run => {

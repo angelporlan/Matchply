@@ -66,7 +66,7 @@ async function main() {
   const problems = sources.filter(r => !['ok', 'more'].includes(r.state)).map(({ name, state }) => ({ name, state }));
   const summary = {
     asOf: date.toISOString(), elapsedMs: Date.now() - date.getTime(), country: criteria.country, role: criteria.role,
-    directSources: sources.filter(s => s.provider !== 'career-ops Map').length,
+    directSources: new Set(sources.filter(s => s.provider !== 'career-ops Map').map(s => s.name)).size,
     problems, morePages: Boolean(Object.keys(cursors ?? {}).length), mapPages: values.map ? pages : undefined,
     fetched: { direct: direct.length, map: catalog.length },
     strictTitle: compare(false), withMapSuggestions: values.map ? compare(true) : undefined,

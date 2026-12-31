@@ -209,10 +209,10 @@ test('public job search, checks and admission are durable and private', { skip: 
       assert.equal((await getUsageAllowance(owner, 'discovery')).used, limit);
     });
 
-    await t.test('continuation requires the original user and filters and hides the provider cursor', async () => {
-      const criteria = { role: 'frontend', useMap: true };
+    await t.test('direct continuation requires the original user and filters and hides the provider cursor', async () => {
+      const criteria = { role: 'frontend' };
       const request = task('search', { criteria });
-      await run(request, async (...args) => ({ ...await scan(...args), cursors: { '0': 'private-cursor' } }));
+      await run(request, async (...args) => ({ ...await scan(...args), cursors: { 'board-test': 'private-cursor' } }));
       const previous = await enqueueRadar(owner, request);
       assert.equal(previous.progress.hasMore, true);
       assert.doesNotMatch(JSON.stringify(previous), /private-cursor/);
@@ -220,7 +220,7 @@ test('public job search, checks and admission are durable and private', { skip: 
       await assert.rejects(enqueueRadar(other, next), /RADAR_CONFLICT/);
       await assert.rejects(enqueueRadar(owner, { ...next, criteria: { ...criteria, role: 'backend' } }), /RADAR_CONFLICT/);
       const appended = await run(next, async (criteria, options) => {
-        assert.equal(options.cursors?.[0], 'private-cursor');
+        assert.equal(options.cursors?.['board-test'], 'private-cursor');
         return makeScan([first, card('last')])(criteria, options);
       });
       assert.equal(appended.results, 5); assert.equal(appended.added, 1); assert.equal(appended.duplicates, 1);

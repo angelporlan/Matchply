@@ -86,7 +86,6 @@ export function parseTask(input: unknown): RadarPayload {
   if (action === 'search') {
     onlyKeys(input, ['action', 'requestId', 'criteria', 'continueFrom']);
     const criteria = parseCriteria(input.criteria);
-    if (input.continueFrom !== undefined && !criteria.useMap && !criteria.useInfoJobs) throw new RadarError('RADAR_INVALID');
     return { action, requestId, criteria, ...(input.continueFrom !== undefined && { continueFrom: parseId(input.continueFrom) }) };
   }
   if (action === 'import') {

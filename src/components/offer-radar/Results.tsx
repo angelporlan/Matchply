@@ -77,6 +77,7 @@ function SourceSummary({ job }: { job: RadarJobView }) {
           </span>
           <span className={`shrink-0 text-right text-xs leading-5 ${['ok', 'more'].includes(source.state) ? 'text-text-muted' : 'text-warning-text'}`}>
             {sourceLabels[source.state][es ? 0 : 1]} · {source.count}
+            {source.total !== undefined && source.total > source.count && (es ? ` de ${source.total}` : ` of ${source.total}`)}
           </span>
         </li>)}
       </ul>

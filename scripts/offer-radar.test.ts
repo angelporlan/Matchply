@@ -73,7 +73,7 @@ test('only explicit public search fields are accepted and a real source is requi
     assert.throws(() => parseCriteria(data), /RADAR_/);
   }
   assert.throws(() => parseTask({ action: 'save', requestId: randomUUID(), ids: Array(11).fill(randomUUID()) }), /RADAR_LIMIT/);
-  assert.throws(() => parseTask({ action: 'search', requestId: randomUUID(), criteria: {}, continueFrom: randomUUID() }), /RADAR_INVALID/);
+  assert.throws(() => parseTask({ action: 'search', requestId: randomUUID(), criteria: {}, continueFrom: 'not-an-id' }), /RADAR_INVALID/);
   assert.throws(() => parseTask(null), /RADAR_INVALID/);
 });
 
@@ -380,6 +380,50 @@ test('Workday preserves the total when subsequent pages report zero', async () =
   assert.deepEqual(offsets, [0, 20, 40]);
   assert.equal(data.report.total, 41);
   assert.equal(data.report.state, 'ok');
+});
+
+test('direct board cursors resume at the next offset, preserve totals and ignore finished or reordered boards', async () => {
+  const source = board('https://acme.wd1.myworkdayjobs.com/External');
+  const secondary = board('https://jobs.example.test/jobs');
+  const criteria = parseCriteria({ defaults: false, boards: [source, secondary].map(({ name, url }) => ({ name, url })) });
+  const offsets: number[] = [];
+  let otherCalls = 0;
+  const read: typeof readBoard = async (item, stop) => {
+    if (item.endpoint !== source.endpoint) {
+      otherCalls++;
+      return { items: [], report: { name: 'other', provider: 'HTML', count: 0, state: 'ok' } };
+    }
+    return readBoard(item, stop, undefined, async (_, offset) => {
+      offsets.push(offset);
+      return page(JSON.stringify({ total: offset ? 0 : 161, jobPostings: Array.from({ length: Math.min(20, 161 - offset) },
+        (_, n) => ({ title: 'Engineer', externalPath: '/job/Engineer_R0155' + (offset + n) })) }));
+    });
+  };
+  const first = await scanOffers(criteria, { signal, date, board: read });
+  assert.equal(first.items.length, 160);
+  assert.equal(first.sources[0].state, 'more');
+  assert.equal(Object.keys(first.cursors!).length, 1);
+  assert.doesNotMatch(JSON.stringify(first.cursors), /acme|https/);
+  const more = await scanOffers({ ...criteria, boards: [...criteria.boards].reverse() }, { signal, date, board: read, cursors: first.cursors });
+  assert.deepEqual(offsets, [0,20,40,60,80,100,120,140,160]);
+  assert.equal(otherCalls, 1);
+  assert.equal(more.items.length, 1);
+  assert.equal(more.sources[0].state, 'ok');
+  assert.equal(more.sources[0].total, 161);
+  assert.equal(more.cursors, undefined);
+  await assert.rejects(readBoard({ ...source, cursor: 'https://other.example.test' }, signal), /RADAR_CONFLICT/);
+});
+
+test('repeating the same page stops without generating another cursor or double-counting rows', async () => {
+  let hits = 0;
+  const result = await readBoard(board('https://careers.smartrecruiters.com/repeat'), signal, async () => {
+    hits++;
+    return page('{"totalFound":5000,"content":[{"id":"123456","name":"Dev"}]}');
+  });
+  assert.equal(hits, 2);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.report.state, 'partial');
+  assert.equal(result.nextCursor, undefined);
 });
 
 test('preview quotes explicit work requirements and never converts a location or benefit into an eligibility claim', () => {
