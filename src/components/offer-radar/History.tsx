@@ -12,12 +12,13 @@ type Props = {
   busy: boolean;
   onLoad: (criteria: RadarCriteria) => void;
   onOpen: (job: RadarJobView) => void;
+  onPage: (page: number) => void;
   onRemove: (id: string) => void;
 };
 const icon = 'h-4 w-4 shrink-0 stroke-[1.75]';
 const item = 'inline-flex min-w-0 min-h-11 flex-1 items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60';
 
-export default function History({ history, current, busy, onOpen, onLoad, onRemove }: Props) {
+export default function History({ history, current, busy, onOpen, onLoad, onRemove, onPage }: Props) {
   const es = useLanguage().language === 'es';
   return <aside className="min-w-0 space-y-4 rounded-xl border border-subtle bg-surface p-4 shadow-sm sm:p-5">
     <section>
@@ -45,7 +46,7 @@ export default function History({ history, current, busy, onOpen, onLoad, onRemo
       {!history.recent.length && <p className="mt-2 text-sm leading-6 text-text-muted">
         {es ? 'Aquí podrás recuperar los resultados de tus últimas búsquedas.' : 'Your recent search results will appear here.'}
       </p>}
-      <ul className="-mx-1 mt-1 max-h-56 space-y-1 overflow-y-auto p-1">
+      <ul key={history.page} className="-mx-1 mt-1 max-h-56 space-y-1 overflow-y-auto p-1">
         {history.recent.map(job => <li key={job.id} className="flex min-w-0">
           <button type="button" className={item + (current === job.id ? ' bg-surface-muted' : '')} onClick={() => onOpen(job)} disabled={busy}
             aria-current={current === job.id ? 'true' : undefined}>
@@ -61,6 +62,14 @@ export default function History({ history, current, busy, onOpen, onLoad, onRemo
           </button>
         </li>)}
       </ul>
+      {(history.page > 1 || history.hasNextPage) && <nav aria-label={es ? 'Páginas del historial' : 'Search history pages'}
+        className="mt-2 flex flex-wrap items-center justify-between gap-1">
+        <Button type="button" size="sm" variant="ghost" disabled={busy || history.page === 1}
+          onClick={() => onPage(history.page - 1)}>{es ? 'Anterior' : 'Previous'}</Button>
+        <span role="status" className="text-sm tabular-nums"><span className="sr-only">{es ? 'Página ' : 'Page '}</span>{history.page}</span>
+        <Button type="button" size="sm" variant="ghost" disabled={busy || !history.hasNextPage}
+          onClick={() => onPage(history.page + 1)}>{es ? 'Siguiente' : 'Next'}</Button>
+      </nav>}
     </section>
   </aside>;
 }

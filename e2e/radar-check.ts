@@ -43,6 +43,9 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
     await client.query(`insert into ai_job (id, "userId", kind, status, payload, result)
       values ($1,$2,'offer_radar','completed',$3,$4)`, [jobId, owner, { action: 'search', requestId: randomUUID(), criteria: { role: 'Engineer' } },
       { action: 'search', stage: 'completed', done: 1, total: 1, results: ids.length, found: ids.length }]);
+    await client.query(`insert into ai_job ("userId", kind, status, payload, result, "createdAt")
+      select $1, 'offer_radar', 'completed', $2, $3, now() - interval '1 day' from generate_series(1,12)`,
+      [owner, { action: 'import', requestId: randomUUID(), links: [] }, { action: 'import', stage: 'completed', results: 0 }]);
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
       const card = { title: 'Engineer ' + i, company: 'Company ' + i, url: 'https://jobs.example.test/' + id,
@@ -57,6 +60,12 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
     await page.emulateMedia({ colorScheme: es ? 'light' : 'dark', reducedMotion: 'reduce' });
     page.on('request', request => sent.push(request.url() + (request.postData() || '')));
     await page.goto('/dashboard/discover');
+    const historyNav = page.getByRole('navigation', { name: /Páginas del historial|Search history pages/ });
+    await historyNav.getByRole('button', { name: /Siguiente|Next/ }).click();
+    await expect(historyNav.getByRole('status')).toContainText('2');
+    await expect(historyNav.getByRole('button', { name: /Siguiente|Next/ })).toBeDisabled();
+    await historyNav.getByRole('button', { name: /Anterior|Previous/ }).click();
+    await expect(historyNav.getByRole('status')).toContainText('1');
     await page.locator('summary').filter({ hasText: /Añadir empresas|Add employers/ }).click();
     await page.getByRole('searchbox', { name: /Buscar empresa en el directorio|Find an employer in the directory/ }).fill('Vercel');
     await page.getByRole('button', { name: /^(Añadir|Add) · Vercel · / }).first().click();

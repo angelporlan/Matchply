@@ -128,6 +128,8 @@ export type RadarJobView = {
 };
 export type RadarHistory = {
   recent: RadarJobView[];
+  page: number;
+  hasNextPage: boolean;
   searches: Array<{ id: string; name: string; criteria: RadarCriteria }>;
   active: RadarJobView | null;
   allowance: { remaining: number; limit: number; unlimited?: boolean };

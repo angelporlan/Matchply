@@ -38,15 +38,25 @@ async function ownedJob(userId: string, jobId: string) {
   return job;
 }
 
-export async function radarHistory(userId: string): Promise<RadarHistory> {
+const historyColumns = {
+  ...jobColumns,
+  payload: sql<AiJob['payload']>`${aiJobs.payload} - 'links'`,
+  result: sql<AiJob['result']>`${aiJobs.result} - array['sources', 'cursors', 'importIssues']::text[]`,
+};
+
+export async function radarHistory(userId: string, page = 1): Promise<RadarHistory> {
+  if (!Number.isSafeInteger(page) || page < 1 || page > 10000) throw new RadarError('RADAR_INVALID');
+  const limit = 12;
   const [recent, searches, active, allowance] = await Promise.all([
-    db.select(jobColumns).from(aiJobs).where(and(owned(userId), searching, sql`${aiJobs.result}->>'continuedBy' is null`)).orderBy(desc(aiJobs.createdAt)).limit(12),
+    db.select(historyColumns).from(aiJobs).where(and(owned(userId), searching, sql`${aiJobs.result}->>'continuedBy' is null`))
+      .orderBy(desc(aiJobs.createdAt), desc(aiJobs.id)).limit(limit + 1).offset((page - 1) * limit),
     db.select({ id: radarSearches.id, name: radarSearches.name, criteria: radarSearches.criteria })
       .from(radarSearches).where(eq(radarSearches.userId, userId)).orderBy(desc(radarSearches.createdAt)).limit(30),
-    db.select(jobColumns).from(aiJobs).where(and(owned(userId), running)).orderBy(desc(aiJobs.createdAt)).limit(1),
+    db.select(historyColumns).from(aiJobs).where(and(owned(userId), running)).orderBy(desc(aiJobs.createdAt)).limit(1),
     getUsageAllowance(userId, 'discovery'),
   ]);
-  return { recent: recent.map(jobView), searches: searches.map(row => ({ ...row, criteria: parseCriteria(row.criteria) })), active: active.length ? jobView(active[0]) : null,
+  return { recent: recent.slice(0, limit).map(jobView), page, hasNextPage: recent.length > limit,
+    searches: searches.map(row => ({ ...row, criteria: parseCriteria(row.criteria) })), active: active.length ? jobView(active[0]) : null,
     allowance: { remaining: allowance.remaining, limit: allowance.limit, unlimited: allowance.unlimited } };
 }
 
@@ -129,7 +139,7 @@ export async function readRadar(userId: string, params: URLSearchParams, web = f
   }
   if (params.has('jobId')) return jobView(await ownedJob(userId, params.get('jobId')!));
   if (params.has('searchId')) return radarPage(userId, params.get('searchId')!, params, web);
-  return radarHistory(userId);
+  return radarHistory(userId, Number(params.get('page') ?? 1));
 }
 
 export async function enqueueRadar(userId: string, raw: unknown, initiatedByUserId = userId) {

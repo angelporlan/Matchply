@@ -44,6 +44,11 @@ test('agent discovery requires scopes, never exposes another owner, imported URL
     assert.equal((await request(read, '', search)).status, 403);
     assert.equal((await request(write, '', search)).status, 403);
     assert.equal((await request(read)).json.data.recent[0].id, job.id);
+    assert.equal((await request(read, '?page=0')).status, 400);
+    const second = (await request(read, '?page=2')).json.data;
+    assert.equal(second.page, 2);
+    assert.equal(second.hasNextPage, false);
+    assert.deepEqual(second.recent, []);
     assert.equal((await request(read, '?jobId=' + job.id)).json.data.progress.done, 1);
     assert.equal((await request(read, '?searchId=' + job.id)).json.data.total, 0);
     assert.equal((await request(other, '?jobId=' + job.id)).status, 404);

@@ -166,6 +166,20 @@ export default function RadarClient({ initial, sources, infoJobs }: { initial: R
     }
   };
 
+  const showHistory = async (page: number) => {
+    if (mutation.current) return;
+    const controller = new AbortController();
+    mutation.current = controller;
+    setBusy(true); setError('');
+    try {
+      const recent = await radarRequest<RadarHistory>({ page: String(page) }, undefined, controller.signal);
+      if (!controller.signal.aborted) setHistory(recent);
+    } catch (issue) {
+      if (!controller.signal.aborted) setError(radarError(issue, language));
+    } finally {
+      if (!controller.signal.aborted) { mutation.current = undefined; setBusy(false); }
+    }
+  };
   const loadCriteria = (value: RadarCriteria) => {
     setCriteria(value); setImporting(false); setNotice(''); setError('');
     requestAnimationFrame(() => { form.current?.scrollIntoView({ block: 'start' }); document.getElementById('radar-role')?.focus({ preventScroll: true }); });
@@ -204,7 +218,8 @@ export default function RadarClient({ initial, sources, infoJobs }: { initial: R
             search={() => void run({ action: 'search', criteria })} pin={name => run({ action: 'pin', name, criteria, id: crypto.randomUUID() })} />}
         {notice && <p className="mt-3 text-sm text-success-text" role="status">{notice}</p>}
       </div>
-      <History history={history} current={data?.job.id} busy={busy} onLoad={loadCriteria} onOpen={open} onRemove={id => void run({ action: 'unpin', id })} />
+      <History history={history} current={data?.job.id} busy={busy} onLoad={loadCriteria} onOpen={open} onPage={showHistory}
+        onRemove={id => void run({ action: 'unpin', id })} />
     </div>
     <div ref={results} tabIndex={-1} className="min-w-0 scroll-mt-20 space-y-4 pb-14 focus:outline-none md:scroll-mt-4">
       {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-danger-surface p-4 text-sm text-danger-text">

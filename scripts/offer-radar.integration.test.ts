@@ -323,6 +323,27 @@ test('public job search, checks and admission are durable and private', { skip: 
       assert.equal((await existingOfferKeys(owner, [{ url: permalink }])).get(discoveryIdentity(permalink)), legacy.id);
     });
 
+    await t.test('history pages remain stable for batches with the same timestamp and exclude large or private fields', async () => {
+      const createdAt = new Date();
+      const jobs = await db.insert(aiJobs).values(Array.from({ length: 13 }, () => ({
+        userId: other, createdAt, kind: 'offer_radar', status: 'completed',
+        payload: { action: 'import', requestId: randomUUID(), links: ['https://example.test/PRIVATE_LINK'] },
+        result: { action: 'import', stage: 'completed', done: 1, total: 1, results: 0,
+          sources: [{ name: 'LARGE_BOARD' }], importIssues: ['PRIVATE_LINK'], cursors: { 0: 'HIDDEN_CURSOR' } },
+      }))).returning({ id: aiJobs.id });
+      const one = await radarHistory(other);
+      const two = await radarHistory(other, 2);
+      assert.equal(one.page, 1);
+      assert.equal(one.hasNextPage, true);
+      assert.equal(one.recent.length, 12);
+      assert.equal(two.page, 2);
+      assert.equal(two.hasNextPage, false);
+      assert.deepEqual([...one.recent, ...two.recent].map(job => job.id), jobs.map(job => job.id).sort().reverse());
+      assert.doesNotMatch(JSON.stringify([one, two]), /PRIVATE_LINK|LARGE_BOARD|HIDDEN_CURSOR/);
+      assert.ok((await radarHistory(owner)).recent.every(job => !jobs.some(row => row.id === job.id)));
+      for (const page of [0, -1, 1.5, 10001, NaN]) await assert.rejects(radarHistory(other, page), /RADAR_INVALID/);
+    });
+
     await t.test('a worker that loses the lease never publishes or consumes quota', async () => {
       const size = async () => (await db.select({ size: count() }).from(radarItems).where(eq(radarItems.userId, owner)))[0].size;
       const before = await size();
