@@ -1,3 +1,5 @@
+import { hiBobTenant, isPhenomHost } from './hosted-boards';
+
 type PostingRoute = { key: string; id: string; greenhouse?: string; oracleSite?: string; adpSite?: string };
 
 /** Known alternate URL shapes for a single public posting. Keep the tenant and region in the key.
@@ -12,6 +14,12 @@ export function atsRoute(url: URL): PostingRoute | null {
   const gh = (region: string, board: string, id: string): PostingRoute =>
     ({ key: 'job-boards' + region + '.greenhouse.io/' + board + '/jobs/' + id, id, greenhouse: board });
   let m: RegExpMatchArray | null;
+  if (isPhenomHost(host) && only() && (m = path.match(/^(?:\/[a-z]{2,10}\/[a-z]{2})?\/job\/([a-z0-9_-]{1,120})(?:\/[^/]+)?$/i))) {
+    return { key: host + '/job/' + m[1], id: m[1] };
+  }
+  if (hiBobTenant(host) && only() && (m = path.match(/^\/jobs\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:\/apply)?$/i))) {
+    return { key: host + '/jobs/' + m[1], id: m[1] };
+  }
   if (only() && (host === 'www.amazon.jobs' || host === 'amazon.jobs' || host === 'atoz.amazon')) {
     const id = host === 'atoz.amazon'
       ? path.match(/^\/[a-z]{2}-[a-z]{2}\/jobs\/job\/(\d{6,12})$/i)?.[1]

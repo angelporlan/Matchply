@@ -18,6 +18,7 @@ const date = git('log', '-1', '--format=%cs');
 const files = git('ls-tree', '-r', '--name-only', 'HEAD', 'employers/boards').split('\n');
 const boards = new Map<string, [string, string, string]>();
 const providers: Record<string, number> = {};
+const phenom = new Set<string>();
 let retired = 0, unsupported = 0;
 for (const file of files) {
   if (!/^employers\/boards\/[a-z0-9-]+\/[a-z0-9_-]+\.ndjson$/.test(file)) continue;
@@ -31,6 +32,16 @@ for (const file of files) {
     const url = row.ats === 'successfactors' ? row.careers_url.replace(/\/$/, '') + '/search/' : row.careers_url;
     try {
       const board = parseBoard({ name: row.name, url });
+      if (row.ats === 'phenom') {
+        const site = new URL(board.url);
+        if (site.pathname !== '/' || site.host !== row.board || row.own_domain_mark?.mark !== 'phenompeople-assets') {
+          unsupported++;
+          continue;
+        }
+        board.provider = 'Phenom';
+        board.endpoint = site.origin + '/widgets';
+        phenom.add(site.host);
+      }
       if (board.provider === 'HTML' || board.provider.toLowerCase() !== row.ats) { unsupported++; continue; }
       if (boards.has(board.endpoint)) continue;
       boards.set(board.endpoint, [board.name, board.url, board.provider]);
@@ -44,6 +55,7 @@ const payload = gzipSync(JSON.stringify(entries), { level: 9 });
 const dir = 'src/assets/employers';
 mkdirSync(dir, { recursive: true });
 writeFileSync(join(dir, 'boards.json.gz'), payload);
+writeFileSync(join(dir, 'phenom.json'), JSON.stringify(Array.from(phenom).sort(), null, 2) + '\n');
 const metadata = { revision, date, count: boards.size, providers };
 writeFileSync(join(dir, 'manifest.json'), JSON.stringify(metadata, null, 2) + '\n');
 const upstream = 'https://github.com/career-ops-hq/career-ops/tree/' + revision + '/employers';

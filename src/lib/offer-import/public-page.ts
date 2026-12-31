@@ -3,6 +3,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import ipaddr from 'ipaddr.js';
 import { normalizeOfferUrl } from './types';
+import { hiBobTenant, isPhenomHost } from './hosted-boards';
 
 export const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 
@@ -77,6 +78,7 @@ type DownloadPolicy = {
   mcp?: boolean;
   infoJobs?: boolean;
   adpOrganization?: string;
+  hiBob?: string;
 };
 
 /** Resolve and validate every address, then pin the checked address to the socket. */
@@ -106,6 +108,7 @@ async function download(rawUrl: string, signal: AbortSignal | undefined, depende
           ...(policy.jsonBody && { 'Content-Type': 'application/json' }),
           ...(policy.mcp && { 'MCP-Protocol-Version': '2025-06-18' }),
           ...(policy.adpOrganization && { orgoid: policy.adpOrganization, 'Accept-Language': 'en-US' }),
+          ...(policy.hiBob && { companyidentifier: policy.hiBob }),
           Accept: policy.jsonBody ? 'application/json' : policy.kind === 'offer' ? 'text/html,application/xhtml+xml'
             : 'text/*,application/json,application/xhtml+xml,application/xml,application/rss+xml' },
         lookup: (_hostname, options, callback) => {
@@ -169,8 +172,27 @@ export function downloadPublicText(rawUrl: string, signal?: AbortSignal, depende
 
 /** Board payloads can contain every open position, including descriptions. Never follow a feed redirect. */
 export function downloadBoardFeed(url: string, signal: AbortSignal, dependencies: DownloadDependencies = {}) {
-  if (assertPublicWebUrl(url).protocol !== 'https:') throw new Error('OFFER_URL_INVALID');
-  return download(url, signal, dependencies, { kind: 'board', timeoutMs: 15_000, maxRedirects: 0, maxBytes: 10 * 1024 * 1024 });
+  const target = assertPublicWebUrl(url);
+  if (target.protocol !== 'https:') throw new Error('OFFER_URL_INVALID');
+  const hiBob = target.pathname === '/api/job-ad' && !target.search ? hiBobTenant(target.host) : undefined;
+  return download(url, signal, dependencies, { kind: 'board', timeoutMs: 15_000, maxRedirects: 0, maxBytes: 10 * 1024 * 1024, hiBob });
+}
+
+const countries = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' });
+export function downloadPhenomJobs(url: string, offset: number, country: string | undefined, signal: AbortSignal,
+  dependencies: DownloadDependencies = {}) {
+  const target = assertPublicWebUrl(url);
+  if (target.protocol !== 'https:' || !isPhenomHost(target.host) || target.pathname !== '/widgets' || target.search ||
+      !Number.isSafeInteger(offset) || offset < 0 || offset > 9900 || offset % 100 || (country && !/^[A-Z]{2}$/.test(country))) {
+    throw new Error('OFFER_URL_INVALID');
+  }
+  const region = country && countries.of(country);
+  return download(target.href, signal, dependencies, { kind: 'board', timeoutMs: 10_000, maxRedirects: 0,
+    jsonBody: JSON.stringify({
+      siteType: 'external', pageName: 'search-results', ddoKey: 'refineSearch', lang: 'en_global', country: 'global',
+      from: offset, size: 100, jobs: true, counts: true, keywords: '', global: true,
+      selected_fields: region ? { country: [region] } : {}, all_fields: ['category', 'country', 'city'],
+    }) });
 }
 
 export function infoJobsEnabled() {

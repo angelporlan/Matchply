@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { downloadAdpJobs, downloadBoardFeed, downloadWorkdayPage, type WorkdayCountry } from '@/lib/offer-import/public-page';
+import { downloadAdpJobs, downloadBoardFeed, downloadPhenomJobs, downloadWorkdayPage, type WorkdayCountry } from '@/lib/offer-import/public-page';
 import { boardsFor, STARTER_SOURCES, type Board } from './boards';
 import { parseFeed } from './feeds';
 import { adpOrganization, oracleFeed } from './career-feeds';
@@ -31,14 +31,15 @@ type BoardReaders = {
   read?: typeof downloadBoardFeed;
   workday?: typeof downloadWorkdayPage;
   adp?: typeof downloadAdpJobs;
+  phenom?: typeof downloadPhenomJobs;
 };
 
 export async function readBoard(board: Board & { cursor?: string; country?: string }, signal: AbortSignal, readers: BoardReaders = {}): Promise<BoardResult> {
-  const { read = downloadBoardFeed, workday = downloadWorkdayPage, adp = downloadAdpJobs } = readers;
+  const { read = downloadBoardFeed, workday = downloadWorkdayPage, adp = downloadAdpJobs, phenom = downloadPhenomJobs } = readers;
   const { endpoint, name, provider } = board;
   const position = resumePoint(board.cursor);
   const host = new URL(endpoint).hostname;
-  const country = provider === 'Workday' ? board.country : undefined;
+  const country = provider === 'Workday' || provider === 'Phenom' ? board.country : undefined;
   const cacheKey = country ? endpoint + '#' + country : endpoint;
   const share = !board.cursor && (!country || country === 'ES') && !Object.keys(readers).length &&
     STARTER_SOURCES.some(source => source.name === name && new URL(source.url).href === board.url);
@@ -69,9 +70,13 @@ export async function readBoard(board: Board & { cursor?: string; country?: stri
         : provider === 'OracleCloud' ? oracleFeed(new URL(endpoint).origin, new URL(endpoint).pathname.split('/')[5], offset)
         : provider === 'Avature' && startRow ? `${endpoint}?jobOffset=${startRow}`
         : startRow ? `${endpoint}?startrow=${startRow}` : page ? `${endpoint}?page=${page + 1}` : endpoint;
-      let response = await paced(host, signal, () => org ? adp(org, { offset }, signal) : provider === 'Workday'
-        ? workday(endpoint, offset, signal, {}, facet) : read(target, signal));
-      if (country && page === 0) {
+      let response = await paced(host, signal, () => {
+        if (org) return adp(org, { offset }, signal);
+        if (provider === 'Workday') return workday(endpoint, offset, signal, {}, facet);
+        if (provider === 'Phenom') return phenom(endpoint, offset, country, signal);
+        return read(target, signal);
+      });
+      if (provider === 'Workday' && country && page === 0) {
         const selected = workdayCountry(JSON.parse(response.html)?.facets, country);
         if (selected) {
           try {
@@ -100,7 +105,7 @@ export async function readBoard(board: Board & { cursor?: string; country?: stri
         response = await paced(host, signal, () => read(publicJobs.href, signal));
       }
       const feed = parseFeed(board, response.html, page + 1);
-      if (country && facet) for (const item of feed.items) item.countries = [country];
+      if (provider === 'Workday' && country && facet) for (const item of feed.items) item.countries = [country];
       report.provider = feed.provider;
       // Some Workday tenants only report the real total for offset zero.
       if (feed.total !== undefined && feed.total < 1_000_000_000) report.total = Math.max(report.total ?? 0, feed.total);
@@ -109,7 +114,7 @@ export async function readBoard(board: Board & { cursor?: string; country?: stri
       previous.add(signature);
       items.push(...feed.items);
       if (report.state === 'partial') break;
-      const apiPages = ['SmartRecruiters', 'Workday', 'ADP-MyJobs', 'OracleCloud', 'Amazon Jobs'].includes(provider) && (report.total ?? 0) > offset + pageSize;
+      const apiPages = ['SmartRecruiters', 'Workday', 'ADP-MyJobs', 'OracleCloud', 'Amazon Jobs', 'Phenom'].includes(provider) && (report.total ?? 0) > offset + pageSize;
       const nextRow = feed.offsets?.filter(n => n > startRow && n <= startRow + 500).sort((a, b) => a - b)[0];
       const htmlPages = (feed.provider === 'Bizneo' && feed.next && new URL(endpoint).pathname === '/jobs') || !!nextRow;
       if (nextRow) startRow = nextRow;

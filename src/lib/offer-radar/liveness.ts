@@ -1,11 +1,12 @@
 import { load, type CheerioAPI } from 'cheerio';
 import { htmlText, structuredPostings } from '@/lib/offer-import/extract';
 import { atsRoute } from '@/lib/offer-import/ats-route';
+import { hiBobTenant, isPhenomHost } from '@/lib/offer-import/hosted-boards';
 import { discoveryUrl, samePublicPosting } from '@/lib/offer-import/identity';
-import { assertPublicOfferUrl, downloadAdpJobs, downloadInfoJobs, infoJobsEnabled, downloadPublicPage, downloadPublicText, PublicHttpError, type PublicPage } from '@/lib/offer-import/public-page';
+import { assertPublicOfferUrl, downloadAdpJobs, downloadBoardFeed, downloadInfoJobs, infoJobsEnabled, downloadPublicPage, downloadPublicText, PublicHttpError, type PublicPage } from '@/lib/offer-import/public-page';
 import { usableOfferDescription } from '@/lib/offer-import/types';
 import { detailEndpoint, type PostingDetail } from './detail-api';
-import { adpDetail, adpOrganization, avatureDetail, zohoDetail } from './career-feeds';
+import { adpDetail, adpOrganization, avatureDetail, hiBobDetail, zohoDetail } from './career-feeds';
 import { infoJobsDetail, infoJobsId } from './infojobs';
 import { paced } from './net';
 import { asDate, clean, join, namedMonthDate, record, type Fields } from './posting';
@@ -86,16 +87,34 @@ export function inspectPage(page: PublicPage, requested: string, now = new Date(
     } catch { /* Continue with the visible page. */ }
   }
   $('script, style, nav, footer, aside, noscript, template, [hidden], [aria-hidden="true"], [class*="related-job"], [class*="similar-job"], [class*="recommended-job"]').remove();
+  // Phenom ships both states on the same page. Its inactive template can
+  // contain a closure notice even when the matching posting is still open.
+  if (isPhenomHost(target.host)) {
+    $('[ph-page-state].hide, [ph-page-state].phw-d-none').remove();
+    if ($('[ph-page-state="expired"]').length && !$('[ph-page-state="exists"]').length) {
+      return result('expired', 'closed', now);
+    }
+  }
   const notices = $('h1,h2,[role="alert"],.alert,.job-closed,.jobs-details-top-card__apply-error,.jobs-unified-top-card__closed-job').slice(0, 16).text();
   const beginning = clean($('body').text(), 1800);
   if (CLOSED.test(header) || CLOSED.test(clean(notices, 1500)) || CLOSED.test(beginning)) return result('expired', 'closed', now);
   if (GENERIC.test(target.pathname) && !target.search) return result('unknown', 'ambiguous', now);
+  const route = atsRoute(new URL(discoveryUrl(target.href)));
   if (postings.length) {
     const matching = postings.filter(post => (postings.length === 1 || post.url) && corresponds(post.url, target));
     if (matching.length !== 1) return result('unknown', 'ambiguous', now);
+    if (route && isPhenomHost(target.host)) {
+      const identifier = record(matching[0].identifier).value;
+      const canonical = $('link[rel="canonical"]').attr('href');
+      const requisition = clean(String(identifier ?? '')).replace(/-/g, '');
+      const canonicalSequence = canonical && corresponds(canonical, target) && requisition.length >= 5 &&
+        route.id.includes(requisition + 'EXTERNAL');
+      if (identifier != null ? String(identifier) !== route.id && !canonicalSequence : !canonical || !corresponds(canonical, target)) {
+        return result('unknown', 'redirect', now);
+      }
+    }
     return fromDetail(structuredDetail(matching[0], $, target), 'posting', now);
   }
-  const route = atsRoute(new URL(discoveryUrl(target.href)));
   if (route && target.hostname.includes('.zohorecruit.')) {
     const detail = zohoDetail(page.html, route.id);
     if (detail) return fromDetail(detail, 'posting', now);
@@ -198,8 +217,15 @@ export async function inspectOffer(raw: string | null, options: CheckOptions = {
     const id = (options.infoJobs || infoJobsEnabled()) && infoJobsId(target.href);
     const endpoint = detailEndpoint(target);
     const adp = target.hostname === 'myjobs.adp.com' && atsRoute(target);
-    if (!endpoint && !id && !(adp && adp.adpSite)) return null;
+    const tenant = hiBobTenant(target.host);
+    const hiBob = tenant && target.protocol === 'https:' && atsRoute(target);
+    if (!endpoint && !id && !(adp && adp.adpSite) && !hiBob) return null;
     try {
+      if (tenant && hiBob) {
+        const page = await paced(target.host, signal, () => (options.api ?? downloadBoardFeed)(target.origin + '/api/job-ad', signal));
+        const detail = hiBobDetail(record(JSON.parse(page.html)), hiBob.id, tenant);
+        return detail ? fromDetail(detail, 'api', now) : result('unknown', 'ambiguous', now);
+      }
       if (adp && adp.adpSite) {
         const site = 'https://myjobs.adp.com/public/staffing/v1/career-site/' + adp.adpSite;
         const response = await paced(target.hostname, signal, () => (options.api ?? downloadPublicText)(site, signal));

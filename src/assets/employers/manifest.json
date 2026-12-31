@@ -1,7 +1,7 @@
 {
   "revision": "99dcd03318474e643115020861cf4b44e3773b39",
   "date": "2026-12-30",
-  "count": 65290,
+  "count": 65625,
   "providers": {
     "ADP-MyJobs": 355,
     "ApplicantPro": 1272,
@@ -11,6 +11,7 @@
     "Breezy": 2170,
     "ClearCompany": 51,
     "Greenhouse": 6897,
+    "HiBob": 2,
     "Homerun": 414,
     "JazzHR": 5012,
     "JOIN": 6574,
@@ -20,6 +21,7 @@
     "PageUp": 10,
     "Paylocity": 9532,
     "Personio": 4681,
+    "Phenom": 333,
     "Pinpoint": 928,
     "Recruitee": 2089,
     "SmartRecruiters": 5186,

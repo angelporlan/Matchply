@@ -9,7 +9,7 @@ import { employerBoards } from '@/lib/offer-radar/directory';
 import { parseFeed } from '@/lib/offer-radar/feeds';
 import { inspectOffer, inspectPage } from '@/lib/offer-radar/liveness';
 import { discoveryIdentity } from '@/lib/offer-import/identity';
-import { downloadAdpJobs } from '@/lib/offer-import/public-page';
+import { downloadAdpJobs, downloadPhenomJobs } from '@/lib/offer-import/public-page';
 import { detailEndpoint } from '@/lib/offer-radar/detail-api';
 import { readBoard, scanOffers } from '@/lib/offer-radar/scan';
 
@@ -18,6 +18,82 @@ const page = (html: string, url: string) => ({ html, url, visitedUrls: [url] });
 const company = (url: string) => parseBoard({ name: 'Example', url });
 const uuid = '11111111-2222-4333-a444-555555555555';
 const description = 'Join our team to develop APIs, help with delivery and improve the reliability of distributed systems.';
+
+test('Phenom restricts public widgets to registered employers, paginates and keeps secondary locations', async () => {
+  const board = company('https://careers.cisco.com/');
+  assert.equal(board.provider, 'Phenom');
+  assert.equal(company('https://careers.cisco.com.example.test/').provider, 'HTML');
+  for (const url of ['https://other.example.test/widgets', board.url + 'other', board.endpoint + '?x=bad', board.endpoint.replace('https:', 'http:')]) {
+    assert.throws(() => downloadPhenomJobs(url, 0, 'ES', signal), /OFFER_URL_INVALID/);
+  }
+  assert.throws(() => downloadPhenomJobs(board.endpoint, 1, 'ES', signal), /OFFER_URL_INVALID/);
+  assert.throws(() => downloadPhenomJobs(board.endpoint, 0, 'Spain', signal), /OFFER_URL_INVALID/);
+  const job = { title: 'R&amp;D Developer', siteType: 'external', jobId: 'JR-2456', locale: 'en_GLOBAL',
+    visibilityType: 'External', jobVisibility: ['internal', 'external'], location: 'Paris, France',
+    multi_location: ['Barcelona, Spain', 'Paris, France'], postedDate: '2026-03-19T00:00:00.000+0000',
+    applyUrl: 'https://other.example.test/apply', descriptionTeaser: 'Do not store' };
+  const body = (jobs: object[], totalHits = jobs.length) => JSON.stringify({ refineSearch: { status: 200, totalHits, data: { jobs } } });
+  const offsets: number[] = [];
+  const result = await readBoard({ ...board, country: 'ES' }, signal, { phenom: async (target, offset, country) => {
+    assert.equal(target, board.endpoint);
+    assert.equal(country, 'ES');
+    offsets.push(offset);
+    return page(body(Array.from({ length: offset ? 1 : 100 }, (_, i) => ({ ...job, jobId: 'JR-' + (offset + i) })), 101), target);
+  } });
+  assert.deepEqual(offsets, [0, 100]);
+  assert.equal(result.report.state, 'ok');
+  assert.equal(result.items.length, 101);
+  const first = result.items[0];
+  assert.equal(first.title, 'R&D Developer');
+  assert.equal(first.location, 'Paris, France · Barcelona, Spain');
+  assert.equal(first.url, board.url + 'global/en/job/JR-0/R-D-Developer');
+  assert.equal(first.publishedAt, '2026-03-19');
+  assert.doesNotMatch(JSON.stringify(first), /Do not store|other.example/);
+  const rejected = parseFeed(board, body([{ ...job, jobVisibility: ['internal'] }, { ...job, siteType: 'internal' },
+    { ...job, locale: '../ignore' }, { ...job, jobId: '12?arg' }, { ...job, visibilityType: 'internal' }]));
+  assert.deepEqual(rejected.items, []);
+  assert.match(parseFeed(board, body([{ ...job, locale: 'en_US' }])).items[0].url, /\/us\/en\/job\//);
+  assert.equal(parseFeed(company('https://careers.clarivate.com'), body([job])).items[0].url,
+    'https://careers.clarivate.com/job/JR-2456/R-D-Developer');
+});
+
+test('a hidden Phenom expiry template cannot close a job, and an unrelated ID never confirms it', () => {
+  const url = 'https://careers.emdgroup.com/us/en/job/123456/Engineer';
+  const post = { '@type': 'JobPosting', title: 'Engineer', identifier: { value: '123456' }, description };
+  const html = '<script type="application/ld+json">' + JSON.stringify(post) + '</script>' +
+    '<div ph-page-state="exists">Open</div><div ph-page-state="expired" class="hide">This job has expired</div>';
+  const check = (body: string) => inspectPage(page(body, url), url).check;
+  assert.equal(check(html).status, 'active');
+  assert.equal(check(html.replace('hide', 'phw-d-none')).status, 'active');
+  assert.equal(check(html.replace('hide', 'visible')).status, 'expired');
+  assert.equal(check(html.replace('123456', '654321')).reason, 'redirect');
+  assert.equal(discoveryIdentity(url), discoveryIdentity(url.replace('us/en', 'global/es').replace('Engineer', 'Ingeniero')));
+  assert.notEqual(discoveryIdentity(url), discoveryIdentity(url.replace('123456', '123457')));
+});
+
+test('HiBob checks the exact public job in the tenant list without disclosing hidden locations', async () => {
+  const board = company('https://example.careers.hibob.com/jobs');
+  const job = { id: uuid, title: 'Quality Technician', description, site: 'Private region', country: 'Spain',
+    postingLocations: [{ displayValue: 'Private city' }], hideLocationInformation: true, workspaceTypeId: 'hybrid' };
+  const html = JSON.stringify({ jobAdDetails: [job, { ...job, id: '../invalid' }, { ...job, isInternal: true }] });
+  const feed = parseFeed(board, html);
+  assert.equal(feed.items.length, 1);
+  assert.equal(feed.items[0].workplace, 'hybrid');
+  assert.equal(feed.items[0].location, null);
+  assert.doesNotMatch(JSON.stringify(feed), /Private|Join our/);
+  const url = feed.items[0].url;
+  const detail = await inspectOffer(url, { api: async link => {
+    assert.equal(link, 'https://example.careers.hibob.com/api/job-ad');
+    return page(JSON.stringify({ jobAdDetails: [job] }), link);
+  } });
+  assert.equal(detail.check.status, 'active');
+  assert.equal(detail.detail?.description, description);
+  assert.doesNotMatch(JSON.stringify(detail), /Private/);
+  const missing = await inspectOffer(url, { api: async link => page('{"jobAdDetails":[]}', link) });
+  assert.equal(missing.check.status, 'unknown');
+  assert.equal(discoveryIdentity(url), discoveryIdentity(url + '/apply'));
+  assert.notEqual(discoveryIdentity(url), discoveryIdentity(url.replace('example.', 'other.')));
+});
 
 test('Oracle keeps the site identity, honors all pages and checks the exact requisition and closing date', async () => {
   const board = company('https://acme.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/es/sites/CX_102/jobs');

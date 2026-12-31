@@ -6,6 +6,24 @@ import type { Feed } from './feeds';
 import { clean, join, posting, record, rows, type Fields, type RawPosting } from './posting';
 
 const formatError = () => new Error('RADAR_FEED_FORMAT');
+const slugSeparator = new RegExp('[^\\p{L}\\d]+', 'gu');
+
+function hiBobLocation(job: Fields) {
+  if (job.hideLocationInformation) return '';
+  const places = rows(job.postingLocations).map(place => join([place.displayValue, place.country], ', '));
+  return join([join([job.site, job.country], ', '), ...places]);
+}
+
+export function hiBobDetail(data: Fields, id: string, company: string): PostingDetail | null {
+  const matches = rows(data.jobAdDetails).filter(job => job.id === id);
+  if (matches.length !== 1) return null;
+  const job = matches[0];
+  if (job.isInternal || job.published === false) return null;
+  const parts = [job.description, job.responsibilities, job.requirements, job.benefits]
+    .map(value => typeof value === 'string' ? htmlText(value.slice(0, 100_000)) : '').filter(Boolean);
+  return { title: clean(job.title), company, description: parts.join('\n\n'), datePosted: job.publishedAt,
+    workplace: job.workspaceTypeId, location: hiBobLocation(job) };
+}
 
 export function oracleFeed(origin: string, site: string, offset: number) {
   const query = 'onlyData=true&expand=requisitionList.workLocation,requisitionList.secondaryLocations' +
@@ -82,6 +100,39 @@ export function parseCareerFeed(board: Board, body: string): Feed {
     return rows(source);
   };
   switch (provider) {
+    case 'Phenom': {
+      const result = record(JSON.parse(body)?.refineSearch);
+      if (result.status !== 200 || !Number.isSafeInteger(result.totalHits)) throw formatError();
+      const jobs = record(result.data).jobs;
+      for (const job of collection(jobs ?? (result.totalHits === 0 ? [] : null), result.totalHits)) {
+        const id = String(job.jobId ?? '');
+        // The global search widget can return a UK or US careers site. On
+        // these tenants a hard-coded /global/en/ path can produce a false 404.
+        const locale = clean(job.locale).toLowerCase().match(/^([a-z]{2})_([a-z]{2,10})$/);
+        const visibility = Array.isArray(job.jobVisibility) ? job.jobVisibility : clean(job.jobVisibility).split(',');
+        if (!locale || !/^[\w-]{1,120}$/.test(id) || job.siteType !== 'external' ||
+            (job.visibilityType && clean(job.visibilityType).toLowerCase() !== 'external') ||
+            (job.jobVisibility && !visibility.some(value => clean(value).toLowerCase() === 'external'))) continue;
+        const title = htmlText(clean(job.title));
+        const slug = title.replace(slugSeparator, '-').replace(/^-|-$/g, '') || 'Job';
+        const places = Array.isArray(job.multi_location) ? job.multi_location : [];
+        const base = url.host === 'careers.clarivate.com' ? '' : '/' + locale[2] + '/' + locale[1];
+        add({ title, url: url.origin + base + '/job/' + id + '/' + encodeURIComponent(slug),
+          location: join([job.location || job.cityStateCountry || join([job.city, job.state, job.country], ', '), ...places]),
+          publishedAt: job.postedDate, closingDate: job.endDate, contract: job.jobType || job.type });
+      }
+      break;
+    }
+    case 'HiBob': {
+      for (const job of collection(JSON.parse(body)?.jobAdDetails)) {
+        if (typeof job.id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(job.id) ||
+            job.isInternal || job.published === false) continue;
+        add({ title: job.title, url: url.origin + '/jobs/' + job.id, location: hiBobLocation(job),
+          publishedAt: job.publishedAt, contract: job.employmentTypeId === 'Temporary' ? 'temporary' : job.employmentType,
+          workplace: job.workspaceTypeId });
+      }
+      break;
+    }
     case 'OracleCloud': {
       const data = rows(JSON.parse(body)?.items)[0];
       if (!data || (!data.requisitionList && data.TotalJobsCount !== 0)) throw formatError();

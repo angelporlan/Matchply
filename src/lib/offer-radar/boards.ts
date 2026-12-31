@@ -1,4 +1,5 @@
 import { assertPublicWebUrl } from '@/lib/offer-import/public-page';
+import { hiBobTenant, isPhenomHost } from '@/lib/offer-import/hosted-boards';
 import { normalizeCompanyName } from '@/lib/company-name';
 import { RadarError, type BoardInput } from './types';
 import { TECNO_RSS, tecnoFeed } from './tecnoempleo';
@@ -8,7 +9,7 @@ import { AMAZON_ES_FEED } from './amazon';
 export type Provider = 'Greenhouse' | 'Ashby' | 'Lever' | 'Personio' | 'Workable' | 'SmartRecruiters'
   | 'Recruitee' | 'Teamtailor' | 'BambooHR' | 'Trakstar' | 'Workday' | 'Manfred' | 'LaraJobs'
   | 'Paylocity' | 'Breezy' | 'ApplicantPro' | 'ClearCompany' | 'PageUp' | 'Taleez' | 'Varbi'
-  | 'OracleCloud' | 'ADP-MyJobs' | 'Zoho-Recruit' | 'Keka' | 'Homerun' | 'Avature' | 'Joppy'
+  | 'OracleCloud' | 'ADP-MyJobs' | 'Zoho-Recruit' | 'Keka' | 'Homerun' | 'Avature' | 'Joppy' | 'Phenom' | 'HiBob'
   | 'Factorial' | 'Viterbit' | 'Bizneo' | 'Tecnoempleo' | 'Jobvite' | 'JazzHR' | 'JOIN' | 'SuccessFactors' | 'Pinpoint' | 'Amazon Jobs' | 'HTML';
 export type Board = BoardInput & { provider: Provider; endpoint: string };
 
@@ -25,6 +26,8 @@ export function parseBoard(input: BoardInput): Board {
   const parts = pathname.split('/').filter(Boolean);
   const slug = parts[0];
   const board = (provider: Provider, endpoint: string): Board => ({ name, url: url.href, provider, endpoint });
+  if (!parts.length && isPhenomHost(host)) return board('Phenom', origin + '/widgets');
+  if (hiBobTenant(host) && /^\/(?:jobs\/?)?$/.test(pathname)) return board('HiBob', origin + '/api/job-ad');
   if (host === 'www.getmanfred.com' && !parts.length) return board('Manfred', origin + '/api/v2/public/offers?lang=ES');
   if (host === 'www.amazon.jobs' && /^\/es\/search\/?$/.test(pathname)) return board('Amazon Jobs', AMAZON_ES_FEED);
   if (host === 'www.joppy.me' || host === 'joppy.me') {

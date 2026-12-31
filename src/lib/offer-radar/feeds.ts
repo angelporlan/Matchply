@@ -284,7 +284,7 @@ function parseHtml(board: Board, html: string, pageNumber: number): Feed {
 
 export function parseFeed(board: Board, body: string, pageNumber = 1): Feed {
   switch (board.provider) {
-    case 'OracleCloud': case 'ADP-MyJobs': case 'Zoho-Recruit': case 'Keka':
+    case 'Phenom': case 'HiBob': case 'OracleCloud': case 'ADP-MyJobs': case 'Zoho-Recruit': case 'Keka':
     case 'Homerun': case 'Avature': return parseCareerFeed(board, body);
     case 'Personio': case 'Teamtailor': case 'Tecnoempleo': return parseXml(board, body);
     case 'Factorial': case 'Viterbit': case 'Bizneo': case 'LaraJobs': case 'Trakstar':

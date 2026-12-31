@@ -1,4 +1,5 @@
 import { normalizeCompanyName } from '@/lib/company-name';
+import { hiBobTenant, isPhenomHost } from '@/lib/offer-import/hosted-boards';
 import { discoveryUrl } from '@/lib/offer-import/identity';
 import { acceptsWorkplace } from '@/lib/offer-discovery/criteria';
 import { WORKPLACES, type Contract, type RadarCard, type Workplace } from './types';
@@ -88,6 +89,8 @@ export function inferProvider(raw: string): string {
   let url: URL;
   try { url = new URL(raw); } catch { return 'Web'; }
   const host = url.hostname;
+  if (isPhenomHost(host)) return 'Phenom';
+  if (hiBobTenant(host)) return 'HiBob';
   for (const [domain, name] of [
     ['greenhouse.io', 'Greenhouse'], ['ashbyhq.com', 'Ashby'], ['lever.co', 'Lever'], ['smartrecruiters.com', 'SmartRecruiters'],
     ['personio.de', 'Personio'], ['personio.com', 'Personio'], ['myworkdayjobs.com', 'Workday'], ['workable.com', 'Workable'],
