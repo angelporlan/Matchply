@@ -5,7 +5,7 @@ import { PassThrough } from 'node:stream';
 import { request as httpRequest } from 'node:http';
 import { readPublicPosting } from '@/lib/offer-import/quick-read';
 import { extractOffer, isOfferAccessWall } from '@/lib/offer-import/extract';
-import { assertPublicOfferUrl, downloadPublicPage, isPublicAddress, MAX_PAGE_BYTES } from '@/lib/offer-import/public-page';
+import { assertPublicOfferUrl, downloadPublicPage, isPublicAddress, MAX_PAGE_BYTES, PublicHttpError } from '@/lib/offer-import/public-page';
 import { callOfferResponses, importOffer, OfferImportError, parseStructuredOffer, responseText, type ImportDependencies, type ResponsesResult } from '@/lib/offer-import/service';
 import { normalizeOfferUrl, normalizePastedOfferUrl, offerPlatform, sameOfferUrl } from '@/lib/offer-import/types';
 
@@ -69,7 +69,7 @@ test('Multiple JSON-LD postings are matched by job ID rather than selected by po
   assert.equal(extractOffer(html(other) + `<main>${description}</main>`, url), null);
 });
 
-function fakeRequest(pages: Array<{ redirect?: string; content?: string; status?: number }>, seen: string[]) {
+function fakeRequest(pages: Array<{ redirect?: string; content?: string; status?: number; retryAfter?: string }>, seen: string[]) {
   return ((target: URL, options: Record<string, unknown>, callback: (response: PassThrough) => void) => {
     seen.push(target.toString());
     const lookup = options.lookup as (host: string, options: object, callback: (...args: unknown[]) => void) => void;
@@ -79,7 +79,7 @@ function fakeRequest(pages: Array<{ redirect?: string; content?: string; status?
     Object.assign(request, { end: () => queueMicrotask(() => {
       const response = Object.assign(new PassThrough(), {
         statusCode: page.status || (page.redirect ? 302 : 200),
-        headers: page.redirect ? { location: page.redirect } : { 'content-type': 'text/html' },
+        headers: page.redirect ? { location: page.redirect } : { 'content-type': 'text/html', 'retry-after': page.retryAfter },
       });
       callback(response);
       if (!page.redirect) response.end(page.content || '');
@@ -111,6 +111,18 @@ test('Downloader pins DNS, checks every redirect, limits bytes and aborts pendin
   });
   controller.abort(new Error('test deadline'));
   await assert.rejects(pending, /test deadline/);
+});
+
+test('public responses retain a bounded Retry-After in seconds or HTTP date format', async t => {
+  const now = Date.parse('2026-04-15T12:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  for (const [retryAfter, expected] of [[' 90 ', 90_000], [new Date(now + 25_000).toUTCString(), 25_000],
+    ['99999999', 86_400_000], ['-1', undefined], ['1.5', undefined], ['invalid', undefined]] as const) {
+    await assert.rejects(downloadPublicPage(url, undefined, {
+      resolveHost: async () => ({ address: '8.8.8.8', family: 4 }),
+      request: fakeRequest([{ status: 429, retryAfter }], []),
+    }), error => error instanceof PublicHttpError && error.status === 429 && error.retryAfterMs === expected);
+  }
 });
 
 test('portal authentication, blocking and rate-limit responses become an immediate manual fallback', async () => {

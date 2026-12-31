@@ -44,6 +44,24 @@ test('cancelling a queued check returns immediately without letting the next req
   assert.deepEqual(events, ['first', 'done', 'last']);
 });
 const signal = new AbortController().signal;
+test('rate limits pause only the affected portal, including already queued reads, until its original deadline', async t => {
+  let now = date.getTime();
+  t.mock.method(Date, 'now', () => now);
+  for (const [status, after, duration] of [[429, 120_000, 120_000], [429, undefined, 60_000], [503, 8000, 8000]] as const) {
+    const host = 'limited-' + duration + '.test';
+    let calls = 0;
+    const read = async () => ++calls;
+    const limited = paced(host, signal, async () => { throw new PublicHttpError(status, false, after); });
+    const queued = paced(host, signal, read);
+    await Promise.all([assert.rejects(limited, { status }), assert.rejects(queued, { status })]);
+    assert.equal(await paced('other-' + duration + '.test', signal, read), 1);
+    now += duration - 1;
+    await assert.rejects(paced(host, signal, read), { status, retryAfterMs: 1 });
+    assert.equal(calls, 1);
+    now++;
+    assert.equal(await paced(host, signal, read), 2);
+  }
+});
 const base = 'https://jobs.example.test/vacancies/456';
 const page = (html: string, url = base) => ({ url, html, visitedUrls: [url] });
 const desc = 'Build accessible websites in TypeScript. Coordinate product delivery and work with the engineering team every week.';
@@ -407,7 +425,7 @@ test('board pagination stops at the last page, retains partial results and isola
   assert.equal(entries.items.length, 2);
   assert.equal(entries.report.state, 'ok');
   const incomplete = await readBoard(board('https://careers.smartrecruiters.com/acme'), signal, { read: async url => {
-    if (url.includes('offset=100')) throw new PublicHttpError(429);
+    if (url.includes('offset=100')) throw new PublicHttpError(429, false, 0);
     return page('{"totalFound":101,"content":[{"id":"123456","name":"Dev"}]}');
   } });
   assert.equal(incomplete.report.state, 'partial');
@@ -489,7 +507,7 @@ test('an ignored or blocked Workday facet does not relabel an unfiltered job as 
   const source = { ...board('https://fallback.wd1.myworkdayjobs.com/Site'), country: 'ES' };
   const facets = [{ facetParameter: 'Country', values: [{ descriptor: 'Spain', count: 1, id: 'f'.repeat(32) }] }];
   const job = { title, externalPath: '/job/Paris/Developer_R1200' };
-  for (const blocked of [true, false]) {
+  for (const blocked of [false, true]) {
     const data = await readBoard(source, signal, { workday: async (_url, _offset, _signal, _, filter) => {
       if (blocked && filter) throw new PublicHttpError(429);
       return page(JSON.stringify({ total: 2, facets, jobPostings: [job, { ...job, externalPath: '/job/Paris/Developer_R1201' }] }));

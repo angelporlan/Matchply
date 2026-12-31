@@ -63,10 +63,19 @@ export type DownloadDependencies = {
 };
 
 export class PublicHttpError extends Error {
-  constructor(readonly status: number, readonly redirected = false) {
+  constructor(readonly status: number, readonly redirected = false, readonly retryAfterMs?: number) {
     super([401, 403, 429].includes(status) ? 'OFFER_PORTAL_BLOCKED' : 'OFFER_PAGE_UNAVAILABLE');
     this.name = 'PublicHttpError';
   }
+}
+
+function retryAfter(header: string | undefined) {
+  const value = header?.trim();
+  if (!value) return;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000
+    : /GMT$/i.test(value) ? Date.parse(value) - Date.now() : NaN;
+  // Remote values cannot keep a host in the worker's memory indefinitely.
+  return ms >= 0 ? Math.min(ms, 86_400_000) : undefined;
 }
 
 type DownloadPolicy = {
@@ -124,7 +133,7 @@ async function download(rawUrl: string, signal: AbortSignal | undefined, depende
         }
         if (status < 200 || status >= 300) {
           res.destroy();
-          reject(new PublicHttpError(status, hop > 0));
+          reject(new PublicHttpError(status, hop > 0, retryAfter(res.headers['retry-after'])));
           return;
         }
         const mediaType = (res.headers['content-type'] || '').split(';', 1)[0].trim();

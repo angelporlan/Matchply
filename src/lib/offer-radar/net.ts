@@ -10,7 +10,16 @@ export function failureState(error: unknown): SourceReport['state'] {
 }
 
 /** Workers share one lane per host. A queued task cannot bypass the pace of a previous scan. */
-const lanes = new Map<string, { end: Promise<void>; next: number }>();
+type Lane = { end: Promise<void>; next: number; paused?: { until: number; status: number } };
+const lanes = new Map<string, Lane>();
+
+function assertAvailable(lane: Lane) {
+  if (!lane.paused) return;
+  const remaining = lane.paused.until - Date.now();
+  if (remaining > 0) throw new PublicHttpError(lane.paused.status, false, remaining);
+  lane.paused = undefined;
+}
+
 function waitForHost(previous: Promise<void>, signal: AbortSignal) {
   signal.throwIfAborted();
   return new Promise<void>((resolve, reject) => {
@@ -25,7 +34,8 @@ function waitForHost(previous: Promise<void>, signal: AbortSignal) {
 
 export async function paced<T>(host: string, signal: AbortSignal, read: () => Promise<T>, gap = 300): Promise<T> {
   signal.throwIfAborted();
-  const lane = lanes.get(host) ?? { end: Promise.resolve(), next: 0 };
+  const lane: Lane = lanes.get(host) ?? { end: Promise.resolve(), next: 0 };
+  assertAvailable(lane);
   const previous = lane.end;
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -36,10 +46,22 @@ export async function paced<T>(host: string, signal: AbortSignal, read: () => Pr
   try {
     await waitForHost(previous, signal);
     signal.throwIfAborted();
+    assertAvailable(lane);
     if (lane.next > Date.now()) await delay(lane.next - Date.now(), undefined, { signal });
     signal.throwIfAborted();
     lane.next = Date.now() + gap;
-    return await read();
+    try {
+      return await read();
+    } catch (issue) {
+      // Respect the server's backoff across searches and checks without spending
+      // a worker slot waiting for a long Retry-After or extending it on each skip.
+      if (issue instanceof PublicHttpError && (issue.status === 429 || (issue.status === 503 && issue.retryAfterMs))) {
+        const until = Date.now() + (issue.retryAfterMs ?? 60_000);
+        lane.paused = { until, status: issue.status };
+        lane.next = Math.max(lane.next, until);
+      }
+      throw issue;
+    }
   } finally {
     release();
     void mine.then(() => {
