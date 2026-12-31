@@ -602,6 +602,13 @@ test('a closure beats stale JobPosting data, but login, unrelated or ambiguous p
   assert.equal(status('<h1>QA</h1><main>' + desc + '<button>Apply</button></main>').reason, 'apply');
   const original = 'https://jobs.ashbyhq.com/acme/' + randomUUID();
   assert.equal(inspectPage(page(jobHtml(), 'https://jobs.ashbyhq.com/acme/' + randomUUID()), original, date).check.reason, 'redirect');
+  assert.equal(inspectPage(page(jobHtml(), original.replace('/acme/', '/other/')), original, date).check.reason, 'redirect');
+  assert.equal(status('<h2>Job not found</h2>', 'https://other.example.test/vacancies/456').reason, 'redirect');
+  const workday = 'https://acme.wd1.myworkdayjobs.com/External/job/Madrid/Engineer_R0155';
+  assert.equal(inspectPage(page(jobHtml(), workday.replace('/External/', '/en-US/External/')), workday, date).check.status, 'active');
+  assert.equal(inspectPage(page(jobHtml(), workday.replace('External', 'OtherSite')), workday, date).check.reason, 'redirect');
+  assert.equal(status(jobHtml(), base + '?utm_source=alert').status, 'active');
+  assert.equal(status(jobHtml(), base + '?jobId=456789').reason, 'redirect');
 });
 
 test('a 404 after redirect, rate limit, unsafe URL or timeout cannot become an expired listing', async () => {

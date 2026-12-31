@@ -1,10 +1,11 @@
 import { log } from '@/lib/logger';
 import { readUnexpiredPage } from '@/lib/offer-radar/liveness';
+import { samePublicPosting } from './identity';
 import { fetchWithAiUsage } from '@/lib/ai-usage-fetch';
 import { NEUTRAL_COMPANY, NEUTRAL_JOB_TITLE } from '@/lib/offer-fields';
 import { extractOffer, isOfferAccessWall, type ExtractedOffer } from './extract';
 import { assertPublicOfferUrl, downloadPublicPage, type PublicPage } from './public-page';
-import { linkedInJobId, normalizeOfferUrl, offerPlatform, sameOfferUrl, usableOfferDescription, type ImportedOffer, type OfferImportStage } from './types';
+import { normalizeOfferUrl, offerPlatform, usableOfferDescription, type ImportedOffer, type OfferImportStage } from './types';
 
 export const OFFER_IMPORT_MODEL = 'gpt-6-luna';
 export class OfferImportError extends Error {
@@ -110,8 +111,10 @@ export async function importOffer(rawUrl: string, dependencies: ImportDependenci
   await progress('reading');
   try {
     page = await readUnexpiredPage(url, signal, download);
-    if (!linkedInJobId(url) || sameOfferUrl(page.url, url)) extracted = extractOffer(page.html, page.url);
-    if (!extracted?.isolatedDescription && isOfferAccessWall(page.html)) throw new OfferImportError('OFFER_PORTAL_BLOCKED');
+    if (page) {
+      extracted = extractOffer(page.html, page.url);
+      if (!extracted?.isolatedDescription && isOfferAccessWall(page.html)) throw new OfferImportError('OFFER_PORTAL_BLOCKED');
+    }
   } catch (error) {
     // A blocked redirect must never be handed to a third-party tool.
     if (error instanceof Error && ['OFFER_URL_BLOCKED', 'OFFER_URL_INVALID', 'OFFER_PORTAL_BLOCKED', 'OFFER_EXPIRED'].includes(error.message)) throw new OfferImportError(error.message);
@@ -139,8 +142,7 @@ export async function importOffer(rawUrl: string, dependencies: ImportDependenci
     tool_choice: 'required', include: ['web_search_call.action.sources'],
   }, signal, apiKey);
   const content = responseText(response);
-  const allowed = [url, ...(page?.visitedUrls || []).filter(candidate => !linkedInJobId(url) || sameOfferUrl(candidate, url))];
-  const sources = responseSources(response).filter(source => allowed.some(expected => sameOfferUrl(source, expected)));
+  const sources = responseSources(response).filter(source => samePublicPosting(source, url));
   if (!sources.length) throw new OfferImportError('OFFER_SOURCE_MISMATCH');
   const data = await structure(content);
   return { ...data, url, platform: offerPlatform(url), sourceMethod: 'web_search', sources };

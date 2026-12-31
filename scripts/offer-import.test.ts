@@ -245,3 +245,33 @@ test('quick capture accepts a single complete posting, never a listing, a wall o
   assert.equal(await read(html(posting), 'https://www.linkedin.com/jobs/view/123/'), null);
   await assert.rejects(read('<title>Access denied</title>' + html(posting)), /OFFER_PORTAL_BLOCKED/);
 });
+
+test('a different employer cannot confirm or replace an offer merely by reusing the numeric ID', async () => {
+  const initial = 'https://careers.acme.test/job/role/123456/';
+  const destination = 'https://careers.elsewhere.test/job/other/123456/';
+  const download = async () => ({ html: html({ ...posting, url: destination }),
+    url: destination, visitedUrls: [initial, destination] });
+  assert.equal(await readPublicPosting(initial, new AbortController().signal, download), null);
+  await assert.rejects(importOffer(initial, { ...dependencies, download, respond: async body => {
+    assert.ok(body.tools, 'a page reached on another site must never be sent for structuring');
+    return { ...response(description), output: [{ type: 'web_search_call', action: { type: 'open_page', url: destination } },
+      ...response(description).output!] };
+  } }), /OFFER_SOURCE_MISMATCH/);
+});
+
+test('quick import reuses exact ATS evidence without HTML or a model and handles explicit closures', async () => {
+  const url = 'https://job-boards.greenhouse.io/acme/jobs/555777';
+  const noHtml = async () => assert.fail('an identified API response needs no fallback');
+  const api = async (target: string) => {
+    assert.equal(target, 'https://boards-api.greenhouse.io/v1/boards/acme/jobs/555777');
+    return { url: target, html: JSON.stringify({ id: 555777, title: 'Engineer', content: posting.description, company_name: 'Acme' }), visitedUrls: [target] };
+  };
+  const data = await readPublicPosting(url, new AbortController().signal, noHtml, api);
+  assert.equal(data?.sourceMethod, 'direct');
+  assert.equal(data?.jobDescription, description);
+  assert.equal(data?.company, 'Acme');
+  assert.deepEqual(data?.sources, [url]);
+  const closed = 'https://jobs.smartrecruiters.com/acme/789111';
+  await assert.rejects(readPublicPosting(closed, new AbortController().signal, noHtml,
+    async target => ({ url: target, html: '{"id":"789111","active":false}', visitedUrls: [target] })), /OFFER_EXPIRED/);
+});

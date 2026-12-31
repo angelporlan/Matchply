@@ -1,7 +1,7 @@
 import { load, type CheerioAPI } from 'cheerio';
 import { htmlText, structuredPostings } from '@/lib/offer-import/extract';
 import { atsRoute } from '@/lib/offer-import/ats-route';
-import { discoveryIdentity, discoveryUrl } from '@/lib/offer-import/identity';
+import { discoveryUrl, samePublicPosting } from '@/lib/offer-import/identity';
 import { assertPublicOfferUrl, downloadAdpJobs, downloadInfoJobs, infoJobsEnabled, downloadPublicPage, downloadPublicText, PublicHttpError, type PublicPage } from '@/lib/offer-import/public-page';
 import { usableOfferDescription } from '@/lib/offer-import/types';
 import { detailEndpoint, type PostingDetail } from './detail-api';
@@ -47,11 +47,7 @@ function corresponds(candidate: unknown, expected: URL) {
   if (!candidate) return true;
   if (typeof candidate !== 'string') return false;
   try {
-    const target = new URL(candidate, expected);
-    if (discoveryIdentity(target.href) === discoveryIdentity(expected.href)) return true;
-    // The same Viterbit posting may declare the localised careers host in its schema.
-    return expected.hostname === 'careers.prosegur.com' && target.hostname === 'careers-es.prosegur.com'
-      && target.pathname === expected.pathname && !target.search;
+    return samePublicPosting(new URL(candidate, expected).href, expected.href);
   } catch { return false; }
 }
 
@@ -79,10 +75,7 @@ export function inspectPage(page: PublicPage, requested: string, now = new Date(
   if (WALL.test(header) || $('#challenge-form, #cf-challenge-running').length ||
     /\/(?:authwall|login|sign-?in|checkpoint|captcha)(?:\/|$)/i.test(target.pathname) ||
     ($('input[type="password"]').length && /log in|sign in|iniciar sesi[oó]n/i.test(header))) return result('unknown', 'blocked', now);
-  const redirected = !corresponds(initial.href, target);
-  const linkId = (url: URL) => atsRoute(new URL(discoveryUrl(url.href)))?.id ?? url.pathname.match(/\/(?:view|job|jobs|careers|job_posting)\/(?:[^/]+-)?(\d+)\/?$/i)?.[1];
-  if (redirected && (GENERIC.test(target.pathname) || (linkId(initial) && linkId(target) && linkId(initial) !== linkId(target)) ||
-    initial.hostname.endsWith('.linkedin.com'))) return result('unknown', 'redirect', now);
+  if (!corresponds(initial.href, target)) return result('unknown', 'redirect', now);
 
   let postings = structuredPostings($);
   // Some Trakstar HTML contains literal newlines in JSON-LD strings.
@@ -163,7 +156,7 @@ export function inspectPage(page: PublicPage, requested: string, now = new Date(
       clean($('meta[property="og:site_name"]').attr('content'));
     return fromDetail({ title: heading, company, description: htmlText(container.html() || '') }, 'apply', now);
   }
-  return result('unknown', redirected ? 'redirect' : 'ambiguous', now);
+  return result('unknown', 'ambiguous', now);
 }
 
 function classifyFailure(error: unknown, now: Date) {
@@ -188,7 +181,10 @@ export async function readUnexpiredPage(url: string, signal: AbortSignal,
     if (classifyFailure(error, new Date()).check.status === 'expired') throw new Error('OFFER_EXPIRED');
     throw error;
   }
-  if (inspectPage(page, url).check.status === 'expired') throw new Error('OFFER_EXPIRED');
+  const { check } = inspectPage(page, url);
+  if (check.status === 'expired') throw new Error('OFFER_EXPIRED');
+  if (check.reason === 'blocked') throw new Error('OFFER_PORTAL_BLOCKED');
+  if (check.reason === 'redirect') return null;
   return page;
 }
 

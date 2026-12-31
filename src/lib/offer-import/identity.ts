@@ -24,6 +24,23 @@ export function discoveryIdentity(raw: string): string {
   return `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}${url.search}`;
 }
 
+/** IDs are scoped to a portal and often to a tenant. A matching number alone
+ * is insufficient evidence after a redirect or in a search citation. */
+export function samePublicPosting(candidate: string, expected: string) {
+  try {
+    const a = new URL(discoveryUrl(candidate));
+    const b = new URL(discoveryUrl(expected));
+    if (discoveryIdentity(a.href) === discoveryIdentity(b.href)) return true;
+    if (a.search || b.search) return false;
+    if (a.hostname === b.hostname && /^[\w-]+\.wd\d+\.myworkdayjobs\.com$/.test(a.hostname)) {
+      const path = (url: URL) => url.pathname.replace(/^\/[a-z]{2}-[A-Z]{2}\//, '/').replace(/\/$/, '');
+      return /^\/[\w-]+\/job\//.test(path(a)) && path(a) === path(b);
+    }
+    return [a, b].every(url => ['careers.prosegur.com', 'careers-es.prosegur.com'].includes(url.hostname))
+      && a.pathname === b.pathname;
+  } catch { return false; }
+}
+
 export function externalIdentity(offer: { url: string }) {
   const linkedinId = linkedInJobId(offer.url);
   return linkedinId ? { externalSource: 'linkedin', externalId: linkedinId }
