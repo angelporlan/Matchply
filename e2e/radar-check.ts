@@ -118,6 +118,34 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
     await expect(field).toHaveValue('');
     await expect(page.getByRole('textbox', { name: /Enlaces públicos|Public job URLs/ })).toHaveValue('https://www.linkedin.com/jobs/view/123456789/');
     expect(sent.join('\n')).not.toMatch(/PRIVATE_ALERT_SENTINEL|PRIVATE_TRACKER|jobs\/view\/123456789|"action":"(?:save|import)"/);
+    const external = Array.from({ length: 201 }, (_, n) => 'https://jobs.example.test/private-batch-' + n);
+    await page.locator('input[type="file"][accept*=".json"]').setInputFiles({
+      name: 'scan.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ version: 'careerops.scan.receipt@1', added_urls: external, email: 'PRIVATE_RECEIPT' })),
+    });
+    const batch = page.getByRole('combobox', { name: /Lote de enlaces|Link batch/ });
+    const urls = page.getByRole('textbox', { name: /Enlaces públicos|Public job URLs/ });
+    await expect(batch).toHaveValue('0');
+    await expect(urls).toHaveValue(external.slice(0, 100).join('\n'));
+    await batch.selectOption('2');
+    await expect(urls).toHaveValue(external[200]);
+    await page.getByRole('button', { name: /^Buscar$|^Search$/ }).click();
+    await page.getByRole('button', { name: /Importar enlaces|Import links/ }).click();
+    await expect(batch).toHaveValue('2');
+    expect(sent.join('\n')).not.toMatch(/PRIVATE_RECEIPT|private-batch-/);
+    let submitted: string[] = [];
+    await page.route('**/api/offers/radar', async route => {
+      const request = route.request();
+      if (request.method() !== 'POST' || request.postDataJSON().action !== 'import') return route.fallback();
+      submitted = request.postDataJSON().links;
+      return route.fulfill({ json: { id: jobId, status: 'completed', progress: { action: 'import', stage: 'completed', done: 1, total: 1 } } });
+    });
+    await page.getByRole('button', { name: /Comprobar enlaces|Check links/ }).click();
+    await expect(page.getByText(/1 de 3 lotes comprobados|1 of 3 batches checked/)).toBeVisible();
+    expect(submitted).toEqual([external[200]]);
+    expect(sent.join('\n')).not.toMatch(/PRIVATE_RECEIPT|private-batch-0\b/);
+    await page.getByRole('button', { name: /Siguiente lote pendiente|Next unchecked batch/ }).click();
+    await expect(batch).toHaveValue('0');
   } finally {
     await client.query('delete from "user" where id=$1', [owner]);
     await client.end();

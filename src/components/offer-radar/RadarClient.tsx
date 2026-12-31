@@ -8,7 +8,8 @@ import { refreshPlanUsage } from '@/lib/plan-presentation';
 import { defaultCriteria, type BoardInput, type RadarCriteria, type RadarHistory, type RadarJobView,
   type RadarPage, type RadarProgress, type RadarTask } from '@/lib/offer-radar/types';
 import { checkSummary, followRadar, progressLabel, radarError, radarRequest } from './client';
-import { ImportLinks, SearchForm } from './SearchForm';
+import { SearchForm } from './SearchForm';
+import { ImportLinks } from './ImportLinks';
 import History from './History';
 import Results, { initialFilter, type ResultFilter } from './Results';
 
@@ -198,8 +199,8 @@ export default function RadarClient({ initial, sources, infoJobs }: { initial: R
             <FileInput className={icon} aria-hidden="true" />{es ? 'Importar enlaces' : 'Import links'}
           </button>
         </div>
-        {importing ? <ImportLinks busy={busy} run={links => void run({ action: 'import', links })} /> :
-          <SearchForm infoJobs={infoJobs} busy={busy} sources={sources} criteria={criteria} onChange={setCriteria}
+        <div hidden={!importing}><ImportLinks busy={busy} run={links => run({ action: 'import', links })} /></div>
+        {!importing && <SearchForm infoJobs={infoJobs} busy={busy} sources={sources} criteria={criteria} onChange={setCriteria}
             search={() => void run({ action: 'search', criteria })} pin={name => run({ action: 'pin', name, criteria, id: crypto.randomUUID() })} />}
         {notice && <p className="mt-3 text-sm text-success-text" role="status">{notice}</p>}
       </div>

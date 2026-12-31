@@ -1,15 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { Bookmark, ChevronDown, ExternalLink, ListPlus, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Bookmark, ChevronDown, ExternalLink, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
-import { linkedInAlertLinks, receiptLinks } from '@/lib/offer-radar/receipt';
 import manifest from '@/assets/employers/manifest.json';
 import EmployerDirectory from './EmployerDirectory';
-import { CONTRACTS, MAP_URL, MAX_BOARDS, MAX_CHECK, WORKPLACES, defaultCriteria,
+import { CONTRACTS, MAP_URL, MAX_BOARDS, WORKPLACES, defaultCriteria,
   type BoardInput, type RadarCriteria } from '@/lib/offer-radar/types';
-import { checkBox, field, label, radarError } from './client';
+import { checkBox, field, label } from './client';
 
 export const workplaces = {
   es: { any: 'Cualquiera', remote: 'Remoto', hybrid: 'Híbrido', onsite: 'Presencial' },
@@ -19,9 +18,9 @@ export const contracts = {
   es: { any: 'Cualquiera', full_time: 'Jornada completa', part_time: 'Jornada parcial', internship: 'Prácticas', contract: 'Por proyecto', temporary: 'Temporal' },
   en: { any: 'Any', full_time: 'Full time', part_time: 'Part time', internship: 'Internship', contract: 'Contract', temporary: 'Temporary' },
 };
-const expandable = 'flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-text [&::-webkit-details-marker]:hidden';
+export const expandable = 'flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-text [&::-webkit-details-marker]:hidden';
 const icon = 'h-4 w-4 shrink-0 stroke-[1.75]';
-const arrow = <ChevronDown aria-hidden="true" className={icon + ' ml-auto group-open:rotate-180'} />;
+export const arrow = <ChevronDown aria-hidden="true" className={icon + ' ml-auto group-open:rotate-180'} />;
 
 type Props = {
   busy: boolean;
@@ -226,81 +225,5 @@ export function SearchForm({ busy, sources, infoJobs, criteria: c, onChange, sea
         </>}
       </div>
     </fieldset>
-  </form>;
-}
-
-export function ImportLinks({ busy, run }: { busy: boolean; run: (links: string[]) => void }) {
-  const { language } = useLanguage();
-  const es = language === 'es';
-  const [links, setLinks] = useState('');
-  const [error, setError] = useState('');
-  const [reading, setReading] = useState(false);
-  const [alertText, setAlertText] = useState('');
-  const [notice, setNotice] = useState('');
-  const extract = () => {
-    setError(''); setNotice('');
-    try {
-      const clean = linkedInAlertLinks(alertText);
-      if (!clean.length) {
-        setNotice(es ? 'No encontramos enlaces de ofertas de LinkedIn en el texto.' : 'No LinkedIn job links found in the text.');
-        return;
-      }
-      const next = receiptLinks([links, ...clean].join('\n'));
-      setLinks(next.join('\n')); setAlertText('');
-      setNotice(es ? `Enlaces en la lista · ${next.length}. Revísalos antes de comprobarlos.` :
-        `Links in the list · ${next.length}. Review them before checking.`);
-    } catch (issue) { setError(radarError(issue, language)); }
-  };
-  const read = async (file?: File) => {
-    if (!file) return;
-    setError(''); setReading(true);
-    try {
-      if (file.size > 2 * 1024 * 1024) throw new Error('RADAR_LIMIT');
-      setLinks(receiptLinks(await file.text()).join('\n'));
-    } catch (issue) { setLinks(''); setError(radarError(issue, language)); }
-    finally { setReading(false); }
-  };
-  return <form className="space-y-4" onSubmit={event => {
-    event.preventDefault(); setError('');
-    try { run(receiptLinks(links)); } catch (issue) { setError(radarError(issue, language)); }
-  }}>
-    <label className={label}>
-      {es ? `Enlaces públicos de ofertas, uno por línea (máx. ${MAX_CHECK})` : `Public job URLs, one per line (up to ${MAX_CHECK})`}
-      <textarea className={field} rows={6} required value={links} autoComplete="off" spellCheck={false}
-        onChange={event => { setLinks(event.target.value); setError(''); }} placeholder="https://…"/>
-    </label>
-    <label className={label}>{es ? 'O abre el JSON de scan.mjs o un TXT (2 MB)' : 'Or open a scan.mjs JSON or TXT file (2 MB)'}
-      <input type="file" accept=".json,.txt,application/json,text/plain" className="min-h-11 w-full text-sm file:mr-3 file:rounded-lg file:border file:border-control file:bg-surface file:px-3 file:py-2 file:text-text"
-        disabled={reading || busy} onChange={event => { void read(event.target.files?.[0]); event.target.value = ''; }} />
-    </label>
-    <details className="group border-y border-subtle">
-      <summary className={expandable}>{es ? 'Pegar una alerta de LinkedIn' : 'Paste a LinkedIn alert'}{arrow}</summary>
-      <p className="mb-3 text-sm leading-6 text-text-muted">{es ?
-        'El texto se lee en tu dispositivo. Extraemos únicamente los identificadores de las ofertas para crear enlaces públicos sin seguimiento.' :
-        'Your device reads the text. We extract only job IDs to create public links without tracking.'}</p>
-      <label className={label}>{es ? 'Texto de la alerta' : 'Alert text'}
-        <textarea rows={3} className={field} autoComplete="off" spellCheck={false} value={alertText}
-          maxLength={2 * 1024 * 1024} onChange={event => { setAlertText(event.target.value); setNotice(''); }}
-          onPaste={event => {
-            const html = event.clipboardData.getData('text/html');
-            if (!html || html.length > 2 * 1024 * 1024) return;
-            // Some mail clients put the URLs only in the rich clipboard format.
-            try {
-              const found = linkedInAlertLinks(html);
-              if (!found.length) return;
-              event.preventDefault();
-              setAlertText(found.join('\n')); setNotice('');
-            } catch { /* Let the plain text paste through for manual review. */ }
-          }} />
-      </label>
-      <Button type="button" className="my-3" variant="secondary" disabled={reading || busy || !alertText.trim()} onClick={extract}>
-        {es ? 'Extraer enlaces' : 'Extract links'}
-      </Button>
-      {notice && <p role="status" className="mb-3 text-sm">{notice}</p>}
-    </details>
-    <p className="text-sm leading-6 text-text-muted">{es ? 'El archivo se lee en tu dispositivo. Solo se envían los enlaces de la lista. Verás los anuncios abiertos con puesto y empresa identificables antes de guardar nada en tu tablero.' :
-      'Your device reads the file. Only the listed URLs are sent. Review open jobs with an identifiable title and company before adding anything to your board.'}</p>
-    {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
-    <Button type="submit" disabled={reading || busy || !links.trim()}><ListPlus className={icon} aria-hidden="true" />{es ? 'Comprobar enlaces' : 'Check links'}</Button>
   </form>;
 }

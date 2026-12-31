@@ -145,7 +145,8 @@ export type RadarPage = {
   job: RadarJobView;
 };
 export type RadarErrorCode = 'RADAR_INVALID' | 'RADAR_SOURCE' | 'RADAR_BUSY' | 'RADAR_UNAVAILABLE'
-  | 'RADAR_CONFLICT' | 'RADAR_NOT_FOUND' | 'RADAR_LIMIT' | 'RADAR_LEASE_LOST' | 'RADAR_MAP_QUERY';
+  | 'RADAR_CONFLICT' | 'RADAR_NOT_FOUND' | 'RADAR_LIMIT' | 'RADAR_LEASE_LOST' | 'RADAR_MAP_QUERY'
+  | 'RADAR_FILE_LIMIT' | 'RADAR_EMPTY_FILE';
 export class RadarError extends Error {
   constructor(readonly code: RadarErrorCode, readonly status = 400) { super(code); this.name = 'RadarError'; }
 }

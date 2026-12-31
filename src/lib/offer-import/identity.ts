@@ -5,15 +5,11 @@ import { jobOffers, radarItems } from '@/db/schema';
 import type { PlanDb } from '@/lib/plan-store';
 import { atsRoute } from './ats-route';
 import { assertPublicOfferUrl } from './public-page';
-import { linkedInJobId } from './types';
+import { linkedInJobId, listingUrl } from './types';
 
-const TRACKING = /^(utm_.+|trk|trackingId|refId|ref|source|fbclid|gclid|gh_src|lever-source|lever-origin|ashby_source)$/i;
 /** Preserve job identifiers and functional parameters; discard tracking for deduplication. */
 export function discoveryUrl(raw: string): string {
-  const url = assertPublicOfferUrl(raw);
-  for (const key of Array.from(url.searchParams.keys())) if (TRACKING.test(key)) url.searchParams.delete(key);
-  url.searchParams.sort();
-  return url.toString();
+  return listingUrl(assertPublicOfferUrl(raw));
 }
 export function discoveryIdentity(raw: string): string {
   const id = linkedInJobId(raw);

@@ -1,5 +1,5 @@
 import type { Language } from '@/lib/i18n/types';
-import { MAX_CHECK, MAX_SAVE, type RadarJobView, type RadarProgress } from '@/lib/offer-radar/types';
+import { MAX_CHECK, MAX_RESULTS, MAX_SAVE, type RadarJobView, type RadarProgress } from '@/lib/offer-radar/types';
 
 export async function radarRequest<T>(params: Record<string, string> = {}, body?: object, signal?: AbortSignal): Promise<T> {
   const query = new URLSearchParams(params);
@@ -47,6 +47,8 @@ export async function followRadar(initial: RadarJobView, signal: AbortSignal, up
 export function radarError(error: unknown, lang: Language) {
   const es = lang === 'es';
   switch (error instanceof Error ? error.message : error) {
+    case 'RADAR_FILE_LIMIT': return es ? `El archivo admite hasta ${MAX_RESULTS} enlaces únicos y 2 MB.` : `Files can contain up to ${MAX_RESULTS} unique URLs and 2 MB.`;
+    case 'RADAR_EMPTY_FILE': return es ? 'El archivo no contiene enlaces nuevos de ofertas.' : 'The file contains no new job links.';
     case 'RADAR_INVALID': return es ? 'Revisa los filtros y el formato de los enlaces. Evita datos de contacto.' : 'Review your filters and links. Leave out contact details.';
     case 'RADAR_MAP_QUERY': return es ? 'Indica un puesto o empresas para consultar Map. Usa hasta diez palabras por puesto, incluida la ubicación.' : 'Enter a job title or employers for Map. Use up to ten words per title, including the location.';
     case 'RADAR_SOURCE': return es ? 'Elige una fuente y revisa sus enlaces. Usa páginas públicas de empleo sin claves ni credenciales.' : 'Choose a source and check its links. Use public career pages without keys or credentials.';

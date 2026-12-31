@@ -17,7 +17,7 @@ import { deadlinePassed, inspectOffer, inspectPage } from '@/lib/offer-radar/liv
 import { expandMapCards, mapFilters, parseMap, searchMap } from '@/lib/offer-radar/map';
 import { paced } from '@/lib/offer-radar/net';
 import { asDate, posting, salaryRange } from '@/lib/offer-radar/posting';
-import { linkedInAlertLinks, receiptLinks } from '@/lib/offer-radar/receipt';
+import { linkedInAlertLinks, receiptBatches, receiptLinks } from '@/lib/offer-radar/receipt';
 import { readBoard, scanOffers } from '@/lib/offer-radar/scan';
 import { tecnoFeed, tecnoPosting } from '@/lib/offer-radar/tecnoempleo';
 import { defaultCriteria, MAX_RESULTS, type RadarCard } from '@/lib/offer-radar/types';
@@ -93,7 +93,8 @@ test('scan receipts are parsed locally, stripped of private data and checked aga
   assert.deepEqual(links, [base]);
   assert.deepEqual(receiptLinks(base + '\n' + base), links);
   assert.throws(() => receiptLinks('{"added_urls":[]}'), /RADAR_INVALID/);
-  assert.throws(() => receiptLinks('x'.repeat(2 * 1024 * 1024 + 1)), /RADAR_LIMIT/);
+  assert.throws(() => receiptLinks('x'.repeat(2 * 1024 * 1024 + 1)), /RADAR_FILE_LIMIT/);
+  assert.throws(() => receiptLinks('é'.repeat(1024 * 1024 + 1)), /RADAR_FILE_LIMIT/);
   for (const link of ['javascript:evil', 'https://a:b@jobs.test/1', base + '?accessToken=1', base + '?%74oken=1',
     base + '?X-Amz-Signature=a', base + '?api_key=123', base + '?PASSword=abc']) {
     assert.throws(() => receiptLinks(link), /RADAR_SOURCE/);
@@ -102,6 +103,20 @@ test('scan receipts are parsed locally, stripped of private data and checked aga
   }
   assert.throws(() => parseTask({ action: 'import', requestId: randomUUID(), links: ['http://127.0.0.1/job/1'] }), /RADAR_SOURCE/);
   assert.equal(discoveryUrl(base + '?id=4&utm_source=x#apply'), base + '?id=4');
+});
+
+test('large receipts are split locally after deduplication and the worker still admits at most 100 URLs', () => {
+  const many = Array.from({ length: 205 }, (_, i) => base + '?id=' + i);
+  const batches = receiptBatches(JSON.stringify({ version: 'careerops.scan.receipt@1',
+    added_urls: [many[0] + '&utm_source=private', ...many, many[0] + '#same'], email: 'private@example.test' }));
+  assert.deepEqual(batches.map(batch => batch.length), [100, 100, 5]);
+  assert.deepEqual(batches.flat(), many);
+  assert.doesNotMatch(JSON.stringify(batches), /private/);
+  assert.throws(() => parseTask({ action: 'import', requestId: randomUUID(), links: many }), /RADAR_LIMIT/);
+  assert.throws(() => receiptLinks('[]'), /RADAR_EMPTY_FILE/);
+  assert.throws(() => receiptLinks(Array.from({ length: 5001 }, (_, i) => base + '/' + i).join('\n')), /RADAR_FILE_LIMIT/);
+  assert.deepEqual(receiptLinks(['https://job-boards.greenhouse.io/acme/jobs/789123',
+    'https://boards.greenhouse.io/acme/jobs/789123?gh_src=tracking'].join('\n')), ['https://job-boards.greenhouse.io/acme/jobs/789123']);
 });
 
 test('public boards are normalized onto fixed endpoints with no arbitrary method or query', () => {

@@ -35,6 +35,16 @@ export function hasPrivateParameters(url: URL) {
     /^(?:(?:access|refresh|id|auth|private|invite|session)[_-]?)?token$|^(?:password|passwd|secret|signature|api[_-]?key|authorization|x-amz-(?:credential|signature|security-token)|x-goog-signature)$/i.test(key.trim()));
 }
 
+const TRACKING = /^(utm_.+|trk|trackingId|refId|ref|source|fbclid|gclid|gh_src|lever-source|lever-origin|ashby_source)$/i;
+
+/** Strip tracking before a public URL leaves the device, preserving functional query keys. */
+export function listingUrl(url: URL) {
+  for (const key of Array.from(url.searchParams.keys())) if (TRACKING.test(key)) url.searchParams.delete(key);
+  url.searchParams.sort();
+  url.hash = '';
+  return url.href;
+}
+
 /** Keep functional query parameters on other portals. */
 export function normalizeOfferUrl(rawUrl: string): string {
   const url = new URL(rawUrl.trim());
