@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { jobOffers } from '@/db/schema';
+import { jobOffers, radarItems } from '@/db/schema';
+import type { PlanDb } from '@/lib/plan-store';
+import { atsRoute } from './ats-route';
 import { assertPublicOfferUrl } from './public-page';
 import { linkedInJobId } from './types';
 
-const TRACKING = /^(utm_.+|trk|trackingId|refId|ref|source|fbclid|gclid)$/i;
+const TRACKING = /^(utm_.+|trk|trackingId|refId|ref|source|fbclid|gclid|gh_src|lever-source|lever-origin|ashby_source)$/i;
 /** Preserve job identifiers and functional parameters; discard tracking for deduplication. */
 export function discoveryUrl(raw: string): string {
   const url = assertPublicOfferUrl(raw);
@@ -17,6 +19,8 @@ export function discoveryIdentity(raw: string): string {
   const id = linkedInJobId(raw);
   if (id) return `linkedin:${id}`;
   const url = new URL(discoveryUrl(raw));
+  const route = atsRoute(url);
+  if (route) return route.key;
   return `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}${url.search}`;
 }
 
@@ -26,28 +30,56 @@ export function externalIdentity(offer: { url: string }) {
     : { externalSource: 'offer_discovery', externalId: createHash('sha256').update(discoveryIdentity(offer.url)).digest('hex') };
 }
 
+// Leave foreign integration IDs intact when a person corrects a link in Matchply.
+export async function identityAfterLinkEdit(tx: PlanDb, userId: string, offerId: string, source: string | null, url: string | null) {
+  await tx.update(radarItems).set({ offerId: null }).where(and(
+    eq(radarItems.userId, userId), eq(radarItems.offerId, offerId),
+  ));
+  if (source && !['offer_discovery', 'linkedin'].includes(source)) return {};
+  return url && (source === 'offer_discovery' || linkedInJobId(url)) ? externalIdentity({ url })
+    : { externalSource: null, externalId: null };
+}
+
 /** Query only matching URL paths/identities, including archived offers; never load the user's whole board. */
 export async function existingOfferKeys(userId: string, offers: { url: string }[], executor: typeof db = db) {
   const keys = new Map<string, string>();
   if (!offers.length) return keys;
-  const conditions = offers.map(offer => {
+  const identifiers = new Map<string, string>();
+  const paths = new Set<string>();
+  const linkedin = new Set<string>();
+  const discovered = new Set<string>();
+  const atsIds = new Set<string>();
+  for (const offer of offers) {
     const identity = externalIdentity(offer);
-    const linkedinId = linkedInJobId(offer.url);
-    const url = new URL(offer.url);
-    const path = `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}`;
-    return or(and(eq(jobOffers.externalSource, identity.externalSource), eq(jobOffers.externalId, identity.externalId)),
-      ...(linkedinId ? [sql`${jobOffers.url} ~* ${`^https?://([^/]+[.])?linkedin[.]com/jobs/view/([^/]*-)?${linkedinId}([/?#]|$)`}`] : []),
-      sql`rtrim(split_part(split_part(regexp_replace(${jobOffers.url}, '^https?://(www[.])?', ''), '?', 1), '#', 1), '/') = ${path}`);
-  });
+    const url = new URL(discoveryUrl(offer.url));
+    const route = atsRoute(url);
+    if (route) {
+      atsIds.add(route.id);
+      if (route.greenhouse === 'elastic') paths.add('jobs.elastic.co/jobs');
+      if (route.greenhouse === 'mongodb') paths.add('mongodb.com/careers/job');
+      if (route.greenhouse === 'wizeline') paths.add('wizeline.ai/careers/job');
+    }
+    identifiers.set(`${identity.externalSource}:${identity.externalId}`, discoveryIdentity(offer.url));
+    (identity.externalSource === 'linkedin' ? linkedin : discovered).add(identity.externalId);
+    paths.add(`${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}`);
+  }
+  // Apply URL normalisation once per row even for a scan with hundreds of candidates.
+  const path = sql`rtrim(split_part(split_part(regexp_replace(${jobOffers.url}, '^https?://(www[.])?', ''), '?', 1), '#', 1), '/')`;
+  const conditions = [
+    inArray(path, Array.from(paths)),
+    // Imported/manual rows may predate canonical ATS identities or use a different localized slug.
+    // These are only candidates. Compare the full tenant-aware identity again below.
+    atsIds.size ? inArray(sql`substring(${path} from '/(?:of-i)?([0-9A-Za-z]{6,64}|[a-fA-F0-9-]{36})(?:-[^/]*|/apply|/application)?$')`, Array.from(atsIds)) : undefined,
+    discovered.size ? and(eq(jobOffers.externalSource, 'offer_discovery'), inArray(jobOffers.externalId, Array.from(discovered))) : undefined,
+    linkedin.size ? and(eq(jobOffers.externalSource, 'linkedin'), inArray(jobOffers.externalId, Array.from(linkedin))) : undefined,
+    linkedin.size ? sql`${jobOffers.url} ~* ${`^https?://([^/]+[.])?linkedin[.]com/jobs/view/([^/]*-)?(${Array.from(linkedin).join('|')})([/?#]|$)`}` : undefined,
+  ];
   const existing = await executor.select({ id: jobOffers.id, url: jobOffers.url, externalSource: jobOffers.externalSource, externalId: jobOffers.externalId })
     .from(jobOffers).where(and(eq(jobOffers.userId, userId), or(...conditions)));
   for (const row of existing) {
     if (row.url) try { keys.set(discoveryIdentity(row.url), row.id); } catch { /* Legacy URLs can be malformed. */ }
-    if (row.externalSource === 'linkedin' && row.externalId) keys.set(`linkedin:${row.externalId}`, row.id);
-    for (const offer of offers) {
-      const identity = externalIdentity(offer);
-      if (row.externalSource === identity.externalSource && row.externalId === identity.externalId) keys.set(discoveryIdentity(offer.url), row.id);
-    }
+    const original = identifiers.get(`${row.externalSource}:${row.externalId}`);
+    if (original) keys.set(original, row.id);
   }
   return keys;
 }

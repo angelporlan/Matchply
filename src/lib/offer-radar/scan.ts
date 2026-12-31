@@ -1,0 +1,121 @@
+import { downloadAdpJobs, downloadBoardFeed, downloadWorkdayPage } from '@/lib/offer-import/public-page';
+import { boardsFor, STARTER_SOURCES, type Board } from './boards';
+import { parseFeed } from './feeds';
+import { adpOrganization, oracleFeed } from './career-feeds';
+import { shortlist } from './filter';
+import { searchInfoJobs } from './infojobs';
+import { searchJoppy } from './joppy';
+import { searchMap } from './map';
+import { failureState, paced, parallel } from './net';
+import type { RadarCard, RadarCriteria, SourceReport } from './types';
+
+export type BoardResult = { items: RadarCard[]; report: SourceReport };
+const publicCache = new Map<string, { until: number; data: BoardResult }>();
+
+export async function readBoard(board: Board, signal: AbortSignal, read = downloadBoardFeed, workday = downloadWorkdayPage, adp = downloadAdpJobs): Promise<BoardResult> {
+  const { endpoint, name, provider } = board;
+  const host = new URL(endpoint).hostname;
+  const share = read === downloadBoardFeed && workday === downloadWorkdayPage && adp === downloadAdpJobs &&
+    STARTER_SOURCES.some(source => source.name === name && new URL(source.url).href === board.url);
+  const cached = share && publicCache.get(endpoint);
+  if (cached && cached.until > Date.now()) return cached.data;
+  if (provider === 'Joppy') {
+    const data = await searchJoppy(name, endpoint, signal, read);
+    if (share && data.items.length && data.report.state === 'ok') publicCache.set(endpoint, { until: Date.now() + 15 * 60_000, data });
+    return data;
+  }
+  const items: RadarCard[] = [];
+  const report: SourceReport = { name, provider, count: 0, state: 'ok' };
+  const pageSize = provider === 'Workday' ? 20 : ['ADP-MyJobs', 'OracleCloud'].includes(provider) ? 50 : 100;
+  const maxPages = provider === 'Workday' ? 8 : 5;
+  let startRow = 0;
+  try {
+    const org = provider === 'ADP-MyJobs' ? adpOrganization((await paced(host, signal, () => read(endpoint, signal))).html,
+      new URL(board.url).pathname.split('/')[1]).org : undefined;
+    for (let page = 0; page < maxPages; page++) {
+      const offset = pageSize * page;
+      const target = provider === 'SmartRecruiters' ? `${endpoint}?limit=100&offset=${offset}&status=PUBLIC`
+        : provider === 'OracleCloud' ? oracleFeed(new URL(endpoint).origin, new URL(endpoint).pathname.split('/')[5], offset)
+        : provider === 'Avature' && startRow ? `${endpoint}?jobOffset=${startRow}`
+        : startRow ? `${endpoint}?startrow=${startRow}` : page ? `${endpoint}?page=${page + 1}` : endpoint;
+      let response = await paced(host, signal, () => org ? adp(org, { offset }, signal) : provider === 'Workday'
+        ? workday(endpoint, offset, signal) : read(target, signal));
+      if (provider === 'Keka') {
+        const key = response.html.match(/\/ats\/documents\/([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\/careerportal\//i)?.[1];
+        if (!key) throw new Error('RADAR_FEED_FORMAT');
+        response = await paced(host, signal, () => read(`${endpoint}/api/embedjobs/default/active/${key}`, signal));
+      }
+      if (provider === 'ApplicantPro') {
+        const domain = response.html.match(/\bdomainId\s*:\s*(\d{1,10})\s*,\s*getParams\s*:/)?.[1];
+        if (!domain) throw new Error('RADAR_FEED_FORMAT');
+        const publicJobs = new URL('/core/jobs/' + domain + '?getParams=%7B%7D', endpoint);
+        response = await paced(host, signal, () => read(publicJobs.href, signal));
+      }
+      const feed = parseFeed(board, response.html, page + 1);
+      report.provider = feed.provider;
+      // Some Workday tenants only report the real total for offset zero.
+      if (feed.total !== undefined) report.total = Math.max(report.total ?? 0, feed.total);
+      items.push(...feed.items);
+      const apiPages = ['SmartRecruiters', 'Workday', 'ADP-MyJobs', 'OracleCloud'].includes(provider) && (report.total ?? 0) > offset + pageSize;
+      const nextRow = feed.offsets?.filter(n => n > startRow && n <= startRow + 500).sort((a, b) => a - b)[0];
+      const htmlPages = (feed.provider === 'Bizneo' && feed.next && new URL(endpoint).pathname === '/jobs') || !!nextRow;
+      if (nextRow) startRow = nextRow;
+      if ((!apiPages && !htmlPages) || !feed.items.length) {
+        if ((report.total ?? 0) > items.length || feed.next && !htmlPages) report.state = 'partial';
+        break;
+      }
+      if (page + 1 === maxPages) report.state = 'partial';
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    report.state = items.length ? 'partial' : failureState(error);
+  }
+  report.count = items.length;
+  const data = { items, report };
+  if (share && items.length && report.state === 'ok') publicCache.set(endpoint, { until: Date.now() + 5 * 60_000, data });
+  return data;
+}
+
+export type ScanOptions = {
+  signal: AbortSignal;
+  date?: Date;
+  cursors?: Record<string, string>;
+  board?: typeof readBoard;
+  map?: typeof searchMap;
+  infoJobs?: typeof searchInfoJobs;
+  onProgress?: (done: number, total: number) => Promise<void>;
+};
+
+export async function scanOffers(criteria: RadarCriteria, options: ScanOptions) {
+  const { signal, date = new Date(), cursors, onProgress } = options;
+  const boards = cursors ? [] : boardsFor(criteria.boards, criteria.defaults, criteria.location);
+  const tasks: Array<() => Promise<BoardResult>> = boards.map(board => () => (options.board ?? readBoard)(board, signal));
+  let next: Record<string, string> | undefined;
+  const resumes = (pattern: RegExp) => !cursors || Object.keys(cursors).some(key => pattern.test(key));
+  if (criteria.useInfoJobs && resumes(/^ij\d+$/)) tasks.unshift(async () => {
+    const result = await (options.infoJobs ?? searchInfoJobs)(criteria, signal, cursors);
+    next = { ...next, ...result.cursors };
+    return result;
+  });
+  if (criteria.useMap && resumes(/^\d+$/)) tasks.unshift(async () => {
+    const result = await (options.map ?? searchMap)(criteria, signal, date, cursors);
+    next = { ...next, ...result.cursors };
+    return result;
+  });
+  let done = 0;
+  let saving = Promise.resolve();
+  await onProgress?.(0, tasks.length);
+  const results = await parallel(tasks, 4, signal, async run => {
+    const result = await run();
+    const count = ++done;
+    if (count % 3 === 0 || count === tasks.length) {
+      saving = saving.then(() => onProgress?.(count, tasks.length));
+      await saving;
+    }
+    return result;
+  });
+  const cards = results.flatMap(result => result.items);
+  // Later pages apply the company limit across all earlier pages after removing duplicates.
+  const filters = cursors ? { ...criteria, perCompany: 0 } : criteria;
+  return { ...shortlist(cards, filters, date), found: cards.length, sources: results.map(result => result.report), cursors: next };
+}

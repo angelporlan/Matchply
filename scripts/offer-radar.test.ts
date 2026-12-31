@@ -1,0 +1,468 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import type { request as httpRequest } from 'node:http';
+import { PassThrough } from 'node:stream';
+import { discoveryIdentity, discoveryUrl } from '@/lib/offer-import/identity';
+import { downloadInfoJobs, downloadMapDetails, downloadMapPage, downloadWorkdayPage, PublicHttpError } from '@/lib/offer-import/public-page';
+import { boardsFor, parseBoard, STARTER_SOURCES } from '@/lib/offer-radar/boards';
+import { parseCriteria, parseTask } from '@/lib/offer-radar/criteria';
+import { detailEndpoint } from '@/lib/offer-radar/detail-api';
+import { parseFeed } from '@/lib/offer-radar/feeds';
+import { shortlist, signature, titleMatches } from '@/lib/offer-radar/filter';
+import { infoJobsDetail, infoJobsId, infoJobsPosting, searchInfoJobs } from '@/lib/offer-radar/infojobs';
+import { JOPPY_INDEX, joppyCompanies, joppyJobs } from '@/lib/offer-radar/joppy';
+import { deadlinePassed, inspectOffer, inspectPage } from '@/lib/offer-radar/liveness';
+import { expandMapCards, mapFilters, parseMap, searchMap } from '@/lib/offer-radar/map';
+import { asDate, posting, salaryRange } from '@/lib/offer-radar/posting';
+import { linkedInAlertLinks, receiptLinks } from '@/lib/offer-radar/receipt';
+import { readBoard, scanOffers } from '@/lib/offer-radar/scan';
+import { tecnoFeed, tecnoPosting } from '@/lib/offer-radar/tecnoempleo';
+import { defaultCriteria, MAX_RESULTS, type RadarCard } from '@/lib/offer-radar/types';
+import { workAuthorizationQuotes } from '@/lib/offer-radar/work-authorization';
+
+const date = new Date('2026-04-15T12:00:00Z');
+const signal = new AbortController().signal;
+const base = 'https://jobs.example.test/vacancies/456';
+const page = (html: string, url = base) => ({ url, html, visitedUrls: [url] });
+const desc = 'Build accessible websites in TypeScript. Coordinate product delivery and work with the engineering team every week.';
+const title = 'Software Engineer';
+const company = 'Acme';
+const raw = { title, company, url: base, location: 'Málaga' };
+const card = (extra: Partial<RadarCard> = {}) => ({ ...posting(raw)!, ...extra });
+const board = (url: string) => parseBoard({ name: company, url });
+const match = (items: RadarCard[], criteria: object) => shortlist(items, parseCriteria(criteria), date).items;
+const asMcp = (body: object) => JSON.stringify({ result: { structuredContent: body } });
+const uid = 'jc_' + '1'.repeat(24);
+const offer = { id: uid, title, employer: { name: company }, url: base, locations: ['Berlin'], countries: ['DE'], more_locations: true };
+const ij = '8e55718e6d4282979b59a20017186d';
+const ijUrl = 'https://www.infojobs.net/madrid/programador/of-i' + ij;
+const ijRow = { title, id: ij, link: ijUrl, city: 'Madrid', author: { name: company }, workDay: { value: 'Completa' },
+  teleworking: { value: 'Solo teletrabajo' }, salaryMin: { value: '30.000 €' }, salaryMax: { value: '55.000 €' },
+  salaryPeriod: { value: 'Bruto/año' }, published: '2026-04-10' };
+
+test('only explicit public search fields are accepted and a real source is required', () => {
+  assert.deepEqual(parseCriteria({}), defaultCriteria);
+  assert.equal(parseCriteria({ role: '  C#   .NET ', country: 'es' }).role, 'C# .NET');
+  for (const data of [null, [], { cv: 'private' }, { role: 'a@b.test' }, { role: ', ,' }, { role: 'a, b, c, d, e' },
+    { useMap: true }, { mapSuggestions: true, role: 'foo' }, { remoteRegions: true, country: 'ES' },
+    { useMap: true, role: 'qa', remoteRegions: true, country: 'ES', workplace: 'hybrid' },
+    { country: 'ESP' }, { employers: 'https://example.test' }, { location: '123-123-123' },
+    { salaryMin: -1 }, { contract: 'volunteer' }, { perCompany: 1.2 }, { defaults: false },
+    { useInfoJobs: true, role: 'qa', country: 'FR' }, { useInfoJobs: true }]) {
+    assert.throws(() => parseCriteria(data), /RADAR_/);
+  }
+  assert.throws(() => parseTask({ action: 'save', requestId: randomUUID(), ids: Array(11).fill(randomUUID()) }), /RADAR_LIMIT/);
+  assert.throws(() => parseTask({ action: 'search', requestId: randomUUID(), criteria: {}, continueFrom: randomUUID() }), /RADAR_INVALID/);
+  assert.throws(() => parseTask(null), /RADAR_INVALID/);
+});
+
+test('LinkedIn alert extraction retains only public canonical job IDs, never email content or trackers', () => {
+  const input = 'Hello private@example.test\n<a href=3D"https://www.linkedin.com/comm/jobs/vi=\r\new/123456789?token=3Dabc">job</a>\\n' +
+    'https://es.linkedin.com/jobs/view/developer-123456789/ https://linkedin.com/jobs/view/987654321?trk=alert ' +
+    'https://linkedin.com.example.test/jobs/view/55555555 https://tracking.test/go?url=https://linkedin.com/jobs/view/7777777 ' +
+    'https://www.linkedin.com/in/me/ https://user:pass@linkedin.com/jobs/view/6666666';
+  assert.deepEqual(linkedInAlertLinks(input), ['https://www.linkedin.com/jobs/view/123456789/', 'https://www.linkedin.com/jobs/view/987654321/']);
+  assert.deepEqual(linkedInAlertLinks('https://www.linkedin.com/feed/ https://evil.test/jobs/view/12345678'), []);
+  assert.throws(() => linkedInAlertLinks(Array.from({ length: 101 }, (_, i) => 'https://www.linkedin.com/jobs/view/' + (1234567 + i)).join('\n')), /RADAR_LIMIT/);
+});
+
+test('scan receipts are parsed locally, stripped of private data and checked again at the server boundary', () => {
+  const links = receiptLinks(JSON.stringify({ version: 'careerops.scan.receipt@1', added_urls: [base, base + '#apply'], private: 'do not copy' }));
+  assert.deepEqual(links, [base]);
+  assert.deepEqual(receiptLinks(base + '\n' + base), links);
+  assert.throws(() => receiptLinks('{"added_urls":[]}'), /RADAR_INVALID/);
+  assert.throws(() => receiptLinks('x'.repeat(2 * 1024 * 1024 + 1)), /RADAR_LIMIT/);
+  for (const link of ['javascript:evil', 'https://a:b@jobs.test/1', base + '?accessToken=1', base + '?%74oken=1',
+    base + '?X-Amz-Signature=a', base + '?api_key=123', base + '?PASSword=abc']) {
+    assert.throws(() => receiptLinks(link), /RADAR_SOURCE/);
+    assert.throws(() => parseTask({ action: 'import', requestId: randomUUID(), links: [link] }), /RADAR_SOURCE/);
+    assert.equal(posting({ ...raw, url: link }), null);
+  }
+  assert.throws(() => parseTask({ action: 'import', requestId: randomUUID(), links: ['http://127.0.0.1/job/1'] }), /RADAR_SOURCE/);
+  assert.equal(discoveryUrl(base + '?id=4&utm_source=x#apply'), base + '?id=4');
+});
+
+test('public boards are normalized onto fixed endpoints with no arbitrary method or query', () => {
+  assert.equal(boardsFor(STARTER_SOURCES, true).length, STARTER_SOURCES.length);
+  assert.equal(board('https://boards.eu.greenhouse.io/acme').endpoint, 'https://boards-api.greenhouse.io/v1/boards/acme/jobs');
+  assert.equal(board('https://jobs.eu.lever.co/Acme').endpoint, 'https://api.eu.lever.co/v0/postings/Acme?mode=json');
+  assert.equal(board('https://acme.wd3.myworkdayjobs.com/en-US/Careers').endpoint, 'https://acme.wd3.myworkdayjobs.com/wday/cxs/acme/Careers/jobs');
+  for (const url of ['http://careers.test/', 'https://127.0.0.1', 'https://foo.local/', 'https://example.test/path?x=5',
+    'https://example.test/account', 'https://example.test/careers#test', 'https://user:pass@example.test/jobs']) {
+    assert.throws(() => board(url), /RADAR_SOURCE/);
+  }
+  assert.throws(() => downloadWorkdayPage('https://example.test/wday/cxs/acme/Site/jobs', 0, signal));
+  assert.throws(() => downloadMapPage({ cv: 'never' }, signal), /MAP_INVALID_FILTER/);
+  assert.throws(() => downloadMapDetails(['wrong'], signal), /MAP_INVALID_ID/);
+});
+
+test('posting keys recognize supported alternate URLs without collapsing different tenants or functional parameters', () => {
+  for (const [left, right] of [
+    ['https://boards.greenhouse.io/acme/jobs/587211', 'https://job-boards.greenhouse.io/acme/jobs/587211?gh_jid=587211&gh_src=tracking'],
+    ['https://jobs.elastic.co/jobs?gh_jid=9123456&gh_jid=9123456', 'https://job-boards.greenhouse.io/elastic/jobs/9123456'],
+    ['https://apply.workable.com/j/1234ABCD', 'https://apply.workable.com/acme/j/1234ABCD/apply/'],
+    ['https://jobs.smartrecruiters.com/A/1234567-test', 'https://jobs.smartrecruiters.com/A/1234567'],
+    ['https://join.com/companies/acme/1234567-a', 'https://join.com/companies/acme/1234567'],
+    [ijUrl, 'https://www.infojobs.net/other/of-i' + ij],
+  ]) assert.equal(discoveryIdentity(left), discoveryIdentity(right));
+  assert.notEqual(discoveryIdentity(base + '?id=2'), discoveryIdentity(base + '?id=3'));
+  assert.notEqual(discoveryIdentity('https://boards.greenhouse.io/acme/jobs/1234'), discoveryIdentity('https://boards.greenhouse.io/foo/jobs/1234'));
+  assert.notEqual(discoveryIdentity('https://jobs.elastic.co/jobs?gh_jid=1&gh_jid=2'), discoveryIdentity('https://jobs.elastic.co/jobs?gh_jid=1'));
+});
+
+test('title, employer, exclusion, geography and remote matching use only stated evidence', () => {
+  assert.equal(titleMatches('Sr. Back-end Developer · Node.js', 'nodejs backend'), true);
+  assert.equal(titleMatches('C# Engineer', 'C++'), false);
+  assert.equal(titleMatches('JavaScript', 'java'), false);
+  const items = [card({ company: 'Ácme Data' })];
+  assert.equal(match(items, { employers: 'Acme, Other', location: 'malaga', country: 'ES' }).length, 1);
+  assert.equal(match(items, { employers: 'Ac' }).length, 0);
+  assert.equal(match(items, { exclude: 'data' }).length, 0);
+  assert.equal(match(items, { workplace: 'remote' }).length, 0);
+  assert.equal(match([card({ location: 'Santiago de Compostela' })], { country: 'DE' }).length, 0);
+  assert.equal(match([card({ location: 'Valencia, Venezuela' })], { country: 'ES' }).length, 0);
+  const broad = { role: 'programador', useMap: true, mapSuggestions: true, country: 'ES', remoteRegions: true };
+  const remote = card({ source: 'map', countries: ['DE'], remoteRegion: true, workplace: 'remote' });
+  assert.equal(match([remote], broad).length, 1);
+  for (const change of [{ remoteRegions: false }, { mapSuggestions: false }, { exclude: 'engineer' }, { employers: 'other' }]) {
+    assert.equal(match([remote], { ...broad, ...change }).length, 0);
+  }
+  assert.equal(match([{ ...remote, source: 'direct' }], broad).length, 0);
+});
+
+test('hard dates, currency, duplicates, reposts and per-company caps apply before publication', () => {
+  const old = card({ publishedAt: '2026-04-08' });
+  const recent = card({ url: base + '/new', publishedAt: '2026-04-14', annualMaxEur: 60000 });
+  assert.equal(asDate('2026-02-31'), null);
+  assert.equal(asDate('yesterday'), null);
+  assert.equal(salaryRange(10, 55, 'USD', true).annualMaxEur, null);
+  assert.equal(salaryRange(10, 55, 'EUR', false).annualMaxEur, null);
+  assert.deepEqual(match([old, recent, card()], { salaryMin: 55000, postedDays: 3 }), [recent]);
+  assert.equal(match([card({ closingDate: '2026-04-14' })], {}).length, 0);
+  assert.equal(signature(old), signature(recent));
+  const result = shortlist([{ ...old, source: 'map' }, old, recent], parseCriteria({ perCompany: 1 }), date);
+  assert.deepEqual(result.items, [recent]);
+  assert.equal(result.duplicates, 1);
+  assert.equal(result.held, 1);
+  assert.equal(match([{ ...old, source: 'map' }, old], {})[0].source, 'direct');
+  const batch = Array.from({ length: MAX_RESULTS + 3 }, (_, n) => ({ ...old, url: base + '/' + n }));
+  assert.equal(shortlist(batch, defaultCriteria, date).held, 3);
+});
+
+test('native APIs map only public cards, including money, location and contract', () => {
+  const ashby = parseFeed(board('https://jobs.ashbyhq.com/acme'), JSON.stringify({ jobs: [
+    { title, jobUrl: base, isListed: false },
+    { title, jobUrl: base, descriptionPlain: 'NEVER IN LIST', workplaceType: 'Hybrid', employmentType: 'FullTime',
+      address: { postalAddress: { addressCountry: 'ES' } }, compensation: { summaryComponents: [
+        { compensationType: 'Salary', interval: '1 YEAR', minValue: 35000, maxValue: 65000, currencyCode: 'EUR' },
+      ] } },
+  ] }));
+  assert.equal(ashby.items.length, 1);
+  assert.equal(ashby.items[0].annualMaxEur, 65000);
+  assert.equal(ashby.items[0].contract, 'full_time');
+  assert.equal(ashby.items[0].workplace, 'hybrid');
+  assert.deepEqual(ashby.items[0].countries, ['ES']);
+  assert.doesNotMatch(JSON.stringify(ashby), /NEVER IN LIST/);
+  const cases: Array<[string, string, unknown]> = [
+    ['Greenhouse', 'job-boards.greenhouse.io/acme', { jobs: [{ title, absolute_url: base }] }],
+    ['Lever', 'jobs.lever.co/acme', [{ text: title, hostedUrl: base }]],
+    ['Recruitee', 'acme.recruitee.com', { offers: [{ title, careers_url: base, status: 'published' }, { title, careers_url: base, status: 'draft' }] }],
+    ['Workable', 'apply.workable.com/acme', { jobs: [{ title, shortlink: base }] }],
+    ['SmartRecruiters', 'careers.smartrecruiters.com/acme', { content: [{ name: title, id: '123456' }, { name: title, id: '23456', visibility: 'INTERNAL' }] }],
+    ['BambooHR', 'acme.bamboohr.com', { result: [{ jobOpeningName: title, id: 123 }] }],
+    ['Workday', 'acme.wd1.myworkdayjobs.com/External', { jobPostings: [{ title, externalPath: '/job/Engineer_R0155' }, { title, externalPath: '/other' }] }],
+    ['Manfred', 'www.getmanfred.com', [{ position: title, company: { name: company }, status: 'ACTIVE', id: 1, slug: 'developer' }]],
+    ['Pinpoint', 'jobs.example.test/en/postings.json', { data: [{ title, url: base }, { title, url: 'https://other.example.test/job' }] }],
+  ];
+  for (const [provider, path, data] of cases) {
+    const feed = parseFeed(board('https://' + path), JSON.stringify(data));
+    assert.deepEqual(feed.items.map(item => [item.title, item.provider]), [[title, provider]], provider);
+  }
+  assert.throws(() => parseFeed(board('https://jobs.ashbyhq.com/acme'), '{"unavailable":true}'), /RADAR_FEED_FORMAT/);
+});
+
+test('Spanish and international careers pages stay on the employer host and preserve location', () => {
+  const cases = [
+    ['Factorial', 'acme.factorial.com', '<div data-job-postings-url="/job_posting/12" data-location-key="city:Madrid"><span><div>QA</div></span></div>'],
+    ['Viterbit', 'acme.viterbit.site', '<div class="kt-widget4__info"><a href="/qa-1" class="vb-job-title">QA</a><p><i class="la-map-marker"></i>Madrid</p></div>'],
+    ['Bizneo', 'jobs.acme.test/jobs', '<a class="job-card" href="/jobs/qa"><b class="title">QA</b><div class="details"><span class="aggregation">IT</span><span>Madrid</span><span>Híbrido</span></div></a>'],
+    ['Jobvite', 'jobs.jobvite.com/acme', '<table><tr><td class="jv-job-list-name"><a href="/acme/job/foo">QA</a></td><td class="jv-job-list-location">Madrid</td></tr></table>'],
+    ['JazzHR', 'acme.applytojob.com/apply', '<div><div><a class="resumator-job-title-link" href="/apply/x/QA">QA</a></div><p><b class="resumator-job-location">Location:</b> Madrid</p></div>'],
+    ['SuccessFactors', 'work.example.test/search/', '<table><tr class="data-row"><td><a href="/job/qa/12345" class="jobTitle-link">QA</a><a href="/job/qa/12345" class="jobTitle-link">QA</a><span class="jobLocation">Madrid</span></td></tr></table>'],
+    ['Trakstar', 'acme.hire.trakstar.com', '<div class="js-careers-page-job-list-item" data-href="/jobs/qa"><a class="js-job-list-opening-name">QA</a><p class="js-job-list-opening-loc">Madrid</p></div>'],
+    ['JobPosting', 'work.example.test/careers', '<script type="application/ld+json">[{"@type":"JobPosting","title":"QA","url":"/job/qa","jobLocation":{"address":{"addressLocality":"Madrid"}}},{"@type":"JobPosting","title":"Fake","url":"https://external.test/jobs/101"}]</script>'],
+  ];
+  for (const [provider, path, body] of cases) {
+    const feed = parseFeed(board('https://' + path), body);
+    assert.deepEqual(feed.items.map(item => [item.title, item.provider, item.location]), [['QA', provider, 'Madrid']], provider);
+  }
+  assert.throws(() => parseFeed(board('https://jobs.acme.test/'), '<title>Access Denied</title>'), /OFFER_PORTAL_BLOCKED/);
+  const personio = parseFeed(board('https://acme.jobs.personio.de/'), '<workzag-jobs><position><name>Developer</name><id>1735</id><office>Madrid</office><schedule>full-time</schedule></position></workzag-jobs>');
+  assert.equal(personio.items[0].contract, 'full_time');
+  const tt = parseFeed(board('https://acme.teamtailor.com/jobs.rss'), '<rss><channel><item><title>QA</title><link>https://jobs.test/jobs/33</link><remoteStatus>fully</remoteStatus><tt:location><tt:city>Madrid</tt:city></tt:location></item></channel></rss>');
+  assert.equal(tt.items[0].location, 'Madrid');
+  assert.equal(tt.items[0].workplace, 'remote');
+});
+
+test('Tecnoempleo selects a known province code and never guesses a currency or period', () => {
+  const feed = tecnoFeed('madrid');
+  assert.equal(new URL(feed).searchParams.get('pr'), ',263,');
+  assert.equal(tecnoFeed('non-public free text'), tecnoFeed(''));
+  const link = 'https://www.tecnoempleo.com/qa/rf-123abc';
+  const text = '<b>Empresa:</b> Acme<br><b>Provincia:</b> Teletrabajo/Remoto<br><b>Salario:</b> 30000 € - 45000 € Bruto/año';
+  const result = tecnoPosting(feed, title, link, 'Wed, 15 Apr 2026 10:00:00 GMT', text)!;
+  assert.equal(result.annualMaxEur, 45000);
+  assert.equal(result.location, 'Madrid');
+  assert.equal(result.publishedAt, '2026-04-15');
+  assert.equal(result.workplace, 'remote');
+  assert.equal(tecnoPosting(feed, title, link, '', text.replace('/año', '/mes'))?.annualMaxEur, null);
+  assert.equal(tecnoPosting(feed, title, base, '', text), null);
+});
+
+test('Joppy accepts only public job URLs, groups employers and keeps private posting fields out of cards', () => {
+  const id = randomUUID();
+  const portal = 'https://www.joppy.me/es/companies/';
+  const url = portal + 'demo/' + id;
+  const xml = '<urlset>' + [url, url.replace('/es/', '/'), portal + 'demo', portal + '../' + id,
+    portal + 'other/wrong', url.replace('www.joppy.me', 'www.joppy.me.example.test'), url + '?tracking=123']
+    .map(link => '<url><loc>' + link + '</loc></url>').join('') + '</urlset>';
+  assert.deepEqual(joppyCompanies(xml), ['demo']);
+  assert.throws(() => joppyCompanies('<html>Error</html>'), /RADAR_FEED_FORMAT/);
+  assert.equal(board(portal).endpoint, JOPPY_INDEX);
+  assert.equal(board('https://joppy.me/companies/demo').endpoint, portal + 'demo');
+  assert.throws(() => board(url), /RADAR_SOURCE/);
+  assert.equal(discoveryIdentity(url), discoveryIdentity(url.replace('/es/', '/')));
+  assert.notEqual(discoveryIdentity(url), discoveryIdentity(url.replace('demo', 'another')));
+  const job = { uid: id, title, employmentTypes: ['FULL_TIME'], isSalaryPublic: false, salaryMin: 71999,
+    salaryMax: 85345, description: 'PRIVATE_NOT_FOR_LIST', datePosted: '2026-04-04T10:00:00Z',
+    validThrough: '2026-04-30T10:00:00Z', place: { cities: ['Madrid', 'Málaga'], located: 'España', isHybrid: true, isRemote: true } };
+  const employer = { slug: 'demo', name: company, team: ['PRIVATE_TEAM'], jobs: [job, { ...job, uid: '../other' }] };
+  const html = '<script id="__NEXT_DATA__" type="application/json">' +
+    JSON.stringify({ props: { pageProps: { company: employer } } }) + '</script>';
+  assert.throws(() => joppyJobs(html, 'another'), /RADAR_FEED_FORMAT/);
+  const items = joppyJobs(html, 'demo');
+  assert.equal(items.length, 1);
+  assert.equal(items[0].url, url);
+  assert.equal(items[0].workplace, 'hybrid');
+  assert.equal(items[0].contract, 'full_time');
+  assert.equal(items[0].location, 'Madrid · Málaga · España');
+  assert.equal(items[0].closingDate, '2026-04-30');
+  assert.equal(items[0].annualMaxEur, null);
+  assert.doesNotMatch(JSON.stringify(items), /PRIVATE_|71999|85345/);
+  assert.equal(inspectPage(page(jobHtml({ url: url.replace('/es/', '/') }), url), url, date).check.status, 'active');
+});
+
+test('Joppy retains completed employers, stops at a block and never follows an external sitemap URL', async () => {
+  const source = board('https://www.joppy.me/es/companies');
+  const id = randomUUID();
+  const root = 'https://www.joppy.me/es/companies/';
+  const fetched: string[] = [];
+  const result = await readBoard(source, signal, async url => {
+    fetched.push(url);
+    if (url === JOPPY_INDEX) return page('<urlset>' + ['demo', 'demo', 'blocked', 'later']
+      .map(slug => '<url><loc>' + root + slug + '/' + id + '</loc></url>').join('') + '</urlset>', url);
+    if (url !== root + 'demo') throw new PublicHttpError(429);
+    const data = { props: { pageProps: { company: { name: company, slug: 'demo', jobs: [{ title, uid: id }] } } } };
+    return page('<script id="__NEXT_DATA__" type="application/json">' + JSON.stringify(data) + '</script>', url);
+  });
+  assert.deepEqual(fetched, [JOPPY_INDEX, root + 'demo', root + 'blocked']);
+  assert.equal(result.report.state, 'partial');
+  assert.equal(result.report.count, 1);
+  assert.equal(result.items[0].provider, 'Joppy');
+});
+
+test('board pagination stops at the last page, retains partial results and isolates failed sources', async () => {
+  const urls: string[] = [];
+  const input = board('https://jobs.acme.test/jobs');
+  const entries = await readBoard(input, signal, async url => {
+    urls.push(url);
+    const i = urls.length;
+    return page('<a class="job-card" href="/jobs/role-' + i + '"><span class="title">QA</span></a><a href="?page=' + (i === 1 ? 2 : 1) + '">Other page</a>');
+  });
+  assert.deepEqual(urls, [input.endpoint, input.endpoint + '?page=2']);
+  assert.equal(entries.items.length, 2);
+  assert.equal(entries.report.state, 'ok');
+  const incomplete = await readBoard(board('https://careers.smartrecruiters.com/acme'), signal, async url => {
+    if (url.includes('offset=100')) throw new PublicHttpError(429);
+    return page('{"totalFound":101,"content":[{"id":"123456","name":"Dev"}]}');
+  });
+  assert.equal(incomplete.report.state, 'partial');
+  assert.equal(incomplete.items.length, 1);
+  const got = await readBoard(board('https://work.example.test/'), signal, async () => { throw new PublicHttpError(403); });
+  assert.equal(got.report.state, 'blocked');
+});
+
+test('Workday preserves the total when subsequent pages report zero', async () => {
+  const offsets: number[] = [];
+  const data = await readBoard(board('https://acme.wd1.myworkdayjobs.com/External'), signal, undefined, async (_, offset) => {
+    offsets.push(offset);
+    return page(JSON.stringify({ total: offset ? 0 : 41, jobPostings: Array.from({ length: Math.min(20, 41 - offset) },
+      (_, n) => ({ title: 'Engineer', externalPath: '/job/Engineer_R0155' + (offset + n) })) }));
+  });
+  assert.deepEqual(offsets, [0, 20, 40]);
+  assert.equal(data.report.total, 41);
+  assert.equal(data.report.state, 'ok');
+});
+
+test('preview quotes explicit work requirements and never converts a location or benefit into an eligibility claim', () => {
+  const text = ['Es obligatorio disponer de permiso de trabajo en España.', 'We cannot sponsor a visa for this position.',
+    'Applicants must have the right to work in Ireland.'];
+  assert.deepEqual(workAuthorizationQuotes(text.concat(text).join(' ')), text);
+  assert.deepEqual(workAuthorizationQuotes('No ofrecemos patrocinio de visados.'), ['No ofrecemos patrocinio de visados.']);
+  assert.deepEqual(workAuthorizationQuotes('Remote Spain. Visa sponsorship offered. A work permit is not required. ' +
+    'No se requiere permiso de trabajo. Are you authorized to work in Spain? Must have experience with Visa payments.'), []);
+});
+
+test('Map sends only opt-in public filters and handles employer-only and regional remote searches', () => {
+  const criteria = parseCriteria({ role: 'QA, Test', employers: 'Acme, Foo', location: 'Madrid', country: 'ES', useMap: true,
+    remoteRegions: true, exclude: 'personal', salaryMin: 70000, postedDays: 2, workplace: 'remote', contract: 'full_time',
+    boards: [{ name: 'Private list', url: 'https://work.example.test/jobs' }] });
+  assert.deepEqual(mapFilters(criteria, 'QA', date, 'opaque'), { query: 'QA Madrid', employers: ['Acme', 'Foo'],
+    candidate_country: 'ES', workplace: ['remote'], employment_type: ['full_time'], posted_since: '2026-04-13', limit: 50, cursor: 'opaque' });
+  assert.deepEqual(mapFilters(parseCriteria({ useMap: true, employers: company }), '', date), { employers: [company], limit: 50 });
+  assert.throws(() => mapFilters(criteria, 'other', date));
+  assert.throws(() => mapFilters({ ...criteria, useMap: false }, 'QA', date));
+});
+
+test('Map discards inactive and malformed cards, validates detail IDs and never infers the requested country', () => {
+  const criteria = parseCriteria({ useMap: true, role: 'software', country: 'ES' });
+  const result = parseMap(asMcp({ results: [offer, { ...offer, listed: false }, { ...offer, url: 'http://127.0.0.1/x' }],
+    total: 14, next_cursor: 'offset', catalog: { built_at: date.toISOString() } }));
+  assert.equal(result.items.length, 1);
+  assert.equal(result.cursor, 'offset');
+  const more = { ...offer, countries: ['ES'], locations: ['Berlin', 'Barcelona'], listing: { state: 'listed' } };
+  expandMapCards(asMcp({ results: [{ ...more, url: base + '-another' }] }), result.extra, criteria);
+  assert.equal(match(result.items, criteria).length, 0);
+  expandMapCards(asMcp({ results: [more], read: [{ id: uid, places: [{ city: 'Barcelona', country: 'ES' }] }] }), result.extra, criteria);
+  assert.equal(match(result.items, criteria).length, 1);
+  assert.match(result.items[0].location!, /Barcelona/);
+  const remote = parseMap(asMcp({ results: [{ ...offer, candidate_match: 'remote', remote_regions: ['EU'], locations: [] }] }));
+  assert.equal(remote.items[0].remoteRegion, true);
+  assert.equal(remote.items[0].workplace, 'remote');
+  assert.throws(() => parseMap(asMcp({ paused: true, results: [] })));
+  assert.throws(() => parseMap(asMcp({ results: Array(51).fill(offer) })));
+});
+
+test('each alternative keeps its own Map cursor even when the offset is identical', async () => {
+  const queried: string[] = [];
+  const criteria = parseCriteria({ useMap: true, role: 'frontend, backend' });
+  const data = await searchMap(criteria, signal, date, undefined, async filters => {
+    queried.push([filters.query, filters.cursor || 0].join(':'));
+    return page(asMcp({ results: [], next_cursor: filters.cursor ? '2' : '1' }));
+  });
+  assert.deepEqual(queried, ['frontend:0', 'backend:0', 'frontend:1', 'backend:1']);
+  assert.deepEqual(data.cursors, { '0': '2', '1': '2' });
+  assert.equal(data.report.state, 'more');
+});
+
+test('InfoJobs list and detail require the exact employer link, offer ID and active flag', async () => {
+  assert.equal(infoJobsId(ijUrl), ij);
+  assert.equal(infoJobsId(ijUrl.replace('www.infojobs.net', 'infojobs.net.example.test')), null);
+  const info = infoJobsPosting(ijRow)!;
+  assert.equal(info.annualMaxEur, 55000);
+  assert.equal(info.workplace, 'remote');
+  assert.equal(info.contract, 'full_time');
+  assert.equal(infoJobsPosting({ ...ijRow, id: 'mismatch' }), null);
+  assert.equal(infoJobsDetail(ij, ijRow), null);
+  assert.equal(infoJobsDetail('wrong', { ...ijRow, active: true }), null);
+  assert.equal(infoJobsDetail(ij, { ...ijRow, active: false })?.closed, true);
+  const listed = await searchInfoJobs(parseCriteria({ role: 'software', useInfoJobs: true }), signal, { ij0: '3' }, async request => {
+    assert.deepEqual(request, { page: 3, role: 'software' });
+    return page(JSON.stringify({ offers: [ijRow], totalResults: 101, currentPage: 3, totalPages: 3 }));
+  });
+  assert.deepEqual(listed.items, [info]);
+  assert.deepEqual(listed.cursors, {});
+  const actual = await inspectOffer(ijUrl, { infoJobs: async () => page(JSON.stringify({ ...ijRow, profile: { name: company }, active: true, description: desc })) });
+  assert.equal(actual.check.status, 'active');
+  assert.equal(actual.detail?.company, company);
+});
+
+test('InfoJobs cannot forward credentials or accept an arbitrary URL or posting ID', async t => {
+  const old = [process.env.INFOJOBS_CLIENT_ID, process.env.INFOJOBS_CLIENT_SECRET];
+  t.after(() => ['INFOJOBS_CLIENT_ID', 'INFOJOBS_CLIENT_SECRET'].forEach((key, index) => {
+    if (old[index] === undefined) delete process.env[key]; else process.env[key] = old[index];
+  }));
+  delete process.env.INFOJOBS_CLIENT_ID;
+  assert.throws(() => downloadInfoJobs({ role: 'QA', page: 1 }, signal), /INFOJOBS_DISABLED/);
+  process.env.INFOJOBS_CLIENT_ID = 'fixture';
+  process.env.INFOJOBS_CLIENT_SECRET = 'fixture-only';
+  assert.throws(() => downloadInfoJobs({ id: '../foo' }, signal), /OFFER_URL_INVALID/);
+  const hits: URL[] = [];
+  const request = ((target: URL, options: { headers: Record<string, string> }, callback: (r: PassThrough) => void) => {
+    hits.push(target);
+    assert.equal(target.origin, 'https://api.infojobs.net');
+    assert.match(options.headers.Authorization, /^Basic /);
+    assert.doesNotMatch(target.href, /fixture/);
+    const req = new EventEmitter();
+    return Object.assign(req, { end: () => queueMicrotask(() => callback(Object.assign(new PassThrough(), {
+      statusCode: 302, headers: { location: 'https://unrelated.example.test/next' },
+    }))) });
+  }) as unknown as typeof httpRequest;
+  await assert.rejects(downloadInfoJobs({ role: 'C++ & QA', page: 2 }, signal, {
+    request, resolveHost: async () => ({ address: '8.8.8.8', family: 4 }),
+  }), /OFFER_REDIRECT_LIMIT/);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].searchParams.get('q'), 'C++ & QA');
+  assert.equal(hits[0].searchParams.get('page'), '2');
+});
+
+test('completing one paged provider does not restart it or a direct board on the next batch', async () => {
+  const criteria = parseCriteria({ role: 'software', useInfoJobs: true, useMap: true });
+  const result = await scanOffers(criteria, { signal, date, cursors: { ij0: '2' },
+    board: async () => assert.fail('board already scanned'), map: async () => assert.fail('Map finished'),
+    infoJobs: async (_criteria, _signal, previous) => {
+      assert.deepEqual(previous, { ij0: '2' });
+      return { items: [card()], report: { name: 'InfoJobs', provider: 'InfoJobs', state: 'ok', count: 1 }, cursors: {} };
+    } });
+  assert.equal(result.found, 1);
+  assert.equal(result.items.length, 1);
+});
+
+const jobHtml = (fields: object = {}) => '<script type="application/ld+json">' + JSON.stringify({
+  '@type': 'JobPosting', title, description: desc, hiringOrganization: { name: company }, ...fields,
+}) + '</script>';
+test('a closure beats stale JobPosting data, but login, unrelated or ambiguous pages do not establish closure', () => {
+  const status = (html: string, url?: string) => inspectPage(page(html, url), base, date).check;
+  assert.equal(status(jobHtml()).status, 'active');
+  assert.equal(status(jobHtml({ validThrough: '2026-04-14' })).reason, 'deadline');
+  assert.equal(deadlinePassed('2026-04-15', date), false);
+  assert.equal(deadlinePassed('2026-04-15T10:00:00Z', date), true);
+  assert.equal(deadlinePassed('2026-02-31', date), false);
+  assert.equal(status('<h2>Esta oferta ha caducado</h2>' + jobHtml()).status, 'expired');
+  assert.equal(status('<title>Access denied</title>' + jobHtml()).reason, 'blocked');
+  assert.equal(status(jobHtml(), 'https://jobs.example.test/jobs').reason, 'redirect');
+  assert.equal(status(jobHtml({ url: base + '/other' })).status, 'unknown');
+  assert.equal(status('<h1>QA</h1><main>' + desc + '<button disabled>Apply</button></main>').status, 'unknown');
+  assert.equal(status('<h1>QA</h1><main>' + desc + '<button>Apply</button></main>').reason, 'apply');
+  const original = 'https://jobs.ashbyhq.com/acme/' + randomUUID();
+  assert.equal(inspectPage(page(jobHtml(), 'https://jobs.ashbyhq.com/acme/' + randomUUID()), original, date).check.reason, 'redirect');
+});
+
+test('a 404 after redirect, rate limit, unsafe URL or timeout cannot become an expired listing', async () => {
+  for (const [status, redirected, reason] of [[404, false, 'http404'], [410, false, 'http410'], [404, true, 'redirect'], [429, false, 'blocked'],
+    [500, false, 'unavailable']] as const) {
+    const item = await inspectOffer('https://h' + status + redirected + '.test/jobs/117', { page: async () => { throw new PublicHttpError(status, redirected); } });
+    assert.equal(item.check.reason, reason);
+    assert.equal(item.check.status, reason.startsWith('http') ? 'expired' : 'unknown');
+  }
+  assert.equal((await inspectOffer(null)).check.reason, 'no_link');
+  assert.equal((await inspectOffer('http://127.0.0.1/admin')).check.reason, 'unsafe');
+  assert.equal((await inspectOffer(base, { page: async () => { throw new DOMException('timeout', 'TimeoutError'); } })).check.reason, 'timeout');
+});
+
+test('ATS JSON evidence must correspond to this job and a missing API falls back to the original page', async () => {
+  const url = 'https://jobs.elastic.co/jobs?gh_jid=17425&gh_jid=17425';
+  const api = detailEndpoint(new URL(url))!;
+  assert.equal(api.url, 'https://boards-api.greenhouse.io/v1/boards/elastic/jobs/17425');
+  assert.equal(api.parse({ id: 2, title, content: desc }), null);
+  const actual = await inspectOffer(url, { api: async () => page(JSON.stringify({ id: 17425, title, content: desc })) });
+  assert.equal(actual.check.reason, 'api');
+  const fallback = await inspectOffer('https://jobs.smartrecruiters.com/acme/123456', {
+    api: async () => { throw new PublicHttpError(404); }, page: async target => page(jobHtml(), target),
+  });
+  assert.equal(fallback.check.status, 'active');
+  assert.equal(fallback.check.reason, 'posting');
+  assert.equal(detailEndpoint(new URL('https://jobs.smartrecruiters.com.example.test/acme/123456')), null);
+});

@@ -1,4 +1,4 @@
-import { load } from 'cheerio';
+import { load, type CheerioAPI } from 'cheerio';
 import { sameOfferUrl, usableOfferDescription } from './types';
 
 export type ExtractedOffer = { jobTitle: string | null; company: string | null; description: string; isolatedDescription: boolean };
@@ -26,20 +26,27 @@ export function htmlText(html: string): string {
   return $.root().text().replace(/\r/g, '').replace(/[\t ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-function jobPostings(value: unknown): Record<string, unknown>[] {
-  if (Array.isArray(value)) return value.flatMap(jobPostings);
+function jobPostings(value: unknown, depth = 0): Record<string, unknown>[] {
+  if (depth > 8) return [];
+  if (Array.isArray(value)) return value.flatMap(item => jobPostings(item, depth + 1));
   if (!value || typeof value !== 'object') return [];
   const item = value as Record<string, unknown>;
   const types = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
-  return [...(types.includes('JobPosting') ? [item] : []), ...jobPostings(item['@graph'])];
+  if (types.some(type => type === 'JobPosting' || type === 'https://schema.org/JobPosting')) return [item];
+  return ['@graph', 'itemListElement', 'item', 'mainEntity'].flatMap(key => jobPostings(item[key], depth + 1));
+}
+
+export function structuredPostings($: CheerioAPI) {
+  const postings: Record<string, unknown>[] = [];
+  $('script[type="application/ld+json"]').slice(0, 1000).each((_index, element) => {
+    try { postings.push(...jobPostings(JSON.parse($(element).text()))); } catch { /* Malformed JSON-LD: try the page body. */ }
+  });
+  return postings;
 }
 
 export function extractOffer(html: string, expectedUrl: string): ExtractedOffer | null {
   const $ = load(html);
-  const postings: Record<string, unknown>[] = [];
-  $('script[type="application/ld+json"]').each((_index, element) => {
-    try { postings.push(...jobPostings(JSON.parse($(element).text()))); } catch { /* Malformed JSON-LD: try the page body. */ }
-  });
+  const postings = structuredPostings($);
   const matching = postings.filter(item => typeof item.url === 'string' && sameOfferUrl(item.url, expectedUrl));
   const posting = matching.length === 1 ? matching[0] : postings.length === 1 &&
     (!postings[0].url || (typeof postings[0].url === 'string' && sameOfferUrl(postings[0].url, expectedUrl))) ? postings[0] : null;

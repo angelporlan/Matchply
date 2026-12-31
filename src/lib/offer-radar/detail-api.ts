@@ -1,0 +1,117 @@
+import { atsRoute } from '@/lib/offer-import/ats-route';
+import { discoveryUrl } from '@/lib/offer-import/identity';
+import { htmlText } from '@/lib/offer-import/extract';
+import { clean, join, record, rows, type Fields } from './posting';
+
+type Endpoint = {
+  url: string;
+  parse: (data: Fields) => PostingDetail | null;
+};
+
+export type PostingDetail = {
+  title: string;
+  description: string;
+  company?: string;
+  location?: string;
+  closed?: boolean;
+  validThrough?: unknown;
+  datePosted?: unknown;
+  workplace?: unknown;
+};
+
+const toText = (value: unknown) => typeof value === 'string' ? htmlText(value.slice(0, 200_000)) : '';
+const parts = (...fragments: unknown[]) => fragments.map(toText).filter(Boolean).join('\n\n');
+const validId = (id: string, value: unknown) => typeof value === 'number' || typeof value === 'string' ? String(value) === id : false;
+
+/** Only known ATS routes can select a JSON API. A response for another job is never proof. */
+export function detailEndpoint(url: URL): Endpoint | null {
+  const { hostname, pathname, origin } = url;
+  let match: RegExpMatchArray | null;
+  const route = atsRoute(new URL(discoveryUrl(url.href)));
+  if (route?.oracleSite && url.protocol === 'https:') {
+    const { oracleSite, id } = route;
+    return {
+      url: `${origin}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?onlyData=true&finder=ById;Id=${id},siteNumber=${oracleSite}`,
+      parse: data => {
+        const job = rows(data.items).find(row => validId(id, row.Id));
+        if (!job) return null;
+        return { title: clean(job.Title), description: parts(job.ExternalDescriptionStr, job.ExternalResponsibilitiesStr, job.ExternalQualificationsStr),
+          location: clean(job.PrimaryLocation), company: clean(job.LegalEmployer), validThrough: job.ExternalPostedEndDate,
+          datePosted: job.ExternalPostedStartDate };
+      },
+    };
+  }
+  if (route?.greenhouse) {
+    const { greenhouse: board, id } = route;
+    return {
+      url: `https://boards-api.greenhouse.io/v1/boards/${board}/jobs/${id}`,
+      parse: data => validId(id, data.id) ? {
+        title: clean(data.title), description: toText(data.content), company: clean(data.company_name) || board,
+        location: clean(record(data.location).name), validThrough: data.application_deadline, datePosted: data.first_published,
+      } : null,
+    };
+  }
+  if (/^jobs(?:\.eu)?\.lever\.co$/.test(hostname) &&
+    (match = pathname.match(/^\/([\w-]+(?:\.[\w-]+)*)\/([a-f0-9-]{32,36})(?:\/apply)?\/?$/i))) {
+    const [, board, id] = match;
+    return {
+      url: `https://${hostname.replace(/^jobs/, 'api')}/v0/postings/${board}/${id}?mode=json`,
+      parse: data => validId(id, data.id) ? {
+        title: clean(data.text), company: board, location: clean(record(data.categories).location), workplace: data.workplaceType,
+        description: parts(data.description || data.descriptionPlain, ...rows(data.lists).flatMap(item => [item.text, item.content]), data.additional),
+      } : null,
+    };
+  }
+  if (hostname === 'jobs.smartrecruiters.com' && (match = pathname.match(/^\/([\w-]+)\/(\d+)(?:-.*)?\/?$/))) {
+    const [, board, id] = match;
+    return {
+      url: `https://api.smartrecruiters.com/v1/companies/${board}/postings/${id}`,
+      parse: data => {
+        if (!validId(id, data.id)) return null;
+        const sections = record(record(data.jobAd).sections);
+        return { title: clean(data.name), company: clean(record(data.company).name), closed: data.active === false,
+          location: clean(record(data.location).fullLocation), datePosted: data.releasedDate,
+          description: parts(...['jobDescription', 'qualifications', 'companyDescription', 'additionalInformation'].map(key => record(sections[key]).text)) };
+      },
+    };
+  }
+  if (hostname === 'apply.workable.com' && (match = pathname.match(/^\/([\w-]+)\/j\/([\w-]+)(?:\/apply)?\/?$/))) {
+    const [, account, id] = match;
+    return {
+      url: `https://apply.workable.com/api/v2/accounts/${account}/jobs/${id}`,
+      parse: data => validId(id, data.shortcode) && !data.isInternal && ['published', 'closed', 'archived'].includes(clean(data.state))
+        ? { title: clean(data.title), company: account, closed: data.state !== 'published', datePosted: data.published,
+          location: join([record(data.location).city, record(data.location).country]), workplace: data.workplace,
+          description: parts(data.description, data.requirements, data.benefits) } : null,
+    };
+  }
+  if (/^[\w-]+\.bamboohr\.com$/.test(hostname) && (match = pathname.match(/^\/careers\/(\d+)\/?$/))) {
+    const [, id] = match;
+    return {
+      url: `${origin}/careers/${id}/detail`,
+      parse: data => {
+        const job = record(record(data.result).jobOpening);
+        if (job.jobOpeningShareUrl !== `${origin}/careers/${id}` || !['Open', 'Closed'].includes(clean(job.jobOpeningStatus))) return null;
+        return { title: clean(job.jobOpeningName), company: hostname.split('.')[0], description: toText(job.description),
+          closed: job.jobOpeningStatus === 'Closed', datePosted: job.datePosted, location: clean(record(job.location).city) };
+      },
+    };
+  }
+  if (/^[\w-]+\.wd\d+\.myworkdayjobs\.com$/.test(hostname) &&
+    (match = pathname.match(/^(?:\/[a-z]{2}-[A-Z]{2})?\/([\w-]+)\/job\/([\w./%()+,-]+?)\/?$/))) {
+    const [, site, path] = match;
+    const tenant = hostname.split('.')[0];
+    if (/%(?:2f|5c|2e|25)/i.test(path)) return null;
+    return {
+      url: `${origin}/wday/cxs/${tenant}/${site}/job/${path}`,
+      parse: data => {
+        const job = record(data.jobPostingInfo);
+        const id = clean(job.jobReqId);
+        if (!id || !path.split('_').some(segment => segment === id)) return null;
+        return { title: clean(job.title), company: clean(job.company) || tenant, description: toText(job.jobDescription),
+          closed: job.canApply === false, datePosted: job.startDate, validThrough: job.endDate, location: clean(job.location) };
+      },
+    };
+  }
+  return null;
+}

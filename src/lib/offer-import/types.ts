@@ -29,10 +29,16 @@ export function linkedInJobId(rawUrl: string): string | null {
   return new URL(rawUrl).pathname.match(/\/jobs\/view\/(?:[^/]*-)?(\d+)\/?$/)?.[1] || null;
 }
 
+/** Public postings should never carry credentials, signed downloads or private invitations. */
+export function hasPrivateParameters(url: URL) {
+  return Array.from(url.searchParams.keys()).some(key =>
+    /^(?:(?:access|refresh|id|auth|private|invite|session)[_-]?)?token$|^(?:password|passwd|secret|signature|api[_-]?key|authorization|x-amz-(?:credential|signature|security-token)|x-goog-signature)$/i.test(key.trim()));
+}
+
 /** Keep functional query parameters on other portals. */
 export function normalizeOfferUrl(rawUrl: string): string {
   const url = new URL(rawUrl.trim());
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || hasPrivateParameters(url) ||
       (url.port && !['80', '443'].includes(url.port))) throw new Error('OFFER_URL_INVALID');
   url.hash = '';
   const jobId = linkedInJobId(url.toString());
@@ -52,6 +58,9 @@ export function normalizePastedOfferUrl(raw: string): string {
     const ids = url.searchParams.getAll('currentJobId');
     if (ids.length === 1 && /^\d{1,20}$/.test(ids[0])) url.pathname = `/jobs/view/${ids[0]}/`;
   }
+  // A public LinkedIn job is fully identified by its path. Strip the entire
+  // query on the device, including signed tracking parameters, before sending.
+  if (linkedInJobId(url.href)) url.search = '';
   return normalizeOfferUrl(url.href);
 }
 

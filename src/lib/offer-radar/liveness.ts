@@ -1,0 +1,229 @@
+import { load, type CheerioAPI } from 'cheerio';
+import { htmlText, structuredPostings } from '@/lib/offer-import/extract';
+import { atsRoute } from '@/lib/offer-import/ats-route';
+import { discoveryIdentity, discoveryUrl } from '@/lib/offer-import/identity';
+import { assertPublicOfferUrl, downloadAdpJobs, downloadInfoJobs, infoJobsEnabled, downloadPublicPage, downloadPublicText, PublicHttpError, type PublicPage } from '@/lib/offer-import/public-page';
+import { usableOfferDescription } from '@/lib/offer-import/types';
+import { detailEndpoint, type PostingDetail } from './detail-api';
+import { adpDetail, adpOrganization, avatureDetail, zohoDetail } from './career-feeds';
+import { infoJobsDetail, infoJobsId } from './infojobs';
+import { paced } from './net';
+import { asDate, clean, join, record, type Fields } from './posting';
+import type { LiveCheck, LiveReason, LiveStatus } from './types';
+
+export type Inspection = { check: LiveCheck; detail?: PostingDetail };
+export type CheckOptions = {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  now?: Date;
+  page?: typeof downloadPublicPage;
+  api?: typeof downloadPublicText;
+  infoJobs?: typeof downloadInfoJobs;
+  adp?: typeof downloadAdpJobs;
+};
+function result(status: LiveStatus, reason: LiveReason, now: Date, detail?: PostingDetail): Inspection {
+  return { check: { status, reason, checkedAt: now.toISOString() }, ...(detail && { detail }) };
+}
+
+export function deadlinePassed(value: unknown, now: Date) {
+  if (!asDate(value) || typeof value !== 'string') return false;
+  return value.length === 10 ? value < now.toISOString().slice(0, 10) : Date.parse(value) < now.getTime();
+}
+
+function fromDetail(data: PostingDetail, reason: 'api' | 'posting' | 'apply', now: Date): Inspection {
+  if (data.closed) return result('expired', 'closed', now);
+  if (deadlinePassed(data.validThrough, now)) return result('expired', 'deadline', now);
+  if (!data.title || !usableOfferDescription(data.description)) return result('unknown', 'ambiguous', now);
+  return result('active', reason, now, { ...data, title: clean(data.title, 240),
+    description: data.description.replace(/\0/g, '').trim().slice(0, 60000) });
+}
+
+const CLOSED = /(?:\b(?:this (?:job|position|posting|role|vacancy|opportunity)(?: posting| opening| listing)? (?:is (?:now )?(?:closed|expired|unavailable|no longer (?:available|active|accepting applications|open))|has (?:expired|closed|been (?:closed|filled|removed)))|(?:we are |we're )?no longer accepting applications|job (?:not found|has expired|is no longer available)|position (?:has been filled|is no longer available)|applications (?:have closed|are now closed))\b|(?:esta |la )?(?:oferta|vacante|posici[oó]n)(?: de (?:empleo|trabajo))? (?:ya no (?:est[aá] (?:disponible|activa)|admite (?:solicitudes|candidaturas)|existe)|(?:ha |est[aá] |ha sido )?(?:caducad[ao]|expirad[ao]|cerrad[ao]|cubiert[ao]|eliminad[ao]|finalizad[ao])|no (?:encontrada|disponible))|(?:ya )?no se (?:aceptan|admiten) (?:m[aá]s |nuevas )?(?:solicitudes|candidaturas)|(?:proceso de selecci[oó]n|plazo de inscripci[oó]n) (?:ha )?(?:finalizado|cerrado)|(?:cette offre n.est plus disponible|cette annonce a expiré|diese stelle ist nicht mehr verfügbar|esta vaga (?:foi encerrada|não está mais disponível)))/i;
+const APPLY = /^(?:apply(?: now| for (?:this )?(?:position|role|job)| with (?:linkedin|indeed))?|submit application|inscribirme(?: (?:a|en) (?:esta|la) oferta)?|solicitar(?: ahora| empleo| puesto)?|aplicar(?: ahora)?|postular(?:me)?|enviar (?:mi )?candidatura|bewerben|jetzt bewerben|postuler)$/i;
+const GENERIC = /^\/(?:(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:jobs|careers|job-search|buscar|search|ofertas(?:-empleo)?|empleo|vacancies|open-positions|positions)(?:\/search)?)?\/?$/i;
+const WALL = /access denied|403 forbidden|just a moment|attention required|verify (?:you are|you're|that you are) human|verifica que eres humano|acceso denegado|sign in to (?:view|continue)|captcha/i;
+
+function corresponds(candidate: unknown, expected: URL) {
+  if (!candidate) return true;
+  if (typeof candidate !== 'string') return false;
+  try {
+    const target = new URL(candidate, expected);
+    if (discoveryIdentity(target.href) === discoveryIdentity(expected.href)) return true;
+    // The same Viterbit posting may declare the localised careers host in its schema.
+    return expected.hostname === 'careers.prosegur.com' && target.hostname === 'careers-es.prosegur.com'
+      && target.pathname === expected.pathname && !target.search;
+  } catch { return false; }
+}
+
+function structuredDetail(post: Fields, $: CheerioAPI, target: URL): PostingDetail {
+  const org = record(post.hiringOrganization);
+  const location = record(record(post.jobLocation).address);
+  let description = typeof post.description === 'string' ? htmlText(post.description) : '';
+  if (target.hostname === 'www.getmanfred.com' && /^\/ofertas-empleo\/\d+\//.test(target.pathname)) {
+    const main = $('main').first().clone();
+    main.find('button, form, [class*="related"], [class*="similar"]').remove();
+    const text = htmlText(main.html() || '');
+    if (text.length > description.length) description = text;
+  }
+  return { title: clean(post.title), description, company: clean(org.name),
+    location: join([location.addressLocality, location.addressCountry]), validThrough: post.validThrough,
+    datePosted: post.datePosted, workplace: post.jobLocationType, closed: post.jobPostingStatus === 'Closed' };
+}
+
+export function inspectPage(page: PublicPage, requested: string, now = new Date()): Inspection {
+  const target = assertPublicOfferUrl(page.url);
+  const initial = assertPublicOfferUrl(requested);
+  const $ = load(page.html);
+  const heading = clean($('[itemprop="title"]').first().text() || $('meta[property="og:title"]').attr('content') || $('h1').first().text(), 300);
+  const header = clean($('title').text() + ' ' + heading);
+  if (WALL.test(header) || $('#challenge-form, #cf-challenge-running').length ||
+    /\/(?:authwall|login|sign-?in|checkpoint|captcha)(?:\/|$)/i.test(target.pathname) ||
+    ($('input[type="password"]').length && /log in|sign in|iniciar sesi[oó]n/i.test(header))) return result('unknown', 'blocked', now);
+  const redirected = !corresponds(initial.href, target);
+  const linkId = (url: URL) => atsRoute(new URL(discoveryUrl(url.href)))?.id ?? url.pathname.match(/\/(?:view|job|jobs|careers|job_posting)\/(?:[^/]+-)?(\d+)\/?$/i)?.[1];
+  if (redirected && (GENERIC.test(target.pathname) || (linkId(initial) && linkId(target) && linkId(initial) !== linkId(target)) ||
+    initial.hostname.endsWith('.linkedin.com'))) return result('unknown', 'redirect', now);
+
+  let postings = structuredPostings($);
+  // Some Trakstar HTML contains literal newlines in JSON-LD strings.
+  if (!postings.length && target.hostname.endsWith('.hire.trakstar.com')) {
+    try {
+      const job = record(JSON.parse($('script[type="application/ld+json"]').first().text().replace(/\r?\n/g, ' ')));
+      if (job['@type'] === 'JobPosting') postings = [job];
+    } catch { /* Continue with the visible page. */ }
+  }
+  $('script, style, nav, footer, aside, noscript, template, [hidden], [aria-hidden="true"], [class*="related-job"], [class*="similar-job"], [class*="recommended-job"]').remove();
+  const notices = $('h1,h2,[role="alert"],.alert,.job-closed,.jobs-details-top-card__apply-error,.jobs-unified-top-card__closed-job').slice(0, 16).text();
+  const beginning = clean($('body').text(), 1800);
+  if (CLOSED.test(header) || CLOSED.test(clean(notices, 1500)) || CLOSED.test(beginning)) return result('expired', 'closed', now);
+  if (GENERIC.test(target.pathname) && !target.search) return result('unknown', 'ambiguous', now);
+  if (postings.length) {
+    const matching = postings.filter(post => (postings.length === 1 || post.url) && corresponds(post.url, target));
+    if (matching.length !== 1) return result('unknown', 'ambiguous', now);
+    return fromDetail(structuredDetail(matching[0], $, target), 'posting', now);
+  }
+  const route = atsRoute(new URL(discoveryUrl(target.href)));
+  if (route && target.hostname.includes('.zohorecruit.')) {
+    const detail = zohoDetail(page.html, route.id);
+    if (detail) return fromDetail(detail, 'posting', now);
+    return result('unknown', 'ambiguous', now);
+  }
+  if (route && target.hostname.endsWith('.avature.net')) {
+    const detail = avatureDetail($, target, route.id);
+    if (detail) return fromDetail(detail, 'apply', now);
+    return result('unknown', 'ambiguous', now);
+  }
+  if (route && target.hostname.endsWith('.keka.com')) {
+    if ($('[selectedjobid]').first().attr('selectedjobid') === route.id && $('#apply-job:not([disabled]):not([aria-disabled="true"])').length) {
+      return fromDetail({ title: heading, description: htmlText($('.job-description-container').first().html() || '') }, 'apply', now);
+    }
+    return result('unknown', 'ambiguous', now);
+  }
+  if (target.hostname.endsWith('.varbi.com')) {
+    const id = target.pathname.match(/-(\d+)\.html$/)?.[1];
+    const action = $('a.btn-apply[href]').first().attr('href');
+    if (id && action?.includes('/jobID:' + id + '/') && $('h1.job-title').length === 1) {
+      const deadline = $('th').filter((_, el) => /Sista ansökningsdag|Last application date/i.test($(el).text())).next().text().trim();
+      return fromDetail({ title: clean($('h1.job-title').text()), description: htmlText($('.job-desc').first().html() || ''),
+        validThrough: deadline }, 'apply', now);
+    }
+  }
+  if (target.hostname === 'careers.pageuppeople.com') {
+    const id = target.pathname.match(/\/job\/(\d+)(?:\/|$)/)?.[1];
+    const action = $('#job-content a.apply-link[href]').first().attr('href');
+    if (id && action && /[?&]lJobID=\d+(?:&|$)/i.test(action) && action.match(/[?&]lJobID=(\d+)/i)?.[1] === id) {
+      return fromDetail({ title: clean($('#job-content h2').first().text()), description: htmlText($('#job-details').html() || '') }, 'apply', now);
+    }
+  }
+  const action = $('a[href],button,input[type="submit"],[role="button"]').toArray().some(el => {
+    const button = $(el);
+    return !button.is('[disabled],[aria-disabled="true"]') &&
+      APPLY.test(clean(button.text() || button.attr('value') || button.attr('aria-label'), 120).replace(/\s*[»›→]+$/, ''));
+  });
+  const selected = $('.detail-content-block-conditions, [class*="job-detail-description-"], .show-more-less-html__markup, .jobs-description__content, #jobDescriptionText, [itemprop="description"], [data-testid="job-description"], .job-description, .description.ql-editor').first();
+  const container = selected.length ? selected : $('main,article').first();
+  if (action && heading && container.length && (selected.length || $('h1').length === 1 && $('article').length <= 1)) {
+    const company = clean($('meta[itemprop="hiringOrganization"]').attr('content')) ||
+      clean($('.topcard__org-name-link,[itemprop="hiringOrganization"]').first().text()) ||
+      clean($('meta[property="og:site_name"]').attr('content'));
+    return fromDetail({ title: heading, company, description: htmlText(container.html() || '') }, 'apply', now);
+  }
+  return result('unknown', redirected ? 'redirect' : 'ambiguous', now);
+}
+
+function classifyFailure(error: unknown, now: Date) {
+  if (error instanceof PublicHttpError) {
+    if (error.redirected && [404, 410].includes(error.status)) return result('unknown', 'redirect', now);
+    if (error.status === 404 || error.status === 410) return result('expired', error.status === 404 ? 'http404' : 'http410', now);
+  }
+  if (error instanceof Error) {
+    if (error.message === 'OFFER_PORTAL_BLOCKED') return result('unknown', 'blocked', now);
+    if (/OFFER_URL_(BLOCKED|INVALID)/.test(error.message)) return result('unknown', 'unsafe', now);
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') return result('unknown', 'timeout', now);
+  }
+  return result('unknown', 'unavailable', now);
+}
+
+/** Reuse a response that has already been fetched by the importer. */
+export async function readUnexpiredPage(url: string, signal: AbortSignal,
+  read: (url: string, signal: AbortSignal) => Promise<PublicPage> = downloadPublicPage) {
+  let page: PublicPage;
+  try { page = await read(url, signal); }
+  catch (error) {
+    if (classifyFailure(error, new Date()).check.status === 'expired') throw new Error('OFFER_EXPIRED');
+    throw error;
+  }
+  if (inspectPage(page, url).check.status === 'expired') throw new Error('OFFER_EXPIRED');
+  return page;
+}
+
+export async function inspectOffer(raw: string | null, options: CheckOptions = {}): Promise<Inspection> {
+  const now = options.now ?? new Date();
+  options.signal?.throwIfAborted();
+  if (!raw?.trim()) return result('unknown', 'no_link', now);
+  const deadline = AbortSignal.timeout(options.timeoutMs ?? 9000);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  const readApi = async (target: URL) => {
+    const id = (options.infoJobs || infoJobsEnabled()) && infoJobsId(target.href);
+    const endpoint = detailEndpoint(target);
+    const adp = target.hostname === 'myjobs.adp.com' && atsRoute(target);
+    if (!endpoint && !id && !(adp && adp.adpSite)) return null;
+    try {
+      if (adp && adp.adpSite) {
+        const site = 'https://myjobs.adp.com/public/staffing/v1/career-site/' + adp.adpSite;
+        const response = await paced(target.hostname, signal, () => (options.api ?? downloadPublicText)(site, signal));
+        const { org, company } = adpOrganization(response.html, adp.adpSite);
+        const job = await paced(target.hostname, signal, () => (options.adp ?? downloadAdpJobs)(org, { id: adp.id }, signal));
+        const info = adpDetail(record(JSON.parse(job.html)), adp.id, company);
+        return info ? fromDetail(info, 'api', now) : null;
+      }
+      const page = id ? await paced('api.infojobs.net', signal, () => (options.infoJobs ?? downloadInfoJobs)({ id }, signal), 700)
+        : await paced(new URL(endpoint!.url).hostname, signal, () => (options.api ?? downloadPublicText)(endpoint!.url, signal));
+      const data = record(JSON.parse(page.html));
+      const detail = id ? infoJobsDetail(id, data) : endpoint!.parse(data);
+      const verdict = detail && fromDetail(detail, 'api', now);
+      return verdict?.check.status === 'unknown' ? null : verdict;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof PublicHttpError && [401, 403, 429].includes(error.status)) throw error;
+      // A discontinued API route cannot close a job. Fall back to the original public link.
+      return null;
+    }
+  };
+  try {
+    const target = assertPublicOfferUrl(raw);
+    const api = await readApi(target);
+    if (api) return api;
+    const page = await paced(target.hostname, signal, () => (options.page ?? downloadPublicPage)(target.href, signal));
+    const final = assertPublicOfferUrl(page.url);
+    const shortcode = target.hostname === 'apply.workable.com' && target.pathname.match(/^\/j\/([\w-]+)\/?$/)?.[1];
+    if (shortcode && final.hostname === target.hostname && final.pathname.split('/')[3] === shortcode) {
+      const actual = await readApi(final);
+      if (actual) return actual;
+    }
+    return inspectPage(page, target.href, now);
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    return classifyFailure(deadline.aborted ? deadline.reason : error, now);
+  }
+}

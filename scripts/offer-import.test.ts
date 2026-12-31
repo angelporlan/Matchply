@@ -222,6 +222,9 @@ test('Provider transport and body timeouts retry; invalid JSON and authorization
 test('pasting a selected LinkedIn result keeps only the job ID and never validates the listing as evidence', () => {
   const listing = 'https://es.linkedin.com/jobs/search/?keywords=react&currentJobId=4465816694&trackingId=private';
   assert.equal(normalizePastedOfferUrl(listing), url);
+  assert.equal(normalizePastedOfferUrl(url + '?token=private&trackingId=abc'), url);
+  assert.throws(() => normalizePastedOfferUrl('https://example.test/jobs/123?token=private'), /OFFER_URL_INVALID/);
+  assert.throws(() => normalizeOfferUrl(url + '?token=private'), /OFFER_URL_INVALID/);
   assert.equal(normalizePastedOfferUrl('https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4465816694'), url);
   assert.equal(sameOfferUrl(listing, url), false);
   assert.equal(normalizePastedOfferUrl('https://example.test/jobs/?currentJobId=123'), 'https://example.test/jobs/?currentJobId=123');
