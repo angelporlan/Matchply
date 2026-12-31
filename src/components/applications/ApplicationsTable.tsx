@@ -1,6 +1,7 @@
 "use client";
 
 import { displayOfferPlatform } from '@/lib/offer-import/types';
+import { CheckBadge, storedCheck } from '@/components/offer-radar/LinkCheck';
 import { RecordFeedback, type RecordNotice } from '@/components/crm/RecordFeedback';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import NextLink from 'next/link';
@@ -171,9 +172,9 @@ export default function ApplicationsTable({
       return label.startsWith('applications.columns.') ? safeKey : label;
     }
     if (grouping.column === 'liveness') {
-      return key === 'expired'
-        ? t('applications.table.livenessExpired')
-        : t('applications.table.livenessActive');
+      return key === 'expired' ? t('applications.table.livenessExpired')
+        : key === 'active' ? t('applications.table.livenessActive')
+          : language === 'es' ? 'Sin confirmar' : 'Unconfirmed';
     }
     if (grouping.column === 'company') {
       return companies.find((company) => company.id === key)?.name
@@ -302,12 +303,10 @@ export default function ApplicationsTable({
           : <span className="text-slate-400 dark:text-text-muted">—</span>;
       case 'source':
         return offer.source
-          ? <span className="text-text-muted dark:text-slate-300">{offer.source}</span>
+          ? <span className="text-text-muted dark:text-slate-300">{offer.source === 'offer_radar' ? (language === 'es' ? 'Buscador' : 'Job search') : offer.source}</span>
           : <span className="text-slate-400 dark:text-text-muted">—</span>;
       case 'liveness':
-        return offer.livenessStatus === 'expired'
-          ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-500/10 text-slate-500 border border-slate-500/20">{t('applications.table.livenessExpired')}</span>
-          : <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">{t('applications.table.livenessActive')}</span>;
+        return <CheckBadge compact check={storedCheck(offer)} expired={offer.livenessStatus === 'expired'} />;
       case 'createdAt':
         return (
           <span className="text-text-muted dark:text-slate-300 whitespace-nowrap" title={formatApplicationTimestamp(offer.createdAt)}>

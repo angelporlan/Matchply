@@ -1,4 +1,5 @@
 import './full-flow-check';
+import './radar-check';
 import { test, expect } from '@playwright/test';
 import { captureFunnel, fixtureId, login, profiles, routes } from './support';
 
@@ -440,7 +441,9 @@ test('landing and successful URL import emit safe funnel events with the actual 
     jobDescription: 'Buscamos una desarrolladora de APIs con Python y pruebas automatizadas, experiencia en bases de datos y colaboración en equipo.', sources: [],
   } } }));
   await page.getByRole('textbox', { name: 'Enlace a la oferta', exact: true }).fill('https://www.linkedin.com/jobs/view/123?token=private-canary');
+  const outbound = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/ai/offers/import'));
   await page.getByRole('button', { name: 'Importar oferta', exact: true }).click();
+  expect((await outbound).postDataJSON().url).toBe('https://www.linkedin.com/jobs/view/123/');
   await expect.poll(() => analytics.filter(event => event.name === 'offer_imported').length).toBe(1);
   expect(analytics).toContainEqual(expect.objectContaining({ name: 'offer_imported', data: { method: 'url', domain: 'linkedin.com' } }));
   expect(analytics.some(event => event.name === 'offer_pasted')).toBe(false);

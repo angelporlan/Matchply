@@ -24,7 +24,8 @@ import ApplicationColumnHeaderMenu from './ApplicationColumnHeaderMenu';
 import ApplicationColumnsMenu from './ApplicationColumnsMenu';
 import { ApplicationBulkStatusSelect, APPLICATION_STATUS_STYLES, ApplicationStatusIcon } from './ApplicationStatusSelect';
 import AlertModal from '@/components/ui/AlertModal';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
+import { ApplicationCheckButton } from '@/components/offer-radar/LinkCheck';
 import { updateJobOfferStatus, deleteJobOffer, getOwnedJobOffer } from '@/app/dashboard/applications/actions';
 import { queryApplicationIdsAction, queryApplicationsAction, querySelectedApplicationsAction } from '@/app/dashboard/applications/query-actions';
 import { createApplicationView, deleteApplicationView, setDefaultApplicationView, updateApplicationView } from '@/app/dashboard/applications/view-actions';
@@ -80,6 +81,7 @@ interface SavedApplicationView {
 }
 
 interface ApplicationsClientProps {
+  supportMode?: boolean;
   offers: ApplicationSummary[];
   filteredTotal: number;
   quickCounts: ApplicationQuickCounts;
@@ -92,6 +94,7 @@ interface ApplicationsClientProps {
 }
 
 export default function ApplicationsClient({
+  supportMode = false,
   offers: rawOffers,
   filteredTotal: initialFilteredTotal,
   quickCounts: initialQuickCounts,
@@ -718,8 +721,12 @@ export default function ApplicationsClient({
   const byMatch = sort.key === 'score' && sort.direction === 'desc';
   const actions = (
     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-      <Button type="button" onClick={() => { setDiscoveryMounted(true); setIsDiscoveryModalOpen(true); }}>
+      {!supportMode && <ButtonLink href="/dashboard/discover">
         <Search className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+        {language === 'es' ? 'Buscar ofertas' : 'Find jobs'}
+      </ButtonLink>}
+      <Button type="button" variant="secondary" onClick={() => { setDiscoveryMounted(true); setIsDiscoveryModalOpen(true); }}>
+        <Sparkles className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
         {t('offerDiscovery.button')}
       </Button>
       <Button type="button" variant="secondary" onClick={() => openNewOffer()}>
@@ -737,7 +744,11 @@ export default function ApplicationsClient({
             <Briefcase className="h-6 w-6 stroke-[1.75]" aria-hidden="true" />
             {t('applications.title')}
           </h1>
-          {!firstOffer && <p className="mt-1 text-sm text-text-muted">{t('applications.subtitle')}</p>}
+          {!firstOffer && <p className="mt-1 text-sm text-text-muted">{t('applications.subtitle')}{' '}
+            <NextLink className="font-semibold underline underline-offset-2" href="/dashboard/applications/insights">
+              {language === 'es' ? 'Ver resultados' : 'View outcomes'}
+            </NextLink>
+          </p>}
         </div>
         {!firstOffer && actions}
       </div>
@@ -895,6 +906,7 @@ export default function ApplicationsClient({
                   <span>{t('applications.table.bulk.matchWithAi')}</span>
                 </button>
 
+                {!supportMode && <ApplicationCheckButton ids={Array.from(selectedIds)} onChecked={() => setFavoriteReload(count => count + 1)} />}
                 <Button variant="secondary" size="sm" loading={preparing} onClick={() => void prepareOffers(Array.from(selectedIds))}>
                   {selectedIds.size === 1 ? t('applicationForm.cta') : selectedIds.size > DISCOVERY_MAX_OFFERS
                     ? t('applicationForm.sequenceLimit', { count: DISCOVERY_MAX_OFFERS }) : t('applicationForm.sequence')}
@@ -994,6 +1006,10 @@ export default function ApplicationsClient({
           isOpen={!!selectedOfferForDetails}
           onClose={() => setSelectedOfferForDetails(null)}
           offer={selectedOfferForDetails}
+          onOfferChange={updated => {
+            setSelectedOfferForDetails(current => current?.id === updated.id ? updated : current);
+            setFavoriteReload(count => count + 1);
+          }}
           userCvs={userCvs}
           companies={companies}
         />
