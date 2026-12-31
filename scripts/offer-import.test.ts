@@ -5,7 +5,7 @@ import { PassThrough } from 'node:stream';
 import { request as httpRequest } from 'node:http';
 import { readPublicPosting } from '@/lib/offer-import/quick-read';
 import { extractOffer, isOfferAccessWall } from '@/lib/offer-import/extract';
-import { assertPublicOfferUrl, downloadPublicPage, isPublicAddress, MAX_PAGE_BYTES } from '@/lib/offer-import/public-page';
+import { assertPublicOfferUrl, downloadPublicPage, isPublicAddress, MAX_PAGE_BYTES, PublicHttpError } from '@/lib/offer-import/public-page';
 import { callOfferResponses, importOffer, OfferImportError, parseStructuredOffer, responseText, type ImportDependencies, type ResponsesResult } from '@/lib/offer-import/service';
 import { normalizeOfferUrl, normalizePastedOfferUrl, offerPlatform, sameOfferUrl } from '@/lib/offer-import/types';
 
@@ -69,7 +69,7 @@ test('Multiple JSON-LD postings are matched by job ID rather than selected by po
   assert.equal(extractOffer(html(other) + `<main>${description}</main>`, url), null);
 });
 
-function fakeRequest(pages: Array<{ redirect?: string; content?: string; status?: number }>, seen: string[]) {
+function fakeRequest(pages: Array<{ redirect?: string; content?: string; status?: number; retryAfter?: string }>, seen: string[]) {
   return ((target: URL, options: Record<string, unknown>, callback: (response: PassThrough) => void) => {
     seen.push(target.toString());
     const lookup = options.lookup as (host: string, options: object, callback: (...args: unknown[]) => void) => void;
@@ -79,7 +79,7 @@ function fakeRequest(pages: Array<{ redirect?: string; content?: string; status?
     Object.assign(request, { end: () => queueMicrotask(() => {
       const response = Object.assign(new PassThrough(), {
         statusCode: page.status || (page.redirect ? 302 : 200),
-        headers: page.redirect ? { location: page.redirect } : { 'content-type': 'text/html' },
+        headers: page.redirect ? { location: page.redirect } : { 'content-type': 'text/html', 'retry-after': page.retryAfter },
       });
       callback(response);
       if (!page.redirect) response.end(page.content || '');
@@ -111,6 +111,18 @@ test('Downloader pins DNS, checks every redirect, limits bytes and aborts pendin
   });
   controller.abort(new Error('test deadline'));
   await assert.rejects(pending, /test deadline/);
+});
+
+test('public responses retain a bounded Retry-After in seconds or HTTP date format', async t => {
+  const now = Date.parse('2026-04-15T12:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  for (const [retryAfter, expected] of [[' 90 ', 90_000], [new Date(now + 25_000).toUTCString(), 25_000],
+    ['99999999', 86_400_000], ['-1', undefined], ['1.5', undefined], ['invalid', undefined]] as const) {
+    await assert.rejects(downloadPublicPage(url, undefined, {
+      resolveHost: async () => ({ address: '8.8.8.8', family: 4 }),
+      request: fakeRequest([{ status: 429, retryAfter }], []),
+    }), error => error instanceof PublicHttpError && error.status === 429 && error.retryAfterMs === expected);
+  }
 });
 
 test('portal authentication, blocking and rate-limit responses become an immediate manual fallback', async () => {
@@ -222,6 +234,9 @@ test('Provider transport and body timeouts retry; invalid JSON and authorization
 test('pasting a selected LinkedIn result keeps only the job ID and never validates the listing as evidence', () => {
   const listing = 'https://es.linkedin.com/jobs/search/?keywords=react&currentJobId=4465816694&trackingId=private';
   assert.equal(normalizePastedOfferUrl(listing), url);
+  assert.equal(normalizePastedOfferUrl(url + '?token=private&trackingId=abc'), url);
+  assert.throws(() => normalizePastedOfferUrl('https://example.test/jobs/123?token=private'), /OFFER_URL_INVALID/);
+  assert.throws(() => normalizeOfferUrl(url + '?token=private'), /OFFER_URL_INVALID/);
   assert.equal(normalizePastedOfferUrl('https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4465816694'), url);
   assert.equal(sameOfferUrl(listing, url), false);
   assert.equal(normalizePastedOfferUrl('https://example.test/jobs/?currentJobId=123'), 'https://example.test/jobs/?currentJobId=123');
@@ -241,4 +256,34 @@ test('quick capture accepts a single complete posting, never a listing, a wall o
   assert.equal(await read('<main>' + description + '</main>'), null);
   assert.equal(await read(html(posting), 'https://www.linkedin.com/jobs/view/123/'), null);
   await assert.rejects(read('<title>Access denied</title>' + html(posting)), /OFFER_PORTAL_BLOCKED/);
+});
+
+test('a different employer cannot confirm or replace an offer merely by reusing the numeric ID', async () => {
+  const initial = 'https://careers.acme.test/job/role/123456/';
+  const destination = 'https://careers.elsewhere.test/job/other/123456/';
+  const download = async () => ({ html: html({ ...posting, url: destination }),
+    url: destination, visitedUrls: [initial, destination] });
+  assert.equal(await readPublicPosting(initial, new AbortController().signal, download), null);
+  await assert.rejects(importOffer(initial, { ...dependencies, download, respond: async body => {
+    assert.ok(body.tools, 'a page reached on another site must never be sent for structuring');
+    return { ...response(description), output: [{ type: 'web_search_call', action: { type: 'open_page', url: destination } },
+      ...response(description).output!] };
+  } }), /OFFER_SOURCE_MISMATCH/);
+});
+
+test('quick import reuses exact ATS evidence without HTML or a model and handles explicit closures', async () => {
+  const url = 'https://job-boards.greenhouse.io/acme/jobs/555777';
+  const noHtml = async () => assert.fail('an identified API response needs no fallback');
+  const api = async (target: string) => {
+    assert.equal(target, 'https://boards-api.greenhouse.io/v1/boards/acme/jobs/555777');
+    return { url: target, html: JSON.stringify({ id: 555777, title: 'Engineer', content: posting.description, company_name: 'Acme' }), visitedUrls: [target] };
+  };
+  const data = await readPublicPosting(url, new AbortController().signal, noHtml, api);
+  assert.equal(data?.sourceMethod, 'direct');
+  assert.equal(data?.jobDescription, description);
+  assert.equal(data?.company, 'Acme');
+  assert.deepEqual(data?.sources, [url]);
+  const closed = 'https://jobs.smartrecruiters.com/acme/789111';
+  await assert.rejects(readPublicPosting(closed, new AbortController().signal, noHtml,
+    async target => ({ url: target, html: '{"id":"789111","active":false}', visitedUrls: [target] })), /OFFER_EXPIRED/);
 });

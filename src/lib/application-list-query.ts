@@ -16,7 +16,7 @@ import {
   escapeIlikePattern,
   scoreFilterRange,
 } from '@/lib/application-filter-bounds';
-import { applicationSummaryColumns, currentMatchScore, type ApplicationSummary } from '@/lib/job-offer-queries';
+import { applicationSummaryColumns, currentMatchScore, displayedLiveness, type ApplicationSummary } from '@/lib/job-offer-queries';
 
 export type ApplicationListQuery = {
   userId: string;
@@ -60,7 +60,7 @@ function textColumn(column: ApplicationColumnFilter['column']) {
     case 'source':
       return jobOffers.source;
     case 'liveness':
-      return jobOffers.livenessStatus;
+      return displayedLiveness;
     default:
       return null;
   }
@@ -113,7 +113,7 @@ function columnFilterSql(filter: ApplicationColumnFilter, now: Date): SQL | unde
     }
     const column = textColumn(filter.column);
     if (!column) return undefined;
-    return inArray(column, values);
+    return inArray(sql`${column}`, values);
   }
 
   if (filter.column === 'cv') {
@@ -128,7 +128,7 @@ function columnFilterSql(filter: ApplicationColumnFilter, now: Date): SQL | unde
   if (filter.operator === 'isNotEmpty') return sql`coalesce(${column}, '') <> ''`;
   const needle = escapeIlikePattern(filter.value.trim());
   if (!needle) return undefined;
-  if (filter.operator === 'contains') return ilike(column, `%${needle}%`);
+  if (filter.operator === 'contains') return sql`${column} ilike ${`%${needle}%`}`;
   if (filter.operator === 'notContains') return sql`not (${column} ilike ${`%${needle}%`})`;
   if (filter.operator === 'equals') return sql`lower(${column}) = ${filter.value.trim().toLowerCase()}`;
   if (filter.operator === 'notEquals') return sql`lower(coalesce(${column}, '')) <> ${filter.value.trim().toLowerCase()}`;

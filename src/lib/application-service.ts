@@ -106,7 +106,9 @@ export async function upsertExternalApplication(userId: string, input: ExternalA
     source: input.source || 'api',
     externalSource: input.externalSource || existing?.externalSource || null,
     externalId: input.externalId || existing?.externalId || null,
-    livenessStatus: input.livenessStatus || 'active',
+    ...(!existing || existing.url !== (input.url?.trim() || null)
+      ? { livenessStatus: input.livenessStatus === 'expired' ? 'expired' : 'unknown', livenessCheckedAt: null, livenessReason: null }
+      : input.livenessStatus === 'expired' ? { livenessStatus: 'expired', livenessCheckedAt: null, livenessReason: null } : {}),
     sourceMetadata: input.sourceMetadata ?? existing?.sourceMetadata ?? null,
     scoreOverall: Number.isFinite(score) ? score : null,
     scoreBreakdown: input.scoreBreakdown ?? null,

@@ -47,12 +47,12 @@ const repairs = {
     hint: 'Recupera cada puesto y titulación del CV original. Copia literalmente cargo, organización y fechas juntos, incluso si se repiten. Conserva el idioma original de esos datos.',
   },
   facts: {
-    codes: ['UNSUPPORTED_TECH', 'UNSUPPORTED_NUMBER', 'UNSUPPORTED_LEVEL', 'UNSUPPORTED_REQUIREMENT'],
-    hint: 'Elimina del borrador toda cifra, requisito, nivel o tecnología sin respaldo. Si dudas, recupera la frase original. No añadas las carencias de la oferta al CV.',
+    codes: ['UNSUPPORTED_TECH', 'UNSUPPORTED_NUMBER', 'UNSUPPORTED_LEVEL', 'UNSUPPORTED_REQUIREMENT', 'MOVED_METRIC'],
+    hint: 'Elimina del borrador toda cifra, requisito, nivel o tecnología sin respaldo. Mantén cada cifra en su puesto original. Si dudas, recupera la frase original. No añadas las carencias de la oferta al CV.',
   },
   identity: {
-    codes: ['INVALID_NAME', 'CHANGED_NAME'],
-    hint: 'Copia exactamente la línea de nombre del original como primer encabezado.',
+    codes: ['INVALID_NAME', 'CHANGED_NAME', 'CHANGED_CONTACT'],
+    hint: 'Copia exactamente la línea de nombre del original como primer encabezado. Conserva los datos de contacto originales.',
   },
   structure: {
     codes: ['MISSING_SECTIONS', 'MISSING_SKILLS', 'INVALID_ENTRY_HEADING', 'INVALID_ENTRY_METADATA', 'PLACEHOLDER_OR_FENCE'],

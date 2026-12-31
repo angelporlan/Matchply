@@ -60,6 +60,19 @@ export async function transferGuestCrm(tx: Pick<typeof db, 'execute'>, guestId: 
           and destination.entity = source.entity and destination."isDefault"
         )
       where source."userId" = ${guestId}::uuid returning id
+    ), searches as (
+      update radar_search set "userId" = ${userId}::uuid where "userId" = ${guestId}::uuid returning id
+    ), shared_listings as (
+      update radar_result as member set "itemId" = existing.id
+      from radar_item guest_item join radar_item existing on existing.identity = guest_item.identity
+      where guest_item."userId" = ${guestId}::uuid and existing."userId" = ${userId}::uuid
+        and member."itemId" = guest_item.id returning member."seriesId"
+    ), listings as (
+      update radar_item as guest_item set "userId" = ${userId}::uuid
+      where guest_item."userId" = ${guestId}::uuid and not exists (
+        select 1 from radar_item as existing
+        where existing."userId" = ${userId}::uuid and existing.identity = guest_item.identity
+      ) returning id
     ), jobs as (
       update ai_job set "userId" = ${userId}::uuid,
         "initiatedByUserId" = case when "initiatedByUserId" = ${guestId}::uuid then ${userId}::uuid else "initiatedByUserId" end

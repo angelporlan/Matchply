@@ -4,6 +4,7 @@ type Copy = { codes: string[]; action: ErrorAction; es: string; en: string };
 
 /** Only these messages may reach the UI. Never interpolate an exception or provider body. */
 const groups: Copy[] = [
+  { codes: ['INVALID_PREPARATION'], action: 'review', es: 'Revisa la longitud de los textos y comprueba que las preguntas sean distintas.', en: 'Check the text lengths and make sure each question is unique.' },
   { codes: ['FORM_NOT_PUBLIC'], action: 'paste', es: 'El formulario no está visible en la página pública. Abre la oferta y pega aquí las preguntas.', en: 'The application form is not visible on the public page. Open the job and paste the questions here.' },
   { codes: ['FORM_CHANGED'], action: 'reload', es: 'Los datos han cambiado. Conserva tus cambios y vuelve a abrir el formulario para revisar la última versión.', en: 'The data changed. Keep a copy of your edits and reopen the form to review the latest version.' },
   { codes: ['FORM_OPTION_CHANGED'], action: 'review', es: 'Una respuesta que estás editando ya no está entre las opciones del portal. Conservamos tu texto. Revísalo antes de importar de nuevo.', en: 'An answer you are editing is no longer an option on the portal. Your text is intact. Review it before importing again.' },
@@ -35,6 +36,8 @@ const groups: Copy[] = [
   { codes: ['PDF_PARSE_FAILED', 'PDF_INVALID'], action: 'paste', es: 'No pudimos leer este PDF. Prueba con otro archivo o pega el texto de tu currículum.', en: 'We could not read this PDF. Try another file or paste your resume text.' },
   { codes: ['OFFER_PORTAL_BLOCKED', 'OFFER_IMPORT_FAILED'], action: 'paste', es: 'No hemos podido leer este enlace. Pega aquí la descripción de la oferta.', en: 'We could not read this link. Paste the job description here.' },
   { codes: ['OFFER_URL_INVALID'], action: 'review', es: 'Introduce un enlace público válido a una oferta o pega su descripción.', en: 'Enter a valid public job offer link or paste its description.' },
+  { codes: ['OFFER_EXPIRED'], action: 'review', es: 'La oferta está cerrada. Puedes volver a comprobar el enlace o elegir otra oferta. No se ha consumido cuota.', en: 'This posting is closed. Check its link again or choose another job. This did not use any credits.' },
+  { codes: ['OFFER_LINK_CHANGED'], action: 'reload', es: 'El enlace ha cambiado. Recarga la candidatura antes de adaptar el CV.', en: 'The link changed. Reload the application before tailoring your resume.' },
   { codes: ['AI_UNAVAILABLE', 'OUTREACH_FAILED', 'OUTREACH_INVALID_RESPONSE', 'DISCOVERY_UNAVAILABLE', 'NETWORKING_UNAVAILABLE'], action: 'retry', es: 'No se pudo completar la acción con IA. Tu contenido se conserva; vuelve a intentarlo.', en: 'The AI action could not finish. Your content is preserved; try again.' },
   { codes: ['NETWORK_ERROR'], action: 'retry', es: 'Se ha interrumpido la conexión. Tu contenido se conserva. Comprueba tu conexión y pulsa Reintentar.', en: 'The connection was interrupted. Your content is preserved. Check your connection and retry.' },
   { codes: ['OPTIMIZATION_FAILED'], action: 'retry', es: 'No se pudo completar la optimización. Tu CV y la oferta se conservan. Puedes reintentar.', en: 'The optimization could not finish. Your resume and job offer are preserved. You can retry.' },

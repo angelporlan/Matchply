@@ -99,6 +99,7 @@ export default async function ApplicationsPage({ searchParams }: ApplicationsPag
 
       <main className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 relative">
         <ApplicationsClient
+          supportMode={viewer.impersonation}
           offers={workspace.items}
           filteredTotal={workspace.total}
           quickCounts={workspace.quickCounts}

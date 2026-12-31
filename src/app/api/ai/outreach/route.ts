@@ -19,6 +19,7 @@ const outreachOfferColumns = {
   title: jobOffers.title,
   company: jobOffers.company,
   description: jobOffers.description,
+  coverLetter: jobOffers.coverLetter,
 };
 
 const outreachCvColumns = {
@@ -72,6 +73,9 @@ export async function POST(req: NextRequest) {
     const operation = await beginUsage(userId, { bucket: 'general', action: 'outreach', requestId: aiRequestId(req, body.requestId), input: { offerId } });
     if (operation.status === 'consumed') return NextResponse.json(operation.result);
     operationId = operation.id;
+    if ('expectedLetter' in body && body.expectedLetter !== offer.coverLetter) {
+      throw new AiUsageHttpError(409, 'FORM_CHANGED', 'La carta ha cambiado.');
+    }
     let selectedCv = null;
     const cvAccess = await getCvAccess(userId);
     if (offer.cvId) {
@@ -126,8 +130,9 @@ export async function POST(req: NextRequest) {
         interviewQuestions: aiResult.interviewQuestions || null,
         updatedAt: new Date()
       })
-      .where(and(eq(jobOffers.id, offerId), eq(jobOffers.userId, ownerId))).returning({ id: jobOffers.id });
-    if (!updated.length) throw new AiUsageHttpError(404, 'OFFER_NOT_FOUND', 'La oferta de esta generación ya no está disponible.');
+      .where(and(eq(jobOffers.id, offerId), eq(jobOffers.userId, ownerId),
+        sql`${jobOffers.coverLetter} is not distinct from ${offer.coverLetter}`)).returning({ id: jobOffers.id });
+    if (!updated.length) throw new AiUsageHttpError(409, 'FORM_CHANGED', 'La oferta o la carta ha cambiado.');
     await consumeUsage(tx, operation.id, result);
     });
 

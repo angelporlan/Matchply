@@ -5,13 +5,15 @@ export const DISCOVERY_MIN_SCORE = 65;
 
 export type DiscoveryCriteria = { role: string; location: string; workplace: 'any' | 'remote' | 'hybrid' | 'onsite' };
 export type DiscoverOffersPayload = { requestId: string; criteria?: DiscoveryCriteria };
-export type DiscoveryStage = 'queued' | 'searching' | 'scoring' | 'saving' | 'completed';
+export type DiscoveryStage = 'queued' | 'searching' | 'checking' | 'scoring' | 'saving' | 'completed';
 export type DiscoveryItem = { id: string; title: string; company: string; url: string; score: number;
   location?: string | null; workplace?: string | null; matched?: string[] };
 export type DiscoveryProgress = {
   stage: DiscoveryStage;
   criteria?: DiscoveryCriteria;
   outsideWorkplace?: number;
+  closed?: number;
+  unsafe?: number;
   found: number;
   added: DiscoveryItem[];
   duplicates: number;

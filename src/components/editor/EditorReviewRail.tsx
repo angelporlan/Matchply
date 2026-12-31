@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/Button';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { cvSectionChips, reviewCvMarkdown, type CvReviewIssue, type CvSectionChip } from '@/lib/cv-review';
 import SectionForm from './SectionForm';
+import CvFactReview from './CvFactReview';
 import type { CvAnalysis } from '@/lib/cv-optimization/types';
 import type { OptimizeModeId } from '@/lib/optimize-modes';
 
@@ -102,6 +103,7 @@ function issueText(issue: CvReviewIssue, t: (key: string, replacements?: Record<
 export default function EditorReviewRail({
   cvId,
   content,
+  originalContent,
   onContentChange,
   setSaveStatus,
   isBase,
@@ -119,6 +121,7 @@ export default function EditorReviewRail({
 }: {
   cvId: string;
   content: string;
+  originalContent?: string;
   onContentChange: (markdown: string) => void;
   setSaveStatus: (status: 'saved' | 'saving' | 'error') => void;
   isBase: boolean;
@@ -232,6 +235,7 @@ export default function EditorReviewRail({
           <p className="mt-1 text-xs leading-5 text-text-muted">{t('editor.review.disclaimer')}</p>
         </div>
 
+        {!isBase && originalContent && <CvFactReview content={content} original={originalContent} analysis={analysis} />}
         {!hasSections && (
           <p className="text-sm text-text">
             {t('editor.review.empty')}{' '}

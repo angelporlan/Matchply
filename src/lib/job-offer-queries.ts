@@ -4,10 +4,18 @@ import { MATCH_PROMPT_VERSION } from '@/lib/matching/types';
 
 // Only a current, versioned match is presented as a percentage. Keep stale
 // values stored for recovery, without shipping evidence into list payloads.
-export const currentMatchScore = sql<number | null>`case when ${jobOffers.matchInputHash} is not null
+// Compact snapshots have only version + inputHash. If a score was also
+// captured, it must agree with the summary used for sorting and outcomes.
+export const currentMatchScore = sql<number | null>`case when nullif(${jobOffers.matchInputHash}, '') is not null
   and ${jobOffers.matchEvidence}->>'version' = ${MATCH_PROMPT_VERSION}
   and ${jobOffers.matchEvidence}->>'inputHash' = ${jobOffers.matchInputHash}
+  and ${jobOffers.scoreOverall} between 0 and 100
+  and (${jobOffers.matchEvidence}->'score' is null or ${jobOffers.matchEvidence}->'score' = to_jsonb(${jobOffers.scoreOverall}))
   then ${jobOffers.scoreOverall} else null end`;
+
+// Older versions defaulted every link to "active" without ever checking the posting.
+export const displayedLiveness = sql<string>`case when ${jobOffers.livenessStatus} = 'expired' then 'expired'
+  when ${jobOffers.livenessStatus} = 'active' and ${jobOffers.livenessCheckedAt} is not null then 'active' else 'unknown' end`;
 
 export const applicationSummaryColumns = {
   id: jobOffers.id,
@@ -24,7 +32,9 @@ export const applicationSummaryColumns = {
   scoreOverall: currentMatchScore,
   tldr: jobOffers.tldr,
   legitimacyTier: jobOffers.legitimacyTier,
-  livenessStatus: jobOffers.livenessStatus,
+  livenessStatus: displayedLiveness,
+  livenessCheckedAt: jobOffers.livenessCheckedAt,
+  livenessReason: jobOffers.livenessReason,
   nextFollowupDate: jobOffers.nextFollowupDate,
   nextAction: jobOffers.nextAction,
   followupVersion: jobOffers.followupVersion,
@@ -173,6 +183,8 @@ export type ApplicationSummary = {
   tldr: string | null;
   legitimacyTier: string | null;
   livenessStatus: string | null;
+  livenessCheckedAt?: Date | null;
+  livenessReason?: string | null;
   nextFollowupDate: Date | null;
   nextAction: string | null;
   followupVersion: number;

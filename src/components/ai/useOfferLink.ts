@@ -65,7 +65,7 @@ export function useOfferLink() {
         if (reportPlanRestriction(created, 'offer-import')) throw Object.assign(new Error('planLimit'), { code: created.code });
         if (response.status === 400) throw new Error('invalid');
         if (response.status === 429) throw new Error('rateLimited');
-        throw new Error(created.code === 'OFFER_PORTAL_BLOCKED' ? 'blocked' : 'failed');
+        throw new Error(created.code === 'OFFER_EXPIRED' ? 'expired' : created.code === 'OFFER_PORTAL_BLOCKED' ? 'blocked' : 'failed');
       }
       if (created.offerId && callbacks.onExisting) return callbacks.onExisting(created.offerId);
       const finish = (offer: ImportedOffer) => {
@@ -84,7 +84,7 @@ export function useOfferLink() {
         if (!status.ok) throw new Error('failed');
         const job = await status.json();
         signal.throwIfAborted();
-        if (job.status === 'failed') { request.current = null; throw new Error(job.errorCode === 'OFFER_PORTAL_BLOCKED' ? 'blocked' : 'failed'); }
+        if (job.status === 'failed') { request.current = null; throw new Error(job.errorCode === 'OFFER_EXPIRED' ? 'expired' : job.errorCode === 'OFFER_PORTAL_BLOCKED' ? 'blocked' : 'failed'); }
         if (job.status === 'completed') return finish(job.result);
         const nextStage = job.result?.stage;
         if (['reading', 'searching', 'structuring'].includes(nextStage)) setStage(nextStage);
@@ -93,11 +93,11 @@ export function useOfferLink() {
       if (!signal.aborted) throw new Error('failed');
     } catch (failure) {
       if (signal.aborted) return;
-      const code = failure instanceof Error && ['invalid', 'rateLimited', 'blocked', 'planLimit'].includes(failure.message) ? failure.message : 'failed';
-      const reason = ({ invalid: 'OFFER_URL_INVALID', rateLimited: 'RATE_LIMITED', blocked: 'OFFER_PORTAL_BLOCKED', planLimit: 'QUOTA_EXCEEDED', failed: 'OFFER_IMPORT_FAILED' } as Record<string, string>)[code];
+      const code = failure instanceof Error && ['invalid', 'rateLimited', 'blocked', 'planLimit', 'expired'].includes(failure.message) ? failure.message : 'failed';
+      const reason = ({ invalid: 'OFFER_URL_INVALID', rateLimited: 'RATE_LIMITED', blocked: 'OFFER_PORTAL_BLOCKED', expired: 'OFFER_EXPIRED', planLimit: 'QUOTA_EXCEEDED', failed: 'OFFER_IMPORT_FAILED' } as Record<string, string>)[code];
       trackUmamiConversion('offer_import_failed', { method: 'url', domain: normalized, error_code: userError(failure, 'es', reason).code });
       setError(code === 'planLimit' ? t('plans.quotaBody') : userErrorMessage(reason, language, 'OFFER_IMPORT_FAILED'));
-      if (code !== 'invalid') callbacks.onFallback();
+      if (code !== 'invalid' && code !== 'expired') callbacks.onFallback();
     } finally {
       if (active.current === controller) { active.current = null; setStage(null); }
     }

@@ -1,3 +1,4 @@
+import { changedContact, movedMetrics, newFigures, newTechnologies } from './facts';
 import { parseCvDocument } from '@/lib/cv-document';
 import type { CvAnalysis, CvGap, CvKeyword } from './types';
 
@@ -54,16 +55,6 @@ export function parseAnalysisResponse(response: string, cv: string, profile: str
   return validateAnalysis(raw,cv,profile);
 }
 
-const TECHNOLOGIES: RegExp[] = [
-  /\bpython\b/i, /\bfastapi\b/i, /\blangchain\b/i, /\bkubernetes\b|\bk8s\b/i, /\bdocker\b/i,
-  /\breact(?:\.?js)?\b/i, /\bnext\.?js\b/i, /\bnode\.?js\b/i, /\btypescript\b|\btsx?\b/i, /\bjavascript\b|\bjs\b|\bes6\b/i,
-  /\bpostgres(?:ql)?\b/i, /\bmysql\b/i, /\bmongodb\b/i, /\baws\b|amazon web services/i,
-  /\bazure\b/i, /\bgcp\b|google cloud/i, /\bpytorch\b/i, /\btensorflow\b/i,
-  /\bdjango\b/i, /\bflask\b/i, /\bvue(?:\.?js)?\b/i, /\bangular\b/i, /\bjava\b/i,
-  /\bgolang\b|\bgo\b/i, /\brust\b/i, /\bswift\b/i, /\bkotlin\b/i, /\bflutter\b/i,
-  /\bterraform\b/i, /\bredis\b/i, /\bgraphql\b/i, /\bspark\b/i, /\bairflow\b/i,
-];
-
 export function validateVariant(markdown: string, cv: string, profile: string, analysis: CvAnalysis): string[] {
   const issues: string[] = [];
   const source = `${cv}\n${profile}`;
@@ -79,7 +70,9 @@ export function validateVariant(markdown: string, cv: string, profile: string, a
   const sourceEntries = sourceDoc.sections.flatMap(s => s.entries);
   const outputEntries = out.sections.flatMap(s => s.entries);
   if (sourceDoc.name && fold(out.name) !== fold(sourceDoc.name)) issues.push('CHANGED_NAME');
-  for (const technology of TECHNOLOGIES) if (technology.test(markdown) && !technology.test(source)) issues.push(`UNSUPPORTED_TECH:${technology.source}`);
+  if (changedContact(sourceDoc, out, cv).added) issues.push('CHANGED_CONTACT');
+  if (movedMetrics(sourceDoc, out, profile).length) issues.push('MOVED_METRIC');
+  for (const technology of newTechnologies(markdown, source)) issues.push(`UNSUPPORTED_TECH:${technology}`);
   for (const keyword of analysis.keywords) {
     if (keyword.evidencia === 'ninguna' && keyword.termino.length > 2 && !fold(source).includes(fold(keyword.termino)) && fold(markdown).includes(fold(keyword.termino))) issues.push(`UNSUPPORTED_REQUIREMENT:${keyword.termino}`);
   }
@@ -98,9 +91,7 @@ export function validateVariant(markdown: string, cv: string, profile: string, a
     if (!outputEntries.some(e => fold(e.heading) === fold(entry.heading) && fold(e.subheading) === fold(entry.subheading) && plain(e.date) === plain(entry.date))) issues.push(/experienc|laboral|trabajo/i.test(section.title) ? 'MISSING_JOB' : 'MISSING_CREDENTIAL');
   }
   for (const level of markdown.match(/\b[ABC][12]\b/g) || []) if (!source.includes(level)) issues.push(`UNSUPPORTED_LEVEL:${level}`);
-  const numbers = (s: string) => s.match(/\b\d+(?:[.,]\d+)*\s*%?/g) || [];
-  const allowed = new Set(numbers(source).map(s => s.trim()));
-  for (const number of numbers(markdown)) if (!allowed.has(number.trim())) issues.push(`UNSUPPORTED_NUMBER:${number.trim()}`);
+  for (const number of newFigures(markdown, source)) issues.push(`UNSUPPORTED_NUMBER:${number}`);
   for (let i = 0; i < lines.length; i++) if (lines[i].startsWith('### ')) {
     if (lines[i].includes('|')) issues.push('INVALID_ENTRY_HEADING');
     const next = lines[i+1] || '';

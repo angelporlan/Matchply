@@ -29,6 +29,7 @@ import { Button, ButtonLink } from '@/components/ui/Button';
 import { scoreToPercent } from '@/lib/application-views';
 import { matchScoreStrokeClass } from './matchScoreStyle';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
+import { OfferLinkCheck, linkFields } from '@/components/offer-radar/LinkCheck';
 import { MATCH_DIMENSION_KEYS, MATCH_DIMENSION_LABELS } from '@/lib/matching/types';
 import { currentMatchEvidence } from '@/lib/match-display';
 
@@ -76,6 +77,7 @@ function getParsedJson(field: any): any {
 }
 
 interface JobOfferDetailsModalProps {
+  onOfferChange: (offer: JobOffer) => void;
   isOpen: boolean;
   onClose: () => void;
   offer: JobOffer;
@@ -84,6 +86,7 @@ interface JobOfferDetailsModalProps {
 }
 
 export default function JobOfferDetailsModal({
+  onOfferChange,
   isOpen,
   onClose,
   offer,
@@ -253,7 +256,7 @@ export default function JobOfferDetailsModal({
   const statusConfig = getStatusConfig(offer.status);
 
   const handleOptimizeCvForOffer = async (confirmed = false, replacementCvId?: string) => {
-    if (optimizingCv) return;
+    if (optimizingCv || offer.livenessStatus === 'expired') return;
     setError(null);
     const baseCv = userCvs.find(cv => cv.id === planUsage?.cv.baseCvId)
       || userCvs.find(cv => cv.isBase && !planUsage?.cv.readOnlyIds.includes(cv.id));
@@ -334,6 +337,8 @@ export default function JobOfferDetailsModal({
       setError(result.error);
     } else {
       setIsEditing(false);
+      onOfferChange({ ...offer, ...formData, url: formData.url || null,
+        ...((formData.url || null) !== offer.url && { livenessStatus: 'unknown', livenessReason: null, livenessCheckedAt: null }) });
       router.refresh();
     }
   };
@@ -396,7 +401,7 @@ export default function JobOfferDetailsModal({
                   {offer.source && (
                     <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border border-ai/20 bg-ai/10 text-ai flex items-center gap-1">
                       <Sparkles className="w-3 h-3 text-ai stroke-[1.75]" />
-                      {offer.source}
+                      {['openai_web_search', 'offer_radar'].includes(offer.source) ? (language === 'es' ? 'Búsqueda de Matchply' : 'Matchply search') : offer.source}
                     </span>
                   )}
                 </div>
@@ -421,6 +426,7 @@ export default function JobOfferDetailsModal({
                 </div>
               </div>
 
+              <OfferLinkCheck offer={offer} onChange={check => onOfferChange({ ...offer, ...linkFields(check) })} />
               <ButtonLink variant="secondary" href={`/dashboard/applications/offer/${offer.id}`} onClick={onClose}>
                 {language === 'es' ? 'Ver encaje y preparar candidatura' : 'View match and prepare application'}
               </ButtonLink>
@@ -692,7 +698,7 @@ export default function JobOfferDetailsModal({
                                     variant="ai"
                                     size="sm"
                                     onClick={() => { void handleOptimizeCvForOffer(); }}
-                                    disabled={optimizingCv || loading}
+                                    disabled={optimizingCv || loading || offer.livenessStatus === 'expired'}
                                     loading={optimizingCv}
                                   >
                                     {!optimizingCv && <Sparkles className="w-3.5 h-3.5 stroke-[1.75]" />}
@@ -705,7 +711,7 @@ export default function JobOfferDetailsModal({
                                   variant="ai"
                                   size="sm"
                                   onClick={() => { void handleOptimizeCvForOffer(); }}
-                                  disabled={optimizingCv || loading}
+                                  disabled={optimizingCv || loading || offer.livenessStatus === 'expired'}
                                   loading={optimizingCv}
                                 >
                                   {!optimizingCv && <Sparkles className="w-3.5 h-3.5 stroke-[1.75]" />}

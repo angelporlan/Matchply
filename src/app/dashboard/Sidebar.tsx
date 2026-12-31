@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Building2, Users, ChevronDown, Briefcase, FileText, Menu, UserPlus, X } from 'lucide-react';
+import { BarChart3, Building2, Users, ChevronDown, Briefcase, FileText, Menu, Search, UserPlus, X } from 'lucide-react';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import LanguageToggle from '@/components/ui/LanguageToggle';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
@@ -72,7 +72,7 @@ export default function Sidebar({ user, isPremium, isGuest = false, supportMode 
     };
   }, [isOpen]);
   const [applicationsOpen, setApplicationsOpen] = useState(
-    isApplicationsListPath(pathname) || isCompaniesPath(pathname) || pathname.startsWith('/dashboard/applications/people'),
+    pathname.startsWith('/dashboard/applications'),
   );
   const { t, language } = useLanguage();
 
@@ -82,6 +82,11 @@ export default function Sidebar({ user, isPremium, isGuest = false, supportMode 
       href: '/dashboard',
       icon: FileText,
     },
+    ...(supportMode ? [] : [{
+      name: language === 'es' ? 'Buscar ofertas' : 'Find jobs',
+      href: '/dashboard/discover',
+      icon: Search,
+    }]),
     {
       name: t('sidebar.menu.applications'),
       href: '/dashboard/applications',
@@ -94,6 +99,7 @@ export default function Sidebar({ user, isPremium, isGuest = false, supportMode 
           icon: Building2,
         },
         { name: language === 'es' ? 'Personas' : 'People', href: '/dashboard/applications/people', icon: Users, isActive: (path: string) => path.startsWith('/dashboard/applications/people') },
+        { name: language === 'es' ? 'Resultados' : 'Outcomes', href: '/dashboard/applications/insights', icon: BarChart3, isActive: path => path.startsWith('/dashboard/applications/insights') },
       ],
     },
   ];

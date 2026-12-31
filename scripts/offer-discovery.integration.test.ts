@@ -16,7 +16,11 @@ test('discovery queue publishes scored offers atomically, deduplicates and prote
   await db.insert(planConfigs).values({ id: 1, version: 1, config: defaultPlanConfig() }).onConflictDoNothing();
   const { eq, inArray } = await import('drizzle-orm');
   const queue = await import('@/lib/ai-jobs/queue');
-  const { enqueueDiscovery, processDiscovery, publishDiscovery, selectDiscoveryMatches, latestDiscovery } = await import('@/lib/offer-discovery/service');
+  const { enqueueDiscovery, processDiscovery: runDiscovery, publishDiscovery, selectDiscoveryMatches, latestDiscovery } = await import('@/lib/offer-discovery/service');
+  const processDiscovery: typeof runDiscovery = (run, signal, options) => runDiscovery(run, signal, {
+    inspect: async () => ({ check: { status: 'active', reason: 'posting', checkedAt: new Date().toISOString() } }),
+    ...options,
+  });
   const { discoveredOfferDescription } = await import('@/lib/offer-discovery/search');
   const { initialDiscoveryProgress, DiscoveryError } = await import('@/lib/offer-discovery/types');
   const { buildCandidateEvidence, buildOfferCard, normalizeMatchItem, MATCH_DIMENSION_KEYS } = await import('@/lib/matching');
@@ -85,6 +89,19 @@ test('discovery queue publishes scored offers atomically, deduplicates and prote
       assert.equal(selectDiscoveryMatches(matches)[0].score, 76);
       assert.equal(selectDiscoveryMatches([calculate(foundOffer('low'), 20)]).length, 0);
       assert.equal(selectDiscoveryMatches([{ ...matches[0], score: 100 }]).length, 0);
+    });
+    await t.test('a confirmed closure never reaches the model or consumes a discovery slot', async () => {
+      const id = await fixtureUser();
+      const run = await claimed(id);
+      const result = await processDiscovery(run, new AbortController().signal, {
+        search: async () => [foundOffer('closed')],
+        inspect: async () => ({ check: { status: 'expired', reason: 'http404', checkedAt: new Date().toISOString() } }),
+        score: async () => { throw new Error('Closed offer must not reach scoring'); },
+      });
+      assert.equal(result.closed, 1);
+      assert.equal(result.added.length, 0);
+      assert.equal((await getUsageSnapshot(id)).usage.discovery.used, 0);
+      await queue.completeAiJob(run.id, result, run);
     });
     await t.test('only new fitting offers enter Interested with a visible versioned score', async () => {
       const duplicate = foundOffer('existing');

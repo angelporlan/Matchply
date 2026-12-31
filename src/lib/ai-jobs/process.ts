@@ -18,8 +18,42 @@ import { withAiUsageContext } from '@/lib/ai-usage-context';
 import { processDiscovery } from '@/lib/offer-discovery/service';
 import { DISCOVERY_MODEL } from '@/lib/offer-discovery/types';
 
+import { processRadar } from '@/lib/offer-radar/worker';
+import { RADAR_JOB } from '@/lib/offer-radar/types';
+
+function startHeartbeat(job: AiJob) {
+  let renewing = false;
+  const importController = new AbortController();
+  const heartbeat = setInterval(() => {
+    if (renewing) return;
+    renewing = true;
+    void renewAiJobLease(job).then(owned => {
+      if (!owned) { importController.abort(); if (heartbeat) clearInterval(heartbeat); }
+      else if (job.usageOperationId) return renewUsageOperation(job.usageOperationId);
+    }).catch(() => {
+      // An expired lease prevents progress/completion writes; a worker can safely reclaim the job.
+      log({ event: 'ai_job_lease_renewal_failed', level: 'warn', jobId: job.id });
+    }).finally(() => { renewing = false; });
+  }, 30_000);
+  return { heartbeat, importController };
+}
+
 export async function processAiJob(job: AiJob) {
   const started = Date.now();
+  // Public-source work uses the durable queue, but never resolves a model or reserves AI units.
+  if (job.kind === RADAR_JOB) {
+    const { heartbeat, importController } = startHeartbeat(job);
+    try {
+      const result = await processRadar(job, importController.signal);
+      log({ event: 'offer_radar_completed', jobId: job.id, action: result.action,
+        results: result.results, durationMs: Date.now() - started });
+    } catch (error) {
+      log({ event: 'offer_radar_failed', level: 'error', jobId: job.id,
+        cause: error instanceof Error ? error.name : 'unknown', durationMs: Date.now() - started });
+      await failAiJob(job, error);
+    } finally { clearInterval(heartbeat); importController.abort(); }
+    return;
+  }
   if (!job.usageOperationId) {
     try {
       job = await db.transaction(async tx => {
@@ -41,19 +75,7 @@ export async function processAiJob(job: AiJob) {
     : await getResolvedAiRuntime();
   const requestId = job.payload && typeof job.payload === 'object' && 'requestId' in job.payload && typeof job.payload.requestId === 'string' ? job.payload.requestId : job.id;
   return withAiUsageContext({ userId: job.userId, jobId: job.id, requestId, functionKey: job.kind }, () => bindAiRuntime(snapshot, async () => {
-  let renewing = false;
-  const importController = new AbortController();
-  const heartbeat = ['match_batch', 'import_offer', 'networking', 'optimize_cv_variants', 'discover_offers'].includes(job.kind) ? setInterval(() => {
-    if (renewing) return;
-    renewing = true;
-    void renewAiJobLease(job).then(owned => {
-      if (!owned) { importController.abort(); if (heartbeat) clearInterval(heartbeat); }
-      else if (job.usageOperationId) return renewUsageOperation(job.usageOperationId);
-    }).catch(() => {
-      // An expired lease prevents progress/completion writes; a worker can safely reclaim the job.
-      log({ event: 'ai_job_lease_renewal_failed', level: 'warn', jobId: job.id });
-    }).finally(() => { renewing = false; });
-  }, 30_000) : null;
+  const { heartbeat, importController } = startHeartbeat(job);
   try {
     let result: Record<string, unknown>;
     switch (job.kind) {

@@ -1,5 +1,7 @@
 import { pgTable, text, timestamp, boolean, uuid, doublePrecision, numeric, index, uniqueIndex, jsonb, integer, primaryKey, foreignKey } from 'drizzle-orm/pg-core';
 import type { NetworkingAdvice, ProposedMessage } from '@/lib/people/types';
+import type { RadarCard, RadarCriteria, RadarOrigin } from '@/lib/offer-radar/types';
+import type { InterviewPractice } from '@/lib/application-prep';
 import { relations } from 'drizzle-orm';
 
 // Tabla de Usuarios (Compatible con NextAuth)
@@ -178,7 +180,9 @@ export const jobOffers = pgTable('job_offer', {
   source: text('source'), // ej. 'ashby', 'greenhouse', 'linkedin'
   externalSource: text('externalSource'), // Integración estable, ej. 'local_job_archive'
   externalId: text('externalId'), // ID estable dentro de la integración externa
-  livenessStatus: text('livenessStatus').default('active'), // 'active' | 'expired'
+  livenessStatus: text('livenessStatus').default('unknown'),
+  livenessCheckedAt: timestamp('livenessCheckedAt', { mode: 'date' }),
+  livenessReason: text('livenessReason'),
   sourceMetadata: jsonb('sourceMetadata'), // Payload normalizado y metadatos visibles de la fuente
   
   // Evaluación de IA (match candidato–oferta, 0-100)
@@ -201,6 +205,7 @@ export const jobOffers = pgTable('job_offer', {
   coverLetter: text('coverLetter'), // Carta de presentación
   outreachMessage: text('outreachMessage'), // Mensaje de contacto
   interviewQuestions: jsonb('interviewQuestions'), // Preguntas probables de entrevista
+  interviewPractice: jsonb('interviewPractice').$type<InterviewPractice>(), // Private answers, independent of regenerated AI suggestions.
   
   // Seguimiento y Analíticas
   nextFollowupDate: timestamp('nextFollowupDate', { mode: 'date' }), // Cuándo contactar
@@ -225,6 +230,37 @@ export const jobOffers = pgTable('job_offer', {
   userTitleCompanyIdx: index('job_offer_user_title_company_idx').on(table.userId, table.title, table.company),
   cvIdx: index('job_offer_cv_id_idx').on(table.cvId),
 }));
+
+// One private, compact pointer per posting. No CV, page HTML or full job description.
+export const radarItems = pgTable('radar_item', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  identity: text('identity').notNull(),
+  signature: text('signature').notNull(),
+  card: jsonb('card').$type<RadarCard>().notNull(),
+  // Canonical terms observed in an active public posting, never terms from a user's CV.
+  publicSkills: text('publicSkills').array(),
+  firstSeenAt: timestamp('firstSeenAt', { mode: 'date' }).notNull().defaultNow(),
+  lastSeenAt: timestamp('lastSeenAt', { mode: 'date' }).notNull().defaultNow(),
+  checkedAt: timestamp('checkedAt', { mode: 'date' }),
+  checkStatus: text('checkStatus').notNull().default('unknown'),
+  checkReason: text('checkReason'),
+  dismissedAt: timestamp('dismissedAt', { mode: 'date' }),
+  offerId: uuid('offerId').references(() => jobOffers.id, { onDelete: 'set null' }),
+}, t => ({
+  identityIdx: uniqueIndex('radar_item_user_identity_idx').on(t.userId, t.identity),
+  repeatIdx: index('radar_item_user_signature_idx').on(t.userId, t.signature, t.firstSeenAt),
+  recentIdx: index('radar_item_user_recent_idx').on(t.userId, t.lastSeenAt),
+  offerIdx: index('radar_item_offer_idx').on(t.offerId),
+}));
+
+export const radarSearches = pgTable('radar_search', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  criteria: jsonb('criteria').$type<RadarCriteria>().notNull(),
+  createdAt: timestamp('createdAt', { mode: 'date' }).notNull().defaultNow(),
+}, t => ({ recentIdx: index('radar_search_user_recent_idx').on(t.userId, t.createdAt) }));
 
 // Exact exports are independent of editable CV limits; bytes never appear in lists.
 export const cvExports = pgTable('cv_export', {
@@ -718,6 +754,22 @@ export const aiJobs = pgTable('ai_job', {
   queueIdx: index('ai_job_queue_idx').on(table.status, table.nextAttemptAt, table.leaseUntil),
   userIdx: index('ai_job_user_idx').on(table.userId, table.createdAt),
   initiatedByIdx: index('ai_job_initiated_by_idx').on(table.initiatedByUserId, table.createdAt),
+}));
+
+// One ordered row per unique result in a search, including later pages. Ownership
+// follows the job and the radar item. Both owners are checked before reading.
+export const radarResults = pgTable('radar_result', {
+  seriesId: uuid('seriesId').notNull().references(() => aiJobs.id, { onDelete: 'cascade' }),
+  itemId: uuid('itemId').notNull().references(() => radarItems.id, { onDelete: 'cascade' }),
+  position: integer('position').notNull(),
+  fresh: boolean('fresh').notNull(),
+  repost: boolean('repost').notNull(),
+  origin: text('origin').$type<RadarOrigin>(),
+  provider: text('provider'),
+}, table => ({
+  pk: primaryKey({ columns: [table.seriesId, table.itemId] }),
+  orderIdx: uniqueIndex('radar_result_position_idx').on(table.seriesId, table.position),
+  itemIdx: index('radar_result_item_idx').on(table.itemId),
 }));
 
 // Definición de Relaciones para Drizzle

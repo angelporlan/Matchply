@@ -5,6 +5,7 @@ export const AI_JOB_KINDS = [
   'networking',
   'optimize_cv_variants',
   'discover_offers',
+  'offer_radar',
 ] as const;
 
 export type AiJobKind = typeof AI_JOB_KINDS[number];
@@ -18,4 +19,4 @@ export type MatchBatchPayload = {
 };
 
 export type ImportOfferPayload = { url: string; requestId: string };
-export type AiJobPayload = MatchBatchPayload | ImportOfferPayload | NetworkingPayload | import('@/lib/cv-optimization/types').OptimizeJobPayload | import('@/lib/offer-discovery/types').DiscoverOffersPayload;
+export type AiJobPayload = MatchBatchPayload | ImportOfferPayload | NetworkingPayload | import('@/lib/cv-optimization/types').OptimizeJobPayload | import('@/lib/offer-discovery/types').DiscoverOffersPayload | import('@/lib/offer-radar/types').RadarPayload;

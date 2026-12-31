@@ -17,6 +17,6 @@ export type VariantStatus = 'idle' | 'pending' | 'generating' | 'ready' | 'error
 export type CvVariant = { modeId: OptimizeModeId; content: string; status: VariantStatus; error: string | null; revision: number };
 export type CvOptimizationView = { id: string; sourceMarkdown: string; analysis: CvAnalysis | null; variants: CvVariant[] };
 export type VariantSaveContext = { optimizationId: string; modeId: OptimizeModeId; revision: number };
-export type OptimizeOffer = { jobTitle: string; company: string; jobDescription: string; url: string | null; platform: string; addToApplications: boolean; jobOfferId?: string };
+export type OptimizeOffer = { jobTitle: string; company: string; jobDescription: string; url: string | null; platform: string; addToApplications: boolean; jobOfferId?: string; check?: import('@/lib/offer-radar/types').LiveCheck };
 export type OptimizeJobPayload = { optimizationId: string; requestId: string; modes: OptimizeModeId[]; retry?: boolean; activateMode?: OptimizeModeId };
 export type OptimizeProgress = { stage: 'queued' | 'analysis' | 'generating' | 'completed'; cvId: string; optimizationId: string; variants: Array<Pick<CvVariant, 'modeId' | 'status' | 'error'>>; preview?: { modeId: OptimizeModeId; content: string; attempt: number } };

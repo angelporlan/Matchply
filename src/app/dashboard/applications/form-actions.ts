@@ -1,6 +1,9 @@
 'use server';
 
 import { headers } from 'next/headers';
+import { revalidatePath } from 'next/cache';
+import type { PreparationEdit } from '@/lib/application-prep';
+import { listInterviewStories, savePreparation } from '@/lib/application-prep-store';
 import { readPublicQuestions } from '@/lib/application-form/extract';
 import { type AnswerInput, type FormQuestion } from '@/lib/application-form/questions';
 import { changeAnswerMemory, listAnswerMemory, listPreparationOffers, ownedFormOffer, prepareApplicationForm, saveApplicationForm } from '@/lib/application-form/store';
@@ -27,6 +30,18 @@ async function withApplicant<T>(work: (userId: string) => Promise<T>, policy: Pr
 
 export async function getPreparationOffers(ids: string[]) {
   return withApplicant(owner => listPreparationOffers(owner, ids));
+}
+
+export async function getInterviewStories(offerId: string, page: number, query: string) {
+  return withApplicant(owner => listInterviewStories(owner, offerId, page, query));
+}
+
+export async function saveApplicationPreparation(edit: PreparationEdit) {
+  return withApplicant(async owner => {
+    const saved = await savePreparation(owner, edit);
+    revalidatePath(`/dashboard/applications/offer/${edit.offerId}`);
+    return saved;
+  });
 }
 
 export async function getFormAnswers(offerId: string, questions?: FormQuestion[], expectedUrl?: string) {

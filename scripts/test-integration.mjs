@@ -15,11 +15,11 @@ if (mode === 'http') {
 }
 const files = readdirSync('scripts').filter(file => file.endsWith('.test.ts')).filter(file => {
   const source = readFileSync(`scripts/${file}`, 'utf8');
-  const isMigration = file === 'discovery-quota-migration.integration.test.ts';
+  const isMigration = file.endsWith('-migration.integration.test.ts');
   const isHttp = file.endsWith('-http.test.ts');
   for (const [, key] of source.matchAll(/process\.env\.([A-Z_]+_TEST_DATABASE_URL)/g)) env[key] = database;
   if (isHttp) for (const [, key] of source.matchAll(/process\.env\.([A-Z_]+_TEST_APP_URL)/g)) env[key] = process.env.INTEGRATION_TEST_APP_URL;
-  return mode === 'single-connection' ? file === 'cv-optimization.integration.test.ts'
+  return mode === 'single-connection' ? ['cv-optimization.integration.test.ts', 'offer-radar.integration.test.ts'].includes(file)
     : mode === 'migration' ? isMigration : mode === 'http' ? isHttp : !isMigration && !isHttp && source.includes('_TEST_DATABASE_URL');
 });
 if (!files.length) throw new Error('No integration tests found');

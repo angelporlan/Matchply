@@ -4,7 +4,7 @@ import { jobOffers } from '@/db/schema';
 import { findOrCreateCompany } from '@/lib/company-service';
 import { normalizeCompanyName } from '@/lib/company-name';
 import { NEUTRAL_COMPANY } from '@/lib/offer-fields';
-import { discoveryIdentity, discoveryUrl, existingOfferKeys, externalIdentity } from './identity';
+import { discoveryIdentity, discoveryUrl, existingOfferKeys, identityAfterLinkEdit } from './identity';
 import { linkedInJobId, normalizePastedOfferUrl, offerPlatform, type OfferPlatform } from './types';
 
 export type OfferDraft = {
@@ -84,13 +84,10 @@ export async function editCapturedOffer(userId: string, offerId: string, input: 
     }
     const company = draft.company !== NEUTRAL_COMPANY ? await findOrCreateCompany(userId, draft.company, tx) : null;
     const name = company?.name ?? draft.company;
-    // Leave identifiers assigned by third-party integrations intact.
-    const fromDiscovery = offer.externalSource === 'offer_discovery';
-    const identity = changed && (!offer.externalSource || offer.externalSource === 'linkedin' || fromDiscovery)
-      ? draft.url && (fromDiscovery || linkedInJobId(draft.url)) ? externalIdentity(draft) : { externalSource: null, externalId: null }
-      : {};
+    const identity = changed ? await identityAfterLinkEdit(tx, userId, offerId, offer.externalSource, draft.url) : {};
     await tx.update(jobOffers).set({
       ...identity, title: draft.title, company: name, companyId: company?.id ?? null,
+      ...(changed && { livenessStatus: 'unknown', livenessCheckedAt: null, livenessReason: null }),
       description: draft.description || null, url: draft.url || null, platform: draft.platform, updatedAt: new Date(),
       matchInputHash: sql`case when ${jobOffers.title} = ${draft.title} and ${jobOffers.company} = ${name}
         and ${jobOffers.platform} = ${draft.platform} and coalesce(${jobOffers.description}, '') = ${draft.description}

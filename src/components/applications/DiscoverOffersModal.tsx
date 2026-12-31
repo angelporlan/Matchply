@@ -203,6 +203,8 @@ export default function DiscoverOffersModal({ isOpen, onClose, onCompleted, onAd
             </p>
             {!!progress.outsideWorkplace && <p className="mt-2 text-text-muted">{t('offerDiscovery.outsideWorkplace', { count: progress.outsideWorkplace })}</p>}
             {progress.duplicates > 0 && <p className="mt-2 text-text-muted">{t(progress.duplicates === 1 ? 'offerDiscovery.duplicatesOne' : 'offerDiscovery.duplicates', { count: progress.duplicates })}</p>}
+            {!!progress.closed && <p className="mt-2 text-text-muted">{t('offerDiscovery.closed', { count: progress.closed })}</p>}
+            {!!progress.unsafe && <p className="mt-2 text-text-muted">{t('offerDiscovery.unsafe', { count: progress.unsafe })}</p>}
             {progress.belowThreshold > 0 && <p className="mt-2 text-text-muted">{t(progress.belowThreshold === 1 ? 'offerDiscovery.belowThresholdOne' : 'offerDiscovery.belowThreshold', { count: progress.belowThreshold })}</p>}
             {progress.evaluationErrors > 0 && <p className="mt-2 text-warning-text">{t(progress.evaluationErrors === 1 ? 'offerDiscovery.evaluationErrorsOne' : 'offerDiscovery.evaluationErrors', { count: progress.evaluationErrors })}</p>}
           </div>}
