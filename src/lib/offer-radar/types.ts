@@ -10,6 +10,10 @@ export type Workplace = typeof WORKPLACES[number];
 export const CONTRACTS = ['full_time', 'part_time', 'internship', 'contract', 'temporary'] as const;
 export type Contract = typeof CONTRACTS[number];
 export type BoardInput = { name: string; url: string };
+export type SourceLabel = { name: string; region?: string };
+export function sourcesForCountry<T extends SourceLabel>(sources: T[], country: string) {
+  return sources.filter(source => !source.region || source.region === country);
+}
 export type BoardLookup = {
   page: number; total: number; pages: number; updated: string; credits: string;
   boards: Array<BoardInput & { provider: string }>;

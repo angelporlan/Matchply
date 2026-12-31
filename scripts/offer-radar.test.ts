@@ -133,6 +133,17 @@ test('public boards are normalized onto fixed endpoints with no arbitrary method
   assert.throws(() => downloadMapDetails(['wrong'], signal), /MAP_INVALID_ID/);
 });
 
+test('regional boards follow the country selection and remain individually searchable', () => {
+  const cisco = STARTER_SOURCES.find(source => source.name === 'Cisco')!;
+  const spanish = boardsFor([], true, '', 'ES');
+  const other = boardsFor([], true, '', 'PT');
+  assert.ok(spanish.some(b => b.name === 'Cisco'));
+  assert.ok(!other.some(b => b.name === 'Cisco'));
+  assert.equal(boardsFor([cisco], true, '', 'ES').length, spanish.length);
+  assert.equal(boardsFor([cisco], false, '', 'PT').length, 1);
+  assert.equal(boardsFor([], false, '', 'ES').length, 0);
+});
+
 test('posting keys recognize supported alternate URLs without collapsing different tenants or functional parameters', () => {
   for (const [left, right] of [
     ['https://boards.greenhouse.io/acme/jobs/587211', 'https://job-boards.greenhouse.io/acme/jobs/587211?gh_jid=587211&gh_src=tracking'],

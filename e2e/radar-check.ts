@@ -66,7 +66,18 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
     await expect(historyNav.getByRole('button', { name: /Siguiente|Next/ })).toBeDisabled();
     await historyNav.getByRole('button', { name: /Anterior|Previous/ }).click();
     await expect(historyNav.getByRole('status')).toContainText('1');
+    const country = page.locator('input[name="country"]');
+    await country.fill('es');
+    await expect(country).toHaveValue('ES');
+    await expect(page.locator('#radar-country-hint')).toContainText(/portales adicionales|extra job boards/);
     await page.locator('summary').filter({ hasText: /Añadir empresas|Add employers/ }).click();
+    const directory = page.locator('summary').filter({ hasText: /Ver fuentes directas|View default direct/ });
+    await directory.click();
+    await expect(page.getByText(/Cisco · Roche/)).toBeVisible();
+    await country.fill('PT');
+    await expect(page.getByText(/Cisco · Roche/)).toHaveCount(0);
+    await country.fill('');
+    await directory.click();
     await page.getByRole('searchbox', { name: /Buscar empresa en el directorio|Find an employer in the directory/ }).fill('Vercel');
     await page.getByRole('button', { name: /^(Añadir|Add) · Vercel · / }).first().click();
     await page.getByRole('button', { name: /Buscar solo en las empresas añadidas|Limit search to added employers/ }).click();

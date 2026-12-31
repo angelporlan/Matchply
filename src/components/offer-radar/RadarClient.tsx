@@ -5,7 +5,7 @@ import { ArrowRight, Briefcase, CheckCircle2, FileInput, Loader2, Search, X } fr
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { refreshPlanUsage } from '@/lib/plan-presentation';
-import { defaultCriteria, type BoardInput, type RadarCriteria, type RadarHistory, type RadarJobView,
+import { defaultCriteria, type SourceLabel, type RadarCriteria, type RadarHistory, type RadarJobView,
   type RadarPage, type RadarProgress, type RadarTask } from '@/lib/offer-radar/types';
 import { checkSummary, followRadar, progressLabel, radarError, radarRequest } from './client';
 import { SearchForm } from './SearchForm';
@@ -54,7 +54,7 @@ function Summary({ progress: p, dismiss }: { progress: RadarProgress; dismiss: (
   </div>;
 }
 
-export default function RadarClient({ initial, sources, infoJobs }: { initial: RadarHistory; sources: BoardInput[]; infoJobs: boolean }) {
+export default function RadarClient({ initial, sources, infoJobs }: { initial: RadarHistory; sources: SourceLabel[]; infoJobs: boolean }) {
   const { language } = useLanguage();
   const es = language === 'es';
   const [history, setHistory] = useState(initial);

@@ -162,7 +162,7 @@ export async function scanOffers(criteria: RadarCriteria, options: ScanOptions) 
   // Exhausting the source budget can yield partial results. Losing the job cannot.
   const { signal: parent, deadline = AbortSignal.timeout(150_000), date = new Date(), cursors, onProgress } = options;
   const signal = AbortSignal.any([parent, deadline]);
-  const boards = boardsFor(criteria.boards, criteria.defaults, criteria.location);
+  const boards = boardsFor(criteria.boards, criteria.defaults, criteria.location, criteria.country);
   const tasks: Array<{ name: string; provider: string; run: () => Promise<BoardResult> }> = [];
   let next: Record<string, string> | undefined;
   for (const board of boards) {

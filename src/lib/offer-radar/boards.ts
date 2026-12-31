@@ -1,7 +1,7 @@
 import { assertPublicWebUrl } from '@/lib/offer-import/public-page';
 import { hiBobTenant, isPhenomHost } from '@/lib/offer-import/hosted-boards';
 import { normalizeCompanyName } from '@/lib/company-name';
-import { RadarError, type BoardInput } from './types';
+import { RadarError, sourcesForCountry, type BoardInput, type SourceLabel } from './types';
 import { TECNO_RSS, tecnoFeed } from './tecnoempleo';
 import { joppyBoard } from './joppy';
 import { AMAZON_ES_FEED } from './amazon';
@@ -101,7 +101,7 @@ export function parseBoard(input: BoardInput): Board {
   throw new RadarError('RADAR_SOURCE');
 }
 
-export const STARTER_SOURCES: BoardInput[] = [
+const starters: BoardInput[] = [
   ['Manfred', 'www.getmanfred.com'],
   ['Tecnoempleo', 'www.tecnoempleo.com'],
   ['Joppy', 'www.joppy.me/es/companies'],
@@ -162,9 +162,46 @@ export const STARTER_SOURCES: BoardInput[] = [
   ['N26', 'job-boards.greenhouse.io/n26'],
 ].map(([name, path]) => ({ name, url: `https://${path}` }));
 
-export function boardsFor(boards: BoardInput[], defaults: boolean, location = '') {
+// These larger international boards have a public Spanish hiring footprint.
+// Only add them to searches for Spain. An explicit board always takes precedence.
+const spain: [string, string][] = [
+  ['Cisco', 'careers.cisco.com'],
+  ['Roche', 'careers.roche.com'],
+  ['Airbus', 'ag.wd3.myworkdayjobs.com/Airbus'],
+  ['Back Market', 'jobs.ashbyhq.com/backmarket'],
+  ['Indra Group', 'careers.indragroup.com/search/'],
+  ['Nexthink', 'careers.smartrecruiters.com/Nexthink'],
+  ['ABB', 'careers.abb'],
+  ['Siemens Healthineers', 'careers.siemens-healthineers.com'],
+  ['Preply', 'jobs.ashbyhq.com/preply'],
+  ['Clarivate', 'careers.clarivate.com'],
+  ['Sanofi', 'sanofi.wd3.myworkdayjobs.com/SanofiCareers'],
+  ['RavenPack', 'ravenpack.teamtailor.com'],
+  ['New Relic', 'job-boards.greenhouse.io/newrelic'],
+  ['Boston Consulting Group', 'careers.bcg.com'],
+  ['ING', 'ing.wd3.myworkdayjobs.com/ICSGBLCOR'],
+  ['GE HealthCare', 'careers.gehealthcare.com'],
+  ['Sopra Steria', 'careers.smartrecruiters.com/SopraSteria1'],
+  ['Givaudan', 'careers.givaudan.com'],
+  ['Rover', 'jobs.lever.co/rover'],
+  ['MongoDB', 'job-boards.greenhouse.io/mongodb'],
+  ['Merck KGaA', 'careers.emdgroup.com'],
+  ['AstraZeneca', 'astrazeneca.wd3.myworkdayjobs.com/Careers'],
+  ['EcoVadis', 'careers.smartrecruiters.com/ecovadis'],
+  ['Twilio', 'job-boards.greenhouse.io/twilio'],
+  ['King', 'careers.king.com'],
+  ['Electrolux Group', 'career.electroluxgroup.com'],
+  ['Accenture', 'accenture.wd103.myworkdayjobs.com/AccentureCareers'],
+];
+
+export const STARTER_SOURCES: (BoardInput & SourceLabel)[] = [
+  ...starters,
+  ...spain.map(([name, path]) => ({ name, url: 'https://' + path, region: 'ES' })),
+];
+
+export function boardsFor(boards: BoardInput[], defaults: boolean, location = '', country = '') {
   const unique = new Map<string, Board>();
-  for (const input of [...(defaults ? STARTER_SOURCES : []), ...boards]) {
+  for (const input of [...(defaults ? sourcesForCountry(STARTER_SOURCES, country) : []), ...boards]) {
     const board = parseBoard(input);
     if (board.provider === 'Tecnoempleo') board.endpoint = tecnoFeed(location);
     unique.set(board.endpoint, board);

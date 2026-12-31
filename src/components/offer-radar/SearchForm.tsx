@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/Button';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import manifest from '@/assets/employers/manifest.json';
 import EmployerDirectory from './EmployerDirectory';
-import { CONTRACTS, MAP_URL, MAX_BOARDS, WORKPLACES, defaultCriteria,
-  type BoardInput, type RadarCriteria } from '@/lib/offer-radar/types';
+import { CONTRACTS, MAP_URL, MAX_BOARDS, WORKPLACES, defaultCriteria, sourcesForCountry,
+  type BoardInput, type RadarCriteria, type SourceLabel } from '@/lib/offer-radar/types';
 import { checkBox, field, label } from './client';
 
 export const workplaces = {
@@ -24,7 +24,7 @@ export const arrow = <ChevronDown aria-hidden="true" className={icon + ' ml-auto
 
 type Props = {
   busy: boolean;
-  sources: BoardInput[];
+  sources: SourceLabel[];
   infoJobs: boolean;
   criteria: RadarCriteria;
   onChange: (value: RadarCriteria) => void;
@@ -32,9 +32,11 @@ type Props = {
   pin: (name: string) => Promise<boolean>;
 };
 
-export function SearchForm({ busy, sources, infoJobs, criteria: c, onChange, search, pin }: Props) {
+export function SearchForm({ busy, sources: allSources, infoJobs, criteria: c, onChange, search, pin }: Props) {
   const { language } = useLanguage();
   const es = language === 'es';
+  const sources = sourcesForCountry(allSources, c.country);
+  const additional = sources.filter(source => source.region).length;
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const edit = (partial: Partial<RadarCriteria>) => {
@@ -74,7 +76,11 @@ export function SearchForm({ busy, sources, infoJobs, criteria: c, onChange, sea
             placeholder={es ? 'Todos los países' : 'All countries'} />
           <datalist id="radar-countries">{['ES', 'PT', 'FR', 'IT', 'DE', 'GB', 'NL', 'IE', 'US', 'MX', 'CO', 'AR', 'CL', 'PE', 'CA', 'BR'].map(code =>
             <option key={code} value={code}>{new Intl.DisplayNames(language, { type: 'region' }).of(code)}</option>)}</datalist>
-          <span id="radar-country-hint" className="text-xs font-normal text-text-muted">{es ? 'Usa dos letras, como ES para España.' : 'Use a two-letter code, such as ES for Spain.'}</span>
+          <span id="radar-country-hint" className="text-xs font-normal text-text-muted" role="status">
+            {additional && c.defaults
+              ? es ? 'Incluye ' + additional + ' portales adicionales para España.' : 'Includes ' + additional + ' extra job boards for Spain.'
+              : es ? 'Usa dos letras, como ES para España.' : 'Use a two-letter code, such as ES for Spain.'}
+          </span>
         </label>
         <label className={label}>
           {es ? 'Modalidad' : 'Workplace'}

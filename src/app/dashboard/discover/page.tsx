@@ -12,5 +12,6 @@ export default async function DiscoverPage() {
   const viewer = await getDashboardViewer();
   if (!viewer) redirect('/login');
   if (viewer.impersonation || !await userPlanFeature(viewer.user.id, 'applications')) redirect('/dashboard/applications');
-  return <RadarClient initial={await radarHistory(viewer.user.id)} sources={STARTER_SOURCES} infoJobs={infoJobsEnabled()} />;
+  const sources = STARTER_SOURCES.map(({ name, region }) => ({ name, region }));
+  return <RadarClient initial={await radarHistory(viewer.user.id)} sources={sources} infoJobs={infoJobsEnabled()} />;
 }
