@@ -167,6 +167,25 @@ test('title, employer, exclusion, geography and remote matching use only stated 
   assert.equal(match([{ ...remote, source: 'direct' }], broad).length, 0);
 });
 
+test('workplace filters separate role names, partial telework and explicit modality tags', () => {
+  for (const title of ['Remote Sensing Engineer', 'Remote Control Technician', 'Hybrid Cloud Architect',
+    'Office Manager', 'Jefe de oficina', 'QA - No remote', 'Técnico de soporte remoto a clientes']) {
+    assert.equal(posting({ ...raw, title })?.workplace, null, title);
+  }
+  for (const title of ['QA (Remote, EMEA)', 'QA · 100% remoto', 'QA [Remote]', 'QA – Remote Spain', 'QA en remoto']) {
+    assert.equal(posting({ ...raw, title })?.workplace, 'remote', title);
+  }
+  assert.equal(posting({ ...raw, title: 'Hybrid Cloud Architect', location: 'Remote, Spain' })?.workplace, 'remote');
+  assert.equal(posting({ ...raw, title: 'QA (Remote)', workplace: 'on-site' })?.workplace, 'onsite');
+  assert.equal(posting({ ...raw, title: 'QA (Híbrido)' })?.workplace, 'hybrid');
+  for (const workplace of ['Partially remote', '50 % de teletrabajo', 'Remoto 30%', 'teletrabajo parcial']) {
+    const item = posting({ ...raw, workplace })!;
+    assert.equal(item.workplace, 'hybrid');
+    assert.deepEqual(match([item], { workplace: 'remote' }), []);
+  }
+  assert.equal(posting({ ...raw, workplace: '0% remote' })?.workplace, null);
+});
+
 test('hard dates, currency, duplicates, reposts and per-company caps apply before publication', () => {
   const old = card({ publishedAt: '2026-04-08' });
   const recent = card({ url: base + '/new', publishedAt: '2026-04-14', annualMaxEur: 60000 });

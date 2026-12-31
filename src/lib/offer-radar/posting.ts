@@ -49,7 +49,21 @@ export function namedMonthDate(raw: unknown) {
 export function normalizeMode(raw: unknown): Workplace | null {
   const value = clean(raw).replace(/_/g, ' ');
   if (/^(telecommute|fully remote|fully remote work|remote work|teletrabajo\/remoto)$/i.test(value)) return 'remote';
+  if (/\b(?:remote|remot[oa]|teletrabajo)\b/i.test(value)) {
+    if (/\b(?:no|non|not|sin|except|never|nunca|ni)\b|\b0\s*%/i.test(value)) return null;
+    if (/\b(?:partial(?:ly)?|parcial(?:mente)?)\b|\b[1-9]\d?\s*%/i.test(value)) return 'hybrid';
+  }
   return WORKPLACES.find(workplace => acceptsWorkplace(value, { role: '', location: '', workplace })) ?? null;
+}
+
+// In a title, "Remote Sensing" or "Hybrid Cloud" can be the job itself.
+// Only use modality tags, qualifiers and suffixes when the portal has no structured field.
+function inferredWorkplace(title: string, location: string) {
+  const tags = title.split(/[()[\]|·,;]|\s+[-–—]\s+/).filter(part =>
+    /\b(?:remote|remot[oa]|hybrid|h[ií]brid[oa]|presencial|semipresencial|on[ -]?site|teletrabajo|wfh)\s*$/i.test(part)
+    || /\b(?:fully remote|work from home|100\s*%\s*(?:remote|remot[oa])|teletrabajo|semipresencial)\b/i.test(part)
+    || /^\s*(?:remote|remot[oa]|hybrid|h[ií]brid[oa])\s+(?:EU|EMEA|Spain|España|UK|US|LATAM)\s*$/i.test(part));
+  return normalizeMode([...tags, location].join(' ').replace(/\b(?:office|oficina)\b/ig, ''));
 }
 export function normalizeContract(raw: unknown): Contract | null {
   const value = clean(raw).toLowerCase().replace(/[_ -]+/g, '');
@@ -113,8 +127,7 @@ export function posting(raw: RawPosting): RadarCard | null {
   const location = clean(raw.location, 500);
   const countries = Array.from(new Set((raw.countries ?? []).map(country => clean(country).toUpperCase())
     .filter(code => /^[A-Z]{2}$/.test(code)))).slice(0, 30);
-  const workplace = normalizeMode(raw.workplace) ?? (!clean(raw.workplace) ?
-    normalizeMode(`${title} ${location}`.replace(/\boffice(?:r|s)?\b/ig, '')) : null);
+  const workplace = clean(raw.workplace) ? normalizeMode(raw.workplace) : inferredWorkplace(title, location);
   return { title, company, url: url.href, location: location || null, countries, workplace,
     contract: normalizeContract(raw.contract), publishedAt: asDate(raw.publishedAt), closingDate: asDate(raw.closingDate),
     salary: clean(raw.salary, 180) || null, annualMaxEur: raw.annualMaxEur ?? null,
