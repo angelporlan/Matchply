@@ -61,7 +61,7 @@ export default function RadarClient({ initial, sources, infoJobs }: { initial: R
   const [criteria, setCriteria] = useState(initial.active?.criteria ?? latest(initial)?.criteria ?? defaultCriteria);
   const [importing, setImporting] = useState(false);
   const [pending, setPending] = useState<RadarJobView | null>(initial.active);
-  const [busy, setBusy] = useState(!!initial.active);
+  const [busy, setBusy] = useState(true);
   const [loading, setLoading] = useState(!!latest(initial));
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<RadarProgress | null>(null);
@@ -106,14 +106,17 @@ export default function RadarClient({ initial, sources, infoJobs }: { initial: R
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    mutation.current = controller;
+    setBusy(true);
     const resume = async () => {
+      // Let an immediate unmount cancel the read before it reaches the server.
+      await Promise.resolve();
+      signal.throwIfAborted();
       const fresh = await radarRequest<RadarHistory>({}, undefined, signal);
-      if (mutation.current || signal.aborted) return;
+      signal.throwIfAborted();
       setHistory(fresh);
       const recent = latest(fresh);
       if (fresh.active) {
-        mutation.current = controller;
-        setBusy(true);
         if (fresh.active.criteria) setCriteria(fresh.active.criteria);
         await finishJob(fresh.active, signal, recent?.id);
         setHistory(await radarRequest<RadarHistory>({}, undefined, signal));
@@ -126,7 +129,7 @@ export default function RadarClient({ initial, sources, infoJobs }: { initial: R
     void resume().catch(issue => {
       if (!signal.aborted) { setError(radarError(issue, language)); setLoading(false); }
     }).finally(() => {
-      if (!signal.aborted && (!mutation.current || mutation.current === controller)) {
+      if (!signal.aborted && mutation.current === controller) {
         mutation.current = undefined; setBusy(false); setPending(null);
       }
     });

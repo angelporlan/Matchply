@@ -23,12 +23,18 @@ export function useJobInspections(items: RadarRow[]) {
     const previous = document.body.style.overflow;
     node?.showModal();
     document.body.style.overflow = 'hidden';
-    void Promise.all(items.map(async (item): Promise<Inspection> => {
+    const inspect = async (item: RadarRow): Promise<Inspection> => {
       try {
         const detail = await radarRequest<RadarPreview>({}, { action: 'preview', id: item.id }, controller.signal);
         return { item: { ...item, check: detail.check }, detail };
       } catch (issue) { return { item, error: radarError(issue, language) }; }
-    })).then(data => { if (!controller.signal.aborted) setInspections(data); });
+    };
+    // Strict Mode can mount and immediately dispose the dialog. Only the live
+    // instance should spend the user's preview quota or contact a job board.
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return;
+      void Promise.all(items.map(inspect)).then(data => { if (!controller.signal.aborted) setInspections(data); });
+    });
     return () => {
       controller.abort();
       node?.close();

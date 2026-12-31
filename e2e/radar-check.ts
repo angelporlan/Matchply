@@ -59,8 +59,18 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
     await page.setViewportSize({ width: es ? 1440 : 375, height: 900 });
     await page.emulateMedia({ colorScheme: es ? 'light' : 'dark', reducedMotion: 'reduce' });
     page.on('request', request => sent.push(request.url() + (request.postData() || '')));
+    let resume!: () => void;
+    const ready = new Promise<void>(resolve => { resume = resolve; });
+    const historyRequest = page.waitForRequest('**/api/offers/radar');
+    await page.route('**/api/offers/radar', async route => {
+      await ready;
+      await route.continue();
+    }, { times: 1 });
     await page.goto('/dashboard/discover');
     const historyNav = page.getByRole('navigation', { name: /Páginas del historial|Search history pages/ });
+    await historyRequest;
+    await expect(historyNav.getByRole('button', { name: /Siguiente|Next/ })).toBeDisabled();
+    resume();
     await historyNav.getByRole('button', { name: /Siguiente|Next/ }).click();
     await expect(historyNav.getByRole('status')).toContainText('2');
     await expect(historyNav.getByRole('button', { name: /Siguiente|Next/ })).toBeDisabled();
