@@ -29,6 +29,7 @@ const views: Record<RadarView, [string, string]> = {
   saved: ['En tu tablero', 'On your board'], hidden: ['Ocultas', 'Hidden'], all: ['Todas', 'All'],
 };
 const sorts: Record<RadarSort, [string, string]> = {
+  skills: ['Competencias del CV', 'Resume skills'],
   position: ['Orden inicial', 'Original order'], newest: ['Publicación reciente', 'Newest postings'],
   closing: ['Cierre más próximo', 'Closing soonest'], salary: ['Mayor salario anual (€)', 'Highest annual pay (€)'],
   verified: ['Apertura verificada', 'Recently verified open'],
@@ -133,6 +134,12 @@ function ResultItem({ item, selected, toggle, busy, canSave, act, preview }: {
         ].filter(Boolean).join(' · ')}
       </p>
       <div className="mt-2"><CheckBadge check={item.check} /></div>
+      {item.sharedSkills && <p className="mt-2 text-sm leading-5 text-text-muted">
+        {item.sharedSkills.length ? <>
+          <strong className="font-semibold text-text">{es ? 'En tu CV base' : 'In your base resume'} ({item.sharedSkills.length})</strong>
+          <span className="block [overflow-wrap:anywhere]">{item.sharedSkills.join(' · ')}</span>
+        </> : (es ? 'Sin coincidencias entre los términos detectados' : 'No overlap among recognized terms')}
+      </p>}
     </div>
     <div className="col-start-2 flex max-w-full flex-wrap gap-1 xl:col-start-3 xl:max-w-xs xl:justify-end">
       {item.offerId ? <ButtonLink className={smallButton} variant="secondary" size="sm" href={`/dashboard/applications/offer/${item.offerId}`}>
@@ -266,6 +273,14 @@ export default function Results({ data, filters, busy, loading, onFilter, run, o
       {filters.sort === 'salary' && <p className="mt-3 text-xs leading-5 text-text-muted">{es
         ? 'Se usa el máximo anual publicado en euros. Las ofertas sin una cifra comparable aparecen al final.'
         : 'Sorted by the highest annual amount listed in euros. Jobs without comparable pay appear last.'}</p>}
+      {data.skillRanking && <p role="status" className="mt-3 text-sm leading-5 text-text-muted">
+        {!data.skillRanking.hasBase
+          ? (es ? 'Guarda un CV base para comparar competencias. Se mantiene el orden inicial.' : 'Save a base resume to compare skills. Showing the original order.')
+          : !data.skillRanking.hasSkills
+            ? (es ? 'No reconocimos competencias en tu CV base. Se mantiene el orden inicial.' : 'No skills recognized in your base resume. Showing the original order.')
+            : es ? `Comparadas ${data.skillRanking.comparable} de ${data.total} ofertas. Primero aparecen las abiertas con más competencias en común con tu CV base. Comprueba los enlaces para incluir más ofertas.`
+              : `Compared ${data.skillRanking.comparable} of ${data.total} jobs. Open jobs with more skills in common with your base resume appear first. Check links to include more jobs.`}
+      </p>}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
         <span role="status" className="text-sm font-semibold tabular-nums">
           {loading ? (es ? 'Actualizando…' : 'Updating…') : es ? `${data.total} en esta vista` : `${data.total} in this view`}

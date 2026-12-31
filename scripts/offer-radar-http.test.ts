@@ -32,6 +32,7 @@ test('agent discovery requires scopes, never exposes another owner, imported URL
     await db.insert(users).values(ids.map(id => ({ id, email: 'radar-http-' + id + '@example.test', role: 'admin',
       careerProfile: { summary: 'PRIVATE_PROFILE' } })));
     const read = await key(ids[0], ['applications:read']);
+    const withCv = await key(ids[0], ['applications:read', 'cv:read']);
     const write = await key(ids[0], ['applications:write']);
     const full = await key(ids[0], ['applications:read', 'applications:write']);
     const other = await key(ids[1], ['applications:read', 'applications:write']);
@@ -51,6 +52,10 @@ test('agent discovery requires scopes, never exposes another owner, imported URL
     assert.deepEqual(second.recent, []);
     assert.equal((await request(read, '?jobId=' + job.id)).json.data.progress.done, 1);
     assert.equal((await request(read, '?searchId=' + job.id)).json.data.total, 0);
+    assert.equal((await request(read, '?searchId=' + job.id + '&sort=skills')).status, 403);
+    assert.equal((await request(full, '?searchId=' + job.id + '&sort=skills')).status, 403);
+    assert.equal((await request(withCv, '?searchId=' + job.id + '&sort=skills')).status, 200);
+    assert.equal((await request(withCv, '?searchId=' + job.id + '&sort=other')).status, 400);
     assert.equal((await request(other, '?jobId=' + job.id)).status, 404);
     assert.equal((await request(other, '?searchId=' + job.id)).status, 404);
     assert.equal((await request(read, '?insights=90')).json.data.total.saved, 0);

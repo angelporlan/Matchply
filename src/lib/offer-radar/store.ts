@@ -10,6 +10,7 @@ import { getUsageAllowance, usageInputHash } from '@/lib/usage';
 import { onlyKeys, parseCriteria, parseId, parseIds, parseTask } from './criteria';
 import { titleMatches } from './filter';
 import { employerBoards } from './directory';
+import { radarBaseSkills } from './base';
 import {
   MAX_CHECK, ORIGINS, PAGE_SIZE, RADAR_JOB, RadarError, SORTS, VIEWS, type LiveCheck, type RadarHistory,
   type RadarJobView, type RadarOrigin, type RadarPage, type RadarPayload, type RadarSort, type RadarView, type StoredProgress,
@@ -83,11 +84,18 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
     }) : undefined;
   if (!results || job.status !== 'completed') return { items: [], total: 0, page, unfiltered: 0, providers: [], job: publicJob, importIssues };
   const membership = eq(radarItems.id, radarResults.itemId);
+  const base = sort === 'skills' ? await radarBaseSkills(userId) : null;
   const now = Date.now();
   const utcDay = (offset: number) => new Date(now + offset * 86_400_000).toISOString().slice(0, 10);
   const closing = sql`${radarItems.card}->>'closingDate'`;
   const sortKeys: Record<RadarSort, SQL> = {
     position: sql`null::text`,
+    // Neither the private CV nor a candidate-specific score is persisted. Matching
+    // runs only on explicit request, using the terms from inspected public jobs.
+    skills: base?.labels.size ? sql`case when ${radarItems.checkStatus} = 'active'
+      and ${radarItems.checkedAt} is not null and cardinality(${radarItems.publicSkills}) > 0
+      then (select count(*)::int from unnest(${radarItems.publicSkills}) as job_skill(label)
+        where label = any(${sql.param(Array.from(base.labels))}::text[])) end` : sql`null::int`,
     newest: sql`${radarItems.card}->>'publishedAt'`,
     closing: sql`case when ${closing} >= ${utcDay(0)} then ${closing} end`,
     salary: sql`case when jsonb_typeof(${radarItems.card}->'annualMaxEur') = 'number'
@@ -131,16 +139,18 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
       select position, id, fresh, repost, provider, origin, sort_key from members where owned and visible
     )
     select (select count(*)::int from matching) as total,
+      ${base ? sql`(select count(sort_key)::int from matching)` : sql`null`} as comparable,
       array(select distinct provider from members where owned order by provider) as providers,
       (select jsonb_agg(entry order by ${order}) from
         (select * from matching order by ${order} limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}) entry) as entries,
       ${view === 'unchecked' ? sql`array(select id from matching order by ${order} limit ${MAX_CHECK})` : sql`null`} as pending
   `);
-  const { entries, providers, total, pending } = snapshot.rows[0] as {
+  const { entries, providers, total, pending, comparable } = snapshot.rows[0] as {
     entries: { id: string; fresh: boolean; repost: boolean; provider: string; origin: RadarOrigin }[] | null;
-    total: number; providers: string[]; pending: string[] | null;
+    total: number; providers: string[]; pending: string[] | null; comparable: number | null;
   };
   const rows = entries?.length ? await db.select({ id: radarItems.id, card: radarItems.card, first: radarItems.firstSeenAt, dismissed: radarItems.dismissedAt,
+    ...(base && { publicSkills: radarItems.publicSkills }),
     checkedAt: radarItems.checkedAt, reason: radarItems.checkReason, status: radarItems.checkStatus, offerId: radarItems.offerId })
     .from(radarItems).where(and(eq(radarItems.userId, userId), inArray(radarItems.id, entries.map(row => row.id)))) : [];
   const byId = new Map(rows.map(row => [row.id, row]));
@@ -149,10 +159,13 @@ export async function radarPage(userId: string, searchId: string, params: URLSea
     return row ? [{ ...entry, ...row }] : [];
   });
   return { items: list.map(row => ({ ...row.card, origin: row.origin, source: row.origin === 'both' ? 'direct' as const : row.origin,
+    ...(base?.labels.size && row.status === 'active' && row.checkedAt && row.publicSkills?.length
+      ? { sharedSkills: row.publicSkills.filter(label => base.labels.has(label)) } : {}),
     provider: row.provider, id: row.id, firstSeenAt: row.first.toISOString(), dismissed: Boolean(row.dismissed),
     isNew: row.fresh, possibleRepost: row.repost, offerId: row.offerId,
     suggested: Boolean(publicJob.criteria?.mapSuggestions && !titleMatches(row.card.title, publicJob.criteria.role)),
     check: row.checkedAt && row.reason ? { status: row.status, reason: row.reason, checkedAt: row.checkedAt.toISOString() } as LiveCheck : null })),
+    ...(base && { skillRanking: { hasBase: base.hasBase, hasSkills: base.labels.size > 0, comparable: comparable ?? 0 } }),
     page, total, unfiltered: results, providers, job: publicJob, importIssues, ...(pending && { nextChecks: pending }) };
 }
 

@@ -361,15 +361,72 @@ test('public job search, checks and admission are durable and private', { skip: 
       assert.equal(closed.keywords, undefined);
       assert.equal(closed.description, undefined);
       assert.equal((await getUsageAllowance(owner, 'discovery')).remaining, before.remaining);
-      const [stored] = await db.select({ card: radarItems.card }).from(radarItems).where(eq(radarItems.id, args.id));
+      const [stored] = await db.select({ card: radarItems.card, labels: radarItems.publicSkills }).from(radarItems).where(eq(radarItems.id, args.id));
       assert.equal(stored.card.closingDate, result.closingDate);
       assert.equal(stored.card.publishedAt, result.publishedAt);
-      assert.doesNotMatch(JSON.stringify(stored), /Python|PostgreSQL|TypeScript|Never return/);
+      assert.deepEqual(stored.labels, ['Python', 'Kubernetes', 'TypeScript', 'PostgreSQL']);
+      assert.doesNotMatch(JSON.stringify(stored.card), /Python|PostgreSQL|TypeScript|Never return/);
+      assert.doesNotMatch(JSON.stringify(stored), /Docker|Never return|customer orders/);
       const again = search();
       await run(again, makeScan([card('check-me')]));
       const repeated = await radarPage(owner, (await enqueueRadar(owner, again)).id, new URLSearchParams());
       assert.equal(repeated.items[0].publishedAt, result.publishedAt);
       assert.equal(repeated.items[0].closingDate, result.closingDate);
+    });
+
+    await t.test('skill order uses the selected base at read time, keeps every row and never exposes private terms', async t => {
+      const skillOwner = randomUUID();
+      await db.insert(users).values({ id: skillOwner, email: skillOwner + '@skills.example.test' });
+      t.after(async () => { await db.delete(users).where(eq(users.id, skillOwner)); });
+      const { publishItemChecks } = await import('@/lib/offer-radar/publish');
+      const postings = ['unconfirmed', 'other-stack', 'one-skill', 'two-skills', 'no-terms', 'closed'].map(id => card(id));
+      const publicText = ['Python', 'Rust', 'Postgres', 'K8s Kubernetes PostgreSQL', 'No tools specified', 'Kubernetes'];
+      const job = await enqueueRadar(skillOwner, search());
+      const review = async (url: string | null): Promise<Inspection> => {
+        const index = postings.findIndex(p => p.url === url);
+        const checkedAt = new Date().toISOString();
+        if (index === 0) return { check: { status: 'unknown', reason: 'ambiguous', checkedAt } };
+        if (index === 5) return { check: { status: 'expired', reason: 'closed', checkedAt } };
+        return { check: { status: 'active', reason: 'api', checkedAt },
+          detail: { title: 'Engineer', description: 'Requirements\n' + publicText[index] + '\nPUBLIC_DESCRIPTION_SENTINEL' } };
+      };
+      const claimed = await claim(job.id);
+      const published = await processRadar(claimed, new AbortController().signal, { scan: makeScan(postings), inspect: review });
+      assert.equal(published.results, 6);
+      const read = (params = 'sort=skills') => radarPage(skillOwner, job.id, new URLSearchParams('view=all&' + params));
+      await db.insert(cvs).values({ userId: skillOwner, title: 'Draft', content: 'Rust', isBase: false });
+      const missing = await read();
+      assert.deepEqual(missing.skillRanking, { hasBase: false, hasSkills: false, comparable: 0 });
+      assert.deepEqual(missing.items.map(row => row.url), postings.map(row => row.url));
+      const [base] = await db.insert(cvs).values({ userId: skillOwner, title: 'Synthetic', isBase: true, isPrincipal: true,
+        content: '# PRIVATE_CV_SENTINEL\n\nKubernetes PostgreSQL Docker' }).returning({ id: cvs.id });
+      const ranked = await read();
+      assert.deepEqual(ranked.skillRanking, { hasBase: true, hasSkills: true, comparable: 3 });
+      assert.deepEqual(ranked.items.map(row => row.url), [3, 2, 1, 0, 4, 5].map(i => postings[i].url));
+      assert.deepEqual(ranked.items.map(row => row.sharedSkills), [['Kubernetes', 'PostgreSQL'], ['PostgreSQL'], [], undefined, undefined, undefined]);
+      assert.equal(ranked.total, missing.total);
+      assert.doesNotMatch(JSON.stringify(ranked), /PRIVATE_CV_SENTINEL|Docker|Rust|PUBLIC_DESCRIPTION_SENTINEL|publicSkills|sort_key/);
+      assert.doesNotMatch(JSON.stringify(await read('sort=position')), /sharedSkills|skillRanking|Kubernetes/);
+      assert.equal((await read('sort=skills&query=missing')).total, 0);
+      await assert.rejects(radarPage(owner, job.id, new URLSearchParams('sort=skills')), /RADAR_NOT_FOUND/);
+      const [record] = await db.select({ payload: aiJobs.payload, result: aiJobs.result }).from(aiJobs).where(eq(aiJobs.id, job.id));
+      assert.doesNotMatch(JSON.stringify(record), /PRIVATE_CV_SENTINEL|PUBLIC_DESCRIPTION_SENTINEL|Docker|Kubernetes|PostgreSQL|sharedSkills/);
+      await db.update(cvs).set({ content: 'Rust' }).where(eq(cvs.id, base.id));
+      const edited = await read();
+      assert.equal(edited.items[0].url, postings[1].url);
+      assert.deepEqual(edited.items[0].sharedSkills, ['Rust']);
+      const item = edited.items[0];
+      const publish = (inspection: Inspection) => db.transaction(tx => publishItemChecks(tx, skillOwner, [{ id: item.id, card: item, inspection }]));
+      const closed = { status: 'expired', reason: 'closed', checkedAt: new Date(Date.now() + 1000).toISOString() } as const;
+      assert.equal((await publish({ check: closed })).size, 1);
+      assert.equal((await publish(await review(item.url))).size, 0);
+      const latest = await read();
+      assert.equal(latest.skillRanking?.comparable, 2);
+      assert.equal(latest.items.find(row => row.id === item.id)?.sharedSkills, undefined);
+      const [expired] = await db.select({ labels: radarItems.publicSkills }).from(radarItems).where(eq(radarItems.id, item.id));
+      assert.equal(expired.labels, null);
+      await db.update(cvs).set({ content: 'No recognized terms' }).where(eq(cvs.id, base.id));
+      assert.deepEqual((await read()).skillRanking, { hasBase: true, hasSkills: false, comparable: 0 });
     });
 
     await t.test('manual and archived ATS aliases are reused without mistaking another tenant for the same job', async () => {

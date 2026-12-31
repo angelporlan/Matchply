@@ -22,10 +22,13 @@ async function radarResponse(run: () => Promise<unknown>) {
 }
 
 export function GET(req: NextRequest) {
-  return handleAgent(req, 'applications:read', auth =>
-    radarResponse(() => req.nextUrl.searchParams.has('insights')
-      ? applicationInsights(auth.userId, Number(req.nextUrl.searchParams.get('insights')))
-      : readRadar(auth.userId, req.nextUrl.searchParams)), { read: true });
+  return handleAgent(req, 'applications:read', auth => {
+    const params = req.nextUrl.searchParams;
+    if (params.get('sort') === 'skills') requireAgentScope(auth, 'cv:read');
+    return radarResponse(() => params.has('insights')
+      ? applicationInsights(auth.userId, Number(params.get('insights')))
+      : readRadar(auth.userId, params));
+  }, { read: true });
 }
 
 export function POST(req: NextRequest) {

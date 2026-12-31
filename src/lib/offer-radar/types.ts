@@ -75,6 +75,7 @@ export type RadarPreview = {
 export type RadarRow = RadarCard & {
   id: string;
   origin: RadarOrigin;
+  sharedSkills?: string[];
   isNew: boolean;
   suggested: boolean;
   dismissed: boolean;
@@ -145,10 +146,11 @@ export type RadarHistory = {
 };
 export const VIEWS = ['available', 'new', 'added', 'closing', 'reposts', 'unchecked', 'active', 'unknown', 'expired', 'saved', 'hidden', 'all'] as const;
 export type RadarView = typeof VIEWS[number];
-export const SORTS = ['position', 'newest', 'closing', 'salary', 'verified'] as const;
+export const SORTS = ['position', 'skills', 'newest', 'closing', 'salary', 'verified'] as const;
 export type RadarSort = typeof SORTS[number];
 export type RadarPage = {
   items: RadarRow[];
+  skillRanking?: { hasBase: boolean; hasSkills: boolean; comparable: number };
   importIssues?: Array<{ position: number; check: LiveCheck; linkedInUrl?: string }>;
   nextChecks?: string[];
   total: number;

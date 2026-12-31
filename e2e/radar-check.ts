@@ -40,6 +40,8 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
   await client.connect();
   try {
     await seedCandidate(client, profile);
+    await client.query('insert into cv ("userId", title, content, "isBase", "isPrincipal") values ($1,$2,$3,true,true)',
+      [owner, 'Synthetic base', '# PRIVATE_BASE_SENTINEL\n\nKubernetes, TypeScript, PostgreSQL, AutoCAD']);
     await client.query(`insert into ai_job (id, "userId", kind, status, payload, result)
       values ($1,$2,'offer_radar','completed',$3,$4)`, [jobId, owner, { action: 'search', requestId: randomUUID(), criteria: { role: 'Engineer', useMap: true } },
       { action: 'search', stage: 'completed', done: 1, total: 1, results: ids.length, found: ids.length }]);
@@ -53,6 +55,8 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
         salary: (45 + i) + ' 000 EUR / año', annualMaxEur: (45 + i) * 1000,
         closingDate: i === 1 ? new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) : null };
       await client.query('insert into radar_item (id, "userId", identity, signature, card) values ($1,$2,$3,$3,$4)', [id, owner, card.url, card]);
+      if (i !== 0) await client.query(`update radar_item set "checkedAt"=now(), "checkStatus"='active', "checkReason"='api',
+        "publicSkills"=$1 where id=$2`, [i === 1 ? ['PostgreSQL', 'Kubernetes'] : ['TypeScript'], id]);
       await client.query('insert into radar_result ("seriesId", "itemId", position, fresh, repost, origin) values ($1,$2,$3,true,false,$4)',
         [jobId, id, i + 1, ['direct', 'map', 'both'][i]]);
     }
@@ -121,6 +125,13 @@ for (const es of [true, false]) test('employer directory, saved filters, compari
     await sort.selectOption('salary');
     await expect(titles.first()).toContainText('Engineer 2');
     await expect(page.getByText(/máximo anual publicado|highest annual amount/)).toBeVisible();
+    await sort.selectOption('skills');
+    await expect(titles.first()).toContainText('Engineer 1');
+    await expect(titles).toHaveCount(3);
+    await expect(page.getByText(/Comparadas 2 de 3|Compared 2 of 3/)).toBeVisible();
+    await expect(page.getByText('PostgreSQL · Kubernetes')).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('PRIVATE_BASE_SENTINEL');
+    await expect(page.locator('body')).not.toContainText('AutoCAD');
     await sort.selectOption('position');
     await expect(titles.first()).toContainText('Engineer 0');
     const sources = page.getByRole('group', { name: /Origen en esta búsqueda|Source in this search/ });
