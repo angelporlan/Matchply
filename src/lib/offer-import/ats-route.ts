@@ -22,7 +22,11 @@ export function atsRoute(url: URL): PostingRoute | null {
     return { key: host + '/' + m[1] + '/job/' + m[2], id: m[3], workday: { site: m[1], path: m[2] } };
   }
   if (isPhenomHost(host) && only() && (m = path.match(/^(?:\/[a-z]{2,10}\/[a-z]{2})?\/job\/([a-z0-9_-]{1,120})(?:\/[^/]+)?$/i))) {
-    return { key: host + '/job/' + m[1], id: m[1] };
+    const id = host === 'careers.cisco.com' ? m[1].replace(/^CISCISGLOBAL(\d+)EXTERNALENGLOBAL$/, '$1') : m[1];
+    return { key: host + '/job/' + id, id };
+  }
+  if (host === 'www.getmanfred.com' && only() && (m = path.match(/^(?:\/es)?(\/ofertas-empleo\/(\d+)\/[^/]+)$/))) {
+    return { key: 'getmanfred.com' + m[1], id: m[2] };
   }
   if (hiBobTenant(host) && only() && (m = path.match(/^\/jobs\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:\/apply)?$/i))) {
     return { key: host + '/jobs/' + m[1], id: m[1] };

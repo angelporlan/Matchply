@@ -113,7 +113,7 @@ function structuredDetail(post: Fields, $: CheerioAPI, target: URL): PostingDeta
   const org = record(post.hiringOrganization);
   const location = record(record(post.jobLocation).address);
   let description = typeof post.description === 'string' ? htmlText(post.description) : '';
-  if (target.hostname === 'www.getmanfred.com' && /^\/ofertas-empleo\/\d+\//.test(target.pathname)) {
+  if (target.hostname === 'www.getmanfred.com' && /^(?:\/es)?\/ofertas-empleo\/\d+\//.test(target.pathname)) {
     const main = $('main').first().clone();
     main.find('button, form, [class*="related"], [class*="similar"]').remove();
     const text = htmlText(main.html() || '');

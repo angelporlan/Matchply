@@ -71,6 +71,21 @@ test('a hidden Phenom expiry template cannot close a job, and an unrelated ID ne
   assert.notEqual(discoveryIdentity(url), discoveryIdentity(url.replace('123456', '123457')));
 });
 
+test('Cisco and Manfred canonical links must keep the same posting', () => {
+  for (const [url, canonical, id] of [
+    ['https://careers.cisco.com/global/en/job/2031034/Engineer', '/global/en/job/CISCISGLOBAL2031034EXTERNALENGLOBAL/Engineer', '2031034'],
+    ['https://www.getmanfred.com/ofertas-empleo/8561/engineer', '/es/ofertas-empleo/8561/engineer', '8561'],
+  ]) {
+    const post = { '@type': 'JobPosting', title: 'Engineer', identifier: { value: id }, description };
+    const check = (href: string) => inspectPage(page(`<link rel="canonical" href="${href}">
+      <script type="application/ld+json">${JSON.stringify(post)}</script>`, url), url).check;
+    assert.equal(check(canonical).status, 'active');
+    assert.equal(check(canonical.replace(id, id + '1')).reason, 'redirect');
+    assert.equal(check('https://other.example' + canonical).reason, 'redirect');
+    assert.equal(check(canonical + '?id=123').reason, 'redirect');
+  }
+});
+
 test('HiBob checks the exact public job in the tenant list without disclosing hidden locations', async () => {
   const board = company('https://example.careers.hibob.com/jobs');
   const job = { id: uuid, title: 'Quality Technician', description, site: 'Private region', country: 'Spain',
