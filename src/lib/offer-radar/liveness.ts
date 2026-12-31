@@ -1,7 +1,7 @@
 import { load, type CheerioAPI } from 'cheerio';
 import { htmlText, structuredPostings } from '@/lib/offer-import/extract';
 import { atsRoute } from '@/lib/offer-import/ats-route';
-import { hiBobTenant, isPhenomHost } from '@/lib/offer-import/hosted-boards';
+import { hiBobTenant, isFactorialHost, isPhenomHost } from '@/lib/offer-import/hosted-boards';
 import { discoveryUrl, samePublicPosting } from '@/lib/offer-import/identity';
 import { assertPublicOfferUrl, downloadAdpJobs, downloadBoardFeed, downloadInfoJobs, infoJobsEnabled, downloadPublicPage, downloadPublicText, PublicHttpError, type PublicPage } from '@/lib/offer-import/public-page';
 import { usableOfferDescription } from '@/lib/offer-import/types';
@@ -76,6 +76,33 @@ function corresponds(candidate: unknown, expected: URL) {
   } catch { return false; }
 }
 
+/** A missing control can be a JS-only form. An explicitly disabled or
+ * mismatched one contradicts an otherwise plausible structured posting. */
+function applicationAction($: CheerioAPI, target: URL, applicationPath?: string) {
+  const controls = $('a,button,input[type="submit"],[role="button"]').toArray().filter(el => {
+    const button = $(el);
+    const label = clean(button.text()) || clean(button.attr('value')) || clean(button.attr('aria-label'));
+    return APPLY.test(label.replace(/\s*[»›→]+$/, ''));
+  });
+  if (!controls.length) return null;
+  return controls.some(el => {
+    const button = $(el);
+    const disabled = '[disabled],[aria-disabled="true"],.disabled';
+    if (button.closest(disabled).length || button.find(disabled).length) return false;
+    const link = button.closest('a');
+    if (!link.length) return !applicationPath;
+    const href = link.attr('href')?.trim();
+    if (!href || href.startsWith('#')) return false;
+    try {
+      const dest = new URL(href, target);
+      if (!/^https?:$/.test(dest.protocol) || dest.username || dest.password) return false;
+      if (!applicationPath) return dest.href !== target.href;
+      return dest.origin === target.origin && dest.pathname.replace(/\/$/, '') === applicationPath &&
+        samePublicPosting(dest.href, target.href);
+    } catch { return false; }
+  });
+}
+
 function structuredDetail(post: Fields, $: CheerioAPI, target: URL): PostingDetail {
   const org = record(post.hiringOrganization);
   const location = record(record(post.jobLocation).address);
@@ -95,12 +122,18 @@ export function inspectPage(page: PublicPage, requested: string, now = new Date(
   const target = assertPublicOfferUrl(page.url);
   const initial = assertPublicOfferUrl(requested);
   const $ = load(page.html);
+  $('noscript, template, [hidden], [inert], [aria-hidden="true"], [class*="related-job"], [class*="similar-job"], [class*="recommended-job"]').remove();
+  $('[style]').filter((_, el) => /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test($(el).attr('style')!)).remove();
   const heading = clean($('[itemprop="title"]').first().text() || $('meta[property="og:title"]').attr('content') || $('h1').first().text(), 300);
   const header = clean($('title').text() + ' ' + heading);
   if (WALL.test(header) || $('#challenge-form, #cf-challenge-running').length ||
     /\/(?:authwall|login|sign-?in|checkpoint|captcha)(?:\/|$)/i.test(target.pathname) ||
     ($('input[type="password"]').length && /log in|sign in|iniciar sesi[oó]n/i.test(header))) return result('unknown', 'blocked', now);
-  if (!corresponds(initial.href, target)) return result('unknown', 'redirect', now);
+  const canonical = $('link[rel="canonical"]').attr('href');
+  if (!corresponds(initial.href, target) || !corresponds(canonical, target)) return result('unknown', 'redirect', now);
+  const route = atsRoute(new URL(discoveryUrl(target.href)));
+  if (GENERIC.test(target.pathname) && !route && !Array.from(target.searchParams).some(([key, value]) =>
+    /^(?:id|job_?id|gh_jid|reqId|vacancyId)$/i.test(key) && /^[\w-]+$/.test(value))) return result('unknown', 'ambiguous', now);
 
   let postings = structuredPostings($);
   // Some Trakstar HTML contains literal newlines in JSON-LD strings.
@@ -110,7 +143,7 @@ export function inspectPage(page: PublicPage, requested: string, now = new Date(
       if (job['@type'] === 'JobPosting') postings = [job];
     } catch { /* Continue with the visible page. */ }
   }
-  $('script, style, nav, footer, aside, noscript, template, [hidden], [aria-hidden="true"], [class*="related-job"], [class*="similar-job"], [class*="recommended-job"]').remove();
+  $('script, style, nav, footer, aside').remove();
   // Phenom ships both states on the same page. Its inactive template can
   // contain a closure notice even when the matching posting is still open.
   if (isPhenomHost(target.host)) {
@@ -123,14 +156,12 @@ export function inspectPage(page: PublicPage, requested: string, now = new Date(
     .slice(0, 16).map((_, el) => $(el).text()).get().join(' ');
   const beginning = clean($('body').text(), 1800);
   if (closedNotice(header) || closedNotice(clean(notices, 1500)) || closedNotice(beginning)) return result('expired', 'closed', now);
-  if (GENERIC.test(target.pathname) && !target.search) return result('unknown', 'ambiguous', now);
-  const route = atsRoute(new URL(discoveryUrl(target.href)));
+  const action = applicationAction($, target, route?.applicationPath);
   if (postings.length) {
     const matching = postings.filter(post => (postings.length === 1 || post.url) && corresponds(post.url, target));
     if (matching.length !== 1) return result('unknown', 'ambiguous', now);
     if (route && isPhenomHost(target.host)) {
       const identifier = record(matching[0].identifier).value;
-      const canonical = $('link[rel="canonical"]').attr('href');
       const requisition = clean(String(identifier ?? '')).replace(/-/g, '');
       const canonicalSequence = canonical && corresponds(canonical, target) && requisition.length >= 5 &&
         route.id.includes(requisition + 'EXTERNAL');
@@ -145,7 +176,8 @@ export function inspectPage(page: PublicPage, requested: string, now = new Date(
       return result('expired', 'closed', now);
     }
     if (post.jobPostingStatus != null && !/^(?:active|open|published)$/.test(status)) return result('unknown', 'ambiguous', now);
-    return fromDetail(structuredDetail(post, $, target), 'posting', now);
+    const inspected = fromDetail(structuredDetail(post, $, target), 'posting', now);
+    return action === false && inspected.check.status === 'active' ? result('unknown', 'ambiguous', now) : inspected;
   }
   if (route && target.hostname.includes('.zohorecruit.')) {
     const detail = zohoDetail(page.html, route.id);
@@ -194,11 +226,11 @@ export function inspectPage(page: PublicPage, requested: string, now = new Date(
       validThrough: $('meta[itemprop="validThrough"]').attr('content'),
       description: htmlText($('.jobDisplayShell [itemprop="description"]').first().html() || '') }, 'apply', now);
   }
-  const action = $('a[href],button,input[type="submit"],[role="button"]').toArray().some(el => {
-    const button = $(el);
-    return !button.is('[disabled],[aria-disabled="true"]') &&
-      APPLY.test(clean(button.text() || button.attr('value') || button.attr('aria-label'), 120).replace(/\s*[»›→]+$/, ''));
-  });
+  if (route?.applicationPath && isFactorialHost(target.hostname)) {
+    const body = $('.styledText');
+    if (!action || !canonical || $('h1').length !== 1 || body.length !== 1) return result('unknown', 'ambiguous', now);
+    return fromDetail({ title: clean($('h1').text()), description: htmlText(body.html() || '') }, 'apply', now);
+  }
   const selected = $('.detail-content-block-conditions, [class*="job-detail-description-"], .show-more-less-html__markup, .jobs-description__content, #jobDescriptionText, [itemprop="description"], [data-testid="job-description"], .job-description, .description.ql-editor').first();
   const container = selected.length ? selected : $('main,article').first();
   if (action && heading && container.length && (selected.length || $('h1').length === 1 && $('article').length <= 1)) {

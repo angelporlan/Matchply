@@ -864,6 +864,45 @@ test('stale JobPosting data does not override explicit closure, invalid dates or
   }
 });
 
+test('only visible and usable application controls support an open job on the expected detail page', () => {
+  const check = (html: string, url = base) => inspectPage(page(html, url), url, date).check;
+  for (const action of ['<a href="#">Apply</a>', '<a href="javascript:void(0)">Inscribirme</a>',
+    '<button aria-disabled="true">Apply</button>', '<fieldset disabled><button>Apply</button></fieldset>',
+    '<a class="disabled" href="/apply">Apply now</a>']) {
+    assert.equal(check('<h1>QA</h1><main>' + desc + action + '</main>').status, 'unknown', action);
+    assert.equal(check(jobHtml() + action).status, 'unknown', action);
+  }
+  for (const attr of ['hidden', 'inert', 'aria-hidden="true"', 'style="display: none !important"', 'class="related-jobs"']) {
+    assert.equal(check('<div ' + attr + '>' + jobHtml() + '</div>').status, 'unknown', attr);
+    assert.equal(check('<h1>QA</h1><main>' + desc + '<div ' + attr + '><button>Apply</button></div></main>').status,
+      'unknown', attr);
+    assert.equal(check('<div ' + attr + '>Esta oferta ha caducado</div>' + jobHtml()).status, 'active', attr);
+  }
+  assert.equal(check(jobHtml() + '<a href="/apply/456">Apply</a>').status, 'active');
+  assert.equal(check('<link rel="canonical" href="/vacancies/457">' + jobHtml()).reason, 'redirect');
+  assert.equal(check('<link rel="canonical" href="/vacancies/456">' + jobHtml()).status, 'active');
+  for (const path of ['jobs?search=qa', 'search?q=qa', 'ofertas-empleo?provincia=madrid']) {
+    assert.equal(check(jobHtml(), 'https://jobs.example.test/' + path).status, 'unknown');
+  }
+});
+
+test('Factorial and Personio require the application link of this employer and posting', () => {
+  const factorial = 'https://acme.factorial.com/job_posting/software-335070';
+  const personio = 'https://acme.jobs.personio.de/job/2948295';
+  for (const [url, apply, content] of [
+    [factorial, '/apply/software-335070', '<div class="styledText">' + desc + '</div>'],
+    [personio, '/job/2948295/apply', '<main>' + desc + '</main>'],
+  ]) {
+    const check = (href: string) => inspectPage(page('<link rel="canonical" href="' + url +
+      (url === personio ? '?language=en' : '') + '"><h1>QA</h1>' + content +
+      '<a href="' + href + '"><button>Apply now</button></a>', url), url, date);
+    assert.equal(check(apply).check.reason, 'apply');
+    assert.ok(check(apply).detail?.description.includes(desc));
+    assert.equal(check(apply.replace(/\d+/, '54321')).check.status, 'unknown');
+    assert.equal(check('https://other.example.test' + apply).check.status, 'unknown');
+  }
+});
+
 test('a 404 after redirect, rate limit, unsafe URL or timeout cannot become an expired listing', async () => {
   for (const [status, redirected, reason] of [[404, false, 'http404'], [410, false, 'http410'], [404, true, 'redirect'], [429, false, 'blocked'],
     [500, false, 'unavailable']] as const) {
