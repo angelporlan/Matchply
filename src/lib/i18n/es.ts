@@ -131,7 +131,9 @@ const es = {
       evaluationErrors: 'No se pudo calcular el encaje de {count} ofertas. Se han omitido.',
       evaluationErrorsOne: 'No se pudo calcular el encaje de 1 oferta. Se ha omitido.',
       source: 'Ver oferta original',
-      stages: { loading: 'Consultando tu última búsqueda…', queued: 'Esperando al motor de IA…', searching: 'Buscando ofertas según tu experiencia…', scoring: 'Calculando el encaje con tu perfil…', saving: 'Añadiendo las candidaturas a tu panel…', completed: 'Búsqueda completada' },
+      closed: 'Ofertas cerradas que se han omitido · {count}',
+      unsafe: 'Enlaces no públicos que se han omitido · {count}',
+      stages: { loading: 'Consultando tu última búsqueda…', queued: 'Esperando al motor de IA…', searching: 'Buscando ofertas según tu experiencia…', checking: 'Comprobando los enlaces de las ofertas…', scoring: 'Calculando el encaje con tu perfil…', saving: 'Añadiendo las candidaturas a tu panel…', completed: 'Búsqueda completada' },
       errors: {
         DISCOVERY_INVALID_CRITERIA: 'Escribe solo el puesto y la ubicación, sin enlaces ni datos de contacto.',
         DISCOVERY_REQUEST_CONFLICT: 'Esta búsqueda ya se usó con otros criterios. Revisa los campos y vuelve a enviarla.',

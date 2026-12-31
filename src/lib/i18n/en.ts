@@ -131,7 +131,9 @@ const en = {
       evaluationErrors: 'Could not calculate the match for {count} jobs; they were skipped.',
       evaluationErrorsOne: 'Could not calculate the match for 1 job; it was skipped.',
       source: 'View original job',
-      stages: { loading: 'Checking your latest search…', queued: 'Waiting for the AI engine…', searching: 'Finding jobs based on your experience…', scoring: 'Evaluating the match with your profile…', saving: 'Adding applications to your board…', completed: 'Search completed' },
+      closed: 'Closed postings skipped · {count}',
+      unsafe: 'Non-public links skipped · {count}',
+      stages: { loading: 'Checking your latest search…', queued: 'Waiting for the AI engine…', searching: 'Finding jobs based on your experience…', checking: 'Checking job links…', scoring: 'Evaluating the match with your profile…', saving: 'Adding applications to your board…', completed: 'Search completed' },
       errors: {
         DISCOVERY_INVALID_CRITERIA: 'Enter a role and location without contact details or links.',
         DISCOVERY_REQUEST_CONFLICT: 'This search was already used with different criteria. Review and try again.',

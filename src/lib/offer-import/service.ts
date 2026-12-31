@@ -1,4 +1,5 @@
 import { log } from '@/lib/logger';
+import { readUnexpiredPage } from '@/lib/offer-radar/liveness';
 import { fetchWithAiUsage } from '@/lib/ai-usage-fetch';
 import { NEUTRAL_COMPANY, NEUTRAL_JOB_TITLE } from '@/lib/offer-fields';
 import { extractOffer, isOfferAccessWall, type ExtractedOffer } from './extract';
@@ -108,12 +109,12 @@ export async function importOffer(rawUrl: string, dependencies: ImportDependenci
   let extracted: ExtractedOffer | null = null;
   await progress('reading');
   try {
-    page = await download(url, signal);
+    page = await readUnexpiredPage(url, signal, download);
     if (!linkedInJobId(url) || sameOfferUrl(page.url, url)) extracted = extractOffer(page.html, page.url);
     if (!extracted?.isolatedDescription && isOfferAccessWall(page.html)) throw new OfferImportError('OFFER_PORTAL_BLOCKED');
   } catch (error) {
     // A blocked redirect must never be handed to a third-party tool.
-    if (error instanceof Error && ['OFFER_URL_BLOCKED', 'OFFER_URL_INVALID', 'OFFER_PORTAL_BLOCKED'].includes(error.message)) throw new OfferImportError(error.message);
+    if (error instanceof Error && ['OFFER_URL_BLOCKED', 'OFFER_URL_INVALID', 'OFFER_PORTAL_BLOCKED', 'OFFER_EXPIRED'].includes(error.message)) throw new OfferImportError(error.message);
     log({ event: 'offer_import_direct_unavailable', domain: new URL(url).hostname });
   }
   if (extracted) {

@@ -10,6 +10,8 @@ import { parseAiRuntimeConfig, resolveModelForFunction } from '@/lib/ai-runtime-
 import { effectiveSubscriptionStatus, getAllowedCvTemplate, canAccessFeature, userEntitlements } from '@/lib/subscription';
 import { OPTIMIZE_MODE_IDS, isOptimizeModeId, type OptimizeModeId } from '@/lib/optimize-modes';
 import { findOrCreateCompany } from '@/lib/company-service';
+import { checkBeforeOptimization, expiredOfferError, liveColumns } from '@/lib/offer-radar/application-checks';
+import type { inspectOffer } from '@/lib/offer-radar/liveness';
 import { recordFirstValue } from '@/lib/monetization';
 import { createAuditLog } from '@/lib/audit';
 import { log } from '@/lib/logger';
@@ -23,19 +25,33 @@ type Admission = OptimizeOffer & { baseCvId: string; targetCvId?: string; confir
 const jobPayload = (job: AiJob) => job.payload as OptimizeJobPayload & { inputHash?: string };
 const modeFilter = (id: string, mode: string) => and(eq(cvVariants.optimizationId, id), eq(cvVariants.modeId, mode));
 
-export async function enqueueCvOptimization(userId: string, input: Admission) {
-  const config = await getResolvedAiRuntime();
+async function admittedOptimization(tx: PlanDb, userId: string, requestId: string, inputHash: string) {
+  const [existing] = await tx.select({ id: aiJobs.id, status: aiJobs.status, payload: aiJobs.payload })
+    .from(aiJobs).where(and(eq(aiJobs.userId, userId), eq(aiJobs.kind, 'optimize_cv_variants'),
+      sql`${aiJobs.payload}->>'requestId' = ${requestId}`)).limit(1);
+  if (!existing) return;
+  const payload = existing.payload as OptimizeJobPayload & { inputHash?: string };
+  if (existing.status === 'failed') throw new UsageError(409, 'OPERATION_RELEASED', 'La generación falló. Puedes iniciar otro intento.');
+  if (payload.inputHash !== inputHash) throw new UsageError(409, 'OPTIMIZE_REQUEST_CONFLICT', 'Esta solicitud ya se utilizó para otra optimización.');
+  const [run] = await tx.select({ cvId: cvOptimizations.cvId }).from(cvOptimizations)
+    .where(and(eq(cvOptimizations.id, payload.optimizationId), eq(cvOptimizations.userId, userId))).limit(1);
+  if (!run) throw new UsageError(410, 'RESULT_NOT_FOUND', 'El resultado ya no existe.');
+  return { jobId: existing.id, cvId: run.cvId };
+}
+
+export async function enqueueCvOptimization(userId: string, input: Admission, inspect?: typeof inspectOffer) {
   const inputHash = usageInputHash(input);
+  if (input.url || input.jobOfferId) {
+    const replay = await admittedOptimization(db, userId, input.requestId, inputHash);
+    if (replay) return replay;
+  }
+  // Never wait on a remote portal with a Postgres connection, CV lock or usage reservation held.
+  const checked = await checkBeforeOptimization(userId, input, inspect);
+  const config = await getResolvedAiRuntime();
   return db.transaction(async tx => {
     await lockCvUser(tx, userId);
-    const [existing] = await tx.select().from(aiJobs).where(and(eq(aiJobs.userId, userId), eq(aiJobs.kind, 'optimize_cv_variants'), sql`${aiJobs.payload}->>'requestId' = ${input.requestId}`)).limit(1);
-    if (existing) {
-      if (existing.status === 'failed') throw new UsageError(409, 'OPERATION_RELEASED', 'La generación falló. Puedes iniciar otro intento.');
-      if (jobPayload(existing).inputHash !== inputHash) throw new UsageError(409, 'OPTIMIZE_REQUEST_CONFLICT', 'Esta solicitud ya se utilizó para otra optimización.');
-      const [run] = await tx.select({ cvId: cvOptimizations.cvId }).from(cvOptimizations).where(eq(cvOptimizations.id, jobPayload(existing).optimizationId)).limit(1);
-      if (!run) throw new UsageError(410, 'RESULT_NOT_FOUND', 'El resultado ya no existe.');
-      return { jobId: existing.id, cvId: run.cvId };
-    }
+    const existing = await admittedOptimization(tx, userId, input.requestId, inputHash);
+    if (existing) return existing;
     await requireEditableCv(tx, userId, input.baseCvId);
     const [[user], [source]] = await Promise.all([
       tx.select({ subscriptionStatus: users.subscriptionStatus, isGuest: users.isGuest, proGrantedUntil: users.proGrantedUntil, careerProfile: users.careerProfile }).from(users).where(eq(users.id, userId)).limit(1),
@@ -44,8 +60,10 @@ export async function enqueueCvOptimization(userId: string, input: Admission) {
     if (!user || !source?.content.trim()) throw new UsageError(400, 'EMPTY_SOURCE_CV', 'El CV de origen está vacío.');
     if (source.pending) throw new UsageError(409, 'OPERATION_IN_PROGRESS', 'El CV de origen se está generando.');
     if (input.jobOfferId) {
-      const [ownedOffer] = await tx.select({ id: jobOffers.id }).from(jobOffers).where(and(eq(jobOffers.id,input.jobOfferId),eq(jobOffers.userId,userId))).limit(1);
+      const [ownedOffer] = await tx.select(liveColumns).from(jobOffers).where(and(eq(jobOffers.id,input.jobOfferId),eq(jobOffers.userId,userId))).for('share').limit(1);
       if (!ownedOffer || !canAccessFeature(user.subscriptionStatus,'applications',userEntitlements(user))) throw new UsageError(404,'OFFER_NOT_FOUND','La candidatura no está disponible.');
+      if (ownedOffer.status === 'expired') throw expiredOfferError();
+      if (ownedOffer.url !== checked.url) throw new UsageError(409, 'OFFER_LINK_CHANGED', 'El enlace ha cambiado.');
     }
     if (input.targetCvId && (await requireEditableCv(tx, userId, input.targetCvId)).isBase) throw new UsageError(403, 'BASE_CV_PROTECTED', 'Elige un CV adaptado como destino para conservar el CV base.');
     const jobId = randomUUID(); const optimizationId = randomUUID();
@@ -53,7 +71,7 @@ export async function enqueueCvOptimization(userId: string, input: Admission) {
     const cvId = await reserveCvTarget(tx, userId, { baseCvId: input.baseCvId, targetCvId: input.targetCvId, confirmOverwrite: input.confirmOverwrite, operationId: operation.id,
       values: { title: `Optimizado - ${input.jobTitle} (${input.company})`, isBase: false, isPrincipal: false,
         templateName: getAllowedCvTemplate(user.subscriptionStatus, source.templateName, userEntitlements(user)), accentColor: source.accentColor, fontFamily: source.fontFamily, pageMargin: source.pageMargin, scale: source.scale } });
-    const offer: OptimizeOffer = { jobTitle: input.jobTitle, company: input.company, jobDescription: input.jobDescription, url: input.url, platform: input.platform, jobOfferId: input.jobOfferId,
+    const offer: OptimizeOffer = { jobTitle: input.jobTitle, company: input.company, jobDescription: input.jobDescription, ...checked, platform: input.platform, jobOfferId: input.jobOfferId,
       addToApplications: input.addToApplications && canAccessFeature(user.subscriptionStatus, 'applications', userEntitlements(user)) };
     await tx.insert(cvOptimizations).values({ id: optimizationId, userId, cvId, sourceCvId: source.id, sourceMarkdown: source.content,
       sourceProfile: factualProfile(user.careerProfile), offer, promptVersion: CV_OPTIMIZATION_PROMPT_VERSION, resolvedAiConfig: config,
@@ -219,7 +237,8 @@ async function settleCvOptimization(tx: PlanDb, job: AiJob, terminal = false) {
         const company = await findOrCreateCompany(ownerId, offer.company, tx);
         const [existing] = await tx.select({ id: jobOffers.id }).from(jobOffers).where(and(eq(jobOffers.userId, ownerId), eq(jobOffers.cvId, cv.id))).limit(1);
         if (!existing) await tx.insert(jobOffers).values({ userId: ownerId, cvId: cv.id, title: offer.jobTitle, company: company?.name || offer.company,
-          companyId: company?.id || null, description: offer.jobDescription, url: offer.url, platform: offer.platform, status: 'interested' });
+          companyId: company?.id || null, description: offer.jobDescription, url: offer.url, platform: offer.platform, status: 'interested',
+          ...(offer.check && { livenessStatus: offer.check.status, livenessCheckedAt: new Date(offer.check.checkedAt), livenessReason: offer.check.reason }) });
       }
       // Terminal recovery can catch an unavailable application inside this transaction.
       // Resolve its link before changing the preserved destination document.

@@ -68,6 +68,7 @@ export async function POST(req: Request) {
         const offer = await readPublicPosting(url, req.signal);
         if (offer) return NextResponse.json({ offer }, { headers });
       } catch (error) {
+        if (error instanceof Error && error.message === 'OFFER_EXPIRED') return NextResponse.json({ code: 'OFFER_EXPIRED' }, { status: 422, headers });
         if (error instanceof Error && ['OFFER_URL_BLOCKED', 'OFFER_URL_INVALID', 'OFFER_PORTAL_BLOCKED'].includes(error.message)) {
           return NextResponse.json({ code: 'OFFER_PORTAL_BLOCKED' }, { status: 422, headers });
         }

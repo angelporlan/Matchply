@@ -16,6 +16,9 @@ import { effectiveSubscriptionStatus } from '@/lib/subscription';
 import { saveAiJobProgress } from '@/lib/ai-jobs/queue';
 import { findOrCreateCompany } from '@/lib/company-service';
 import { existingOfferKeys, externalIdentity } from '@/lib/offer-import/identity';
+import { inspectOffer } from '@/lib/offer-radar/liveness';
+import { parallel } from '@/lib/offer-radar/net';
+import type { LiveCheck } from '@/lib/offer-radar/types';
 import { discoveryApiKey, discoveryIdentity, discoveredOfferDescription, offerPlatform, searchMatchingOffers, type DiscoveredOffer } from './search';
 import { DISCOVERY_MAX_OFFERS, DISCOVERY_MIN_SCORE, DISCOVERY_MODEL, DiscoveryError, initialDiscoveryProgress, type DiscoverOffersPayload, type DiscoveryProgress } from './types';
 
@@ -86,7 +89,7 @@ export function selectDiscoveryMatches(items: CuratedMatchItem[]) {
     .sort((a, b) => b.score - a.score).slice(0, DISCOVERY_MAX_OFFERS);
 }
 
-export async function publishDiscovery(job: AiJob, candidateHash: string, offers: Array<DiscoveredOffer & { id: string }>, matches: CuratedMatchItem[], progress: DiscoveryProgress): Promise<DiscoveryProgress> {
+export async function publishDiscovery(job: AiJob, candidateHash: string, offers: Array<DiscoveredOffer & { id: string; check?: LiveCheck }>, matches: CuratedMatchItem[], progress: DiscoveryProgress): Promise<DiscoveryProgress> {
   return db.transaction(async tx => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`usage:${job.userId}`}))`);
     const [owned] = await tx.select({ result: aiJobs.result }).from(aiJobs).where(and(eq(aiJobs.id, job.id), eq(aiJobs.userId, job.userId),
@@ -119,7 +122,8 @@ export async function publishDiscovery(job: AiJob, candidateHash: string, offers
       const [created] = await tx.insert(jobOffers).values({
         id: match.id, userId: job.userId, title: offer.title, company: offer.company, companyId: company?.id ?? null,
         url: offer.url, platform: offerPlatform(offer.url), description: discoveredOfferDescription(offer), status: 'interested',
-        source: 'openai_web_search', ...externalIdentity(offer), livenessStatus: 'active',
+        source: 'openai_web_search', ...externalIdentity(offer), livenessStatus: offer.check?.status ?? 'unknown',
+        livenessCheckedAt: offer.check ? new Date(offer.check.checkedAt) : null, livenessReason: offer.check?.reason ?? null,
         sourceMetadata: { method: 'web_search', model: DISCOVERY_MODEL, discoveryJobId: job.id, retrievedAt: new Date().toISOString(),
           sources: offer.sources, location: offer.location, workplace: offer.workplace, salary: offer.salary,
           publishedAt: offer.publishedAt, closingDate: offer.closingDate },
@@ -147,6 +151,7 @@ export async function publishDiscovery(job: AiJob, candidateHash: string, offers
 export async function processDiscovery(job: AiJob, signal: AbortSignal, dependencies: {
   search?: typeof searchMatchingOffers;
   score?: typeof AIService.curateOffersBatch;
+  inspect?: typeof inspectOffer;
 } = {}): Promise<DiscoveryProgress> {
   const previous = job.result as DiscoveryProgress | null;
   if (previous?.published) return previous;
@@ -167,7 +172,17 @@ export async function processDiscovery(job: AiJob, signal: AbortSignal, dependen
   progress.found = found.length;
   const existing = await existingOfferKeys(job.userId, found);
   progress.duplicates = found.filter(offer => existing.has(discoveryIdentity(offer.url))).length;
-  const offers = found.filter(offer => !existing.has(discoveryIdentity(offer.url))).map(offer => ({ ...offer, id: randomUUID() }));
+  const pending = found.filter(offer => !existing.has(discoveryIdentity(offer.url)));
+  if (pending.length) await save('checking');
+  const checked = await parallel(pending, 4, signal, async offer => {
+    const { check } = await (dependencies.inspect ?? inspectOffer)(offer.url, { signal });
+    return { ...offer, id: randomUUID(), check };
+  });
+  const offers = checked.filter(offer => offer.check.status !== 'expired' && offer.check.reason !== 'unsafe');
+  const closed = checked.filter(offer => offer.check.status === 'expired').length;
+  if (closed) progress.closed = closed;
+  if (checked.length - offers.length > closed) progress.unsafe = checked.length - offers.length - closed;
+  if (!offers.length) return publishDiscovery(job, candidate.evidence.sourceHash, [], [], progress);
   await save('scoring');
   // Share the same rubric, evidence validation and versioned cache as manual matching.
   const ref = { provider: 'openai' as const, model: DISCOVERY_MODEL };
@@ -176,7 +191,7 @@ export async function processDiscovery(job: AiJob, signal: AbortSignal, dependen
     (dependencies.score ?? AIService.curateOffersBatch.bind(AIService))({
       baseCvMarkdown: candidate.cv?.content || '', userCareerProfile: candidate.user.careerProfile,
       userSubscriptionStatus: effectiveSubscriptionStatus(candidate.user), targetThreshold: DISCOVERY_MIN_SCORE,
-      offers: offers.map(offer => ({ ...offer, description: discoveredOfferDescription(offer), platform: offerPlatform(offer.url) })),
+      offers: offers.map(({ check, ...offer }) => ({ ...offer, description: discoveredOfferDescription(offer), platform: offerPlatform(offer.url) })),
       kind: 'triage', evaluationStartedAt: job.createdAt.toISOString(),
     }),
   );

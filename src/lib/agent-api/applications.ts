@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { db } from '@/db';
 import { companyNotes, cvs, jobOffers } from '@/db/schema';
 import { AgentApiError } from '@/lib/agent-api/errors';
+import { identityAfterLinkEdit } from '@/lib/offer-import/identity';
 import {
   applicationWritePlan,
   decodeApplicationCursor,
@@ -42,6 +43,9 @@ const detailColumns = {
   status: jobOffers.status,
   description: jobOffers.description,
   source: jobOffers.source,
+  livenessStatus: applicationSummaryColumns.livenessStatus,
+  livenessCheckedAt: jobOffers.livenessCheckedAt,
+  livenessReason: jobOffers.livenessReason,
   scoreOverall: currentMatchScore,
   scoreBreakdown: jobOffers.scoreBreakdown,
   matchInputHash: jobOffers.matchInputHash,
@@ -79,6 +83,8 @@ function toSummary(row: ApplicationSummary) {
     tldr: row.tldr,
     legitimacyTier: row.legitimacyTier,
     livenessStatus: row.livenessStatus,
+    livenessCheckedAt: row.livenessCheckedAt,
+    livenessReason: row.livenessReason,
     nextFollowupDate: row.nextFollowupDate,
     nextAction: row.nextAction,
     followupVersion: row.followupVersion,
@@ -250,7 +256,6 @@ async function insertApplication(userId: string, input: CreateApplicationInput, 
         externalId: input.externalId,
         cvId: input.cvId,
         nextFollowupDate: input.nextFollowupDate,
-        livenessStatus: 'active',
         ...(input.tldr !== undefined ? { tldr: input.tldr } : {}),
         ...(input.outreachMessage !== undefined ? { outreachMessage: input.outreachMessage } : {}),
         ...(input.coverLetter !== undefined ? { coverLetter: input.coverLetter } : {}),
@@ -343,6 +348,9 @@ export async function updateAgentApplication(userId: string, offerId: string, bo
     company?: string;
     companyId?: string | null;
     url?: string | null;
+    livenessStatus?: string;
+    livenessCheckedAt?: null;
+    livenessReason?: null;
     platform?: string;
     description?: string | null;
     status?: string;
@@ -369,7 +377,10 @@ export async function updateAgentApplication(userId: string, offerId: string, bo
     fields.companyId = companyId;
     changed.push('company');
   }
-  if (input.url !== undefined) { fields.url = input.url; changed.push('url'); }
+  if (input.url !== undefined) {
+    fields.url = input.url;
+    changed.push('url');
+  }
   if (input.platform !== undefined) { fields.platform = input.platform; changed.push('platform'); }
   if (input.description !== undefined) { fields.description = input.description; changed.push('description'); }
   if (input.status !== undefined) { fields.status = input.status; changed.push('status'); }
@@ -399,6 +410,17 @@ export async function updateAgentApplication(userId: string, offerId: string, bo
 
   try {
     await db.transaction(async (tx) => {
+      if (input.url !== undefined) {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`usage:${userId}`}))`);
+        const [stored] = await tx.select({ url: jobOffers.url, source: jobOffers.externalSource })
+          .from(jobOffers).where(and(eq(jobOffers.userId, userId), eq(jobOffers.id, current.id))).for('update').limit(1);
+        if (!stored) throw new AgentApiError(404, 'not_found', 'No se ha encontrado la candidatura.');
+        if (input.url !== stored.url) {
+          const identity = await identityAfterLinkEdit(tx, userId, current.id, stored.source, input.url);
+          if (input.externalId === undefined) Object.assign(fields, identity);
+          Object.assign(fields, { livenessStatus: 'unknown', livenessCheckedAt: null, livenessReason: null });
+        }
+      }
       if (input.status !== undefined || input.nextFollowupDate !== undefined || input.nextAction !== undefined) {
         await applyApplicationCommand(tx, userId, current.id, { status: input.status, nextFollowupDate: input.nextFollowupDate, nextAction: input.nextAction, source: 'agent_api' });
         delete fields.status; delete fields.nextFollowupDate;
