@@ -323,6 +323,19 @@ test('public job search, checks and admission are durable and private', { skip: 
       assert.equal((await existingOfferKeys(owner, [{ url: permalink }])).get(discoveryIdentity(permalink)), legacy.id);
     });
 
+    await t.test('5,000 LinkedIn IDs still match localized manual captures and archives without a large regex', async () => {
+      const { existingOfferKeys } = await import('@/lib/offer-import/identity');
+      const links = Array.from({ length: 5000 }, (_, i) => ({ url: 'https://www.linkedin.com/jobs/view/' + (4100000000 + i) + '/' }));
+      const [legacy] = await db.insert(jobOffers).values({ userId: owner, title: 'Archive', company, status: 'archived:applied',
+        url: 'https://es.linkedin.com/comm/jobs/view/senior-developer-4100004999/?trk=notification' }).returning({ id: jobOffers.id });
+      await db.insert(jobOffers).values({ userId: other, title: 'Foreign', company, url: links[0].url });
+      await db.insert(jobOffers).values({ userId: owner, title: 'Lookalike', company, url: 'https://notlinkedin.com/jobs/view/4100000001' });
+      const keys = await existingOfferKeys(owner, links);
+      assert.equal(keys.get('linkedin:4100004999'), legacy.id);
+      assert.equal(keys.has('linkedin:4100000000'), false);
+      assert.equal(keys.has('linkedin:4100000001'), false);
+    });
+
     await t.test('history pages remain stable for batches with the same timestamp and exclude large or private fields', async () => {
       const createdAt = new Date();
       const jobs = await db.insert(aiJobs).values(Array.from({ length: 13 }, () => ({

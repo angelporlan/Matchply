@@ -79,7 +79,7 @@ export async function existingOfferKeys(userId: string, offers: { url: string }[
     paths.add(`${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}`);
   }
   // Apply URL normalisation once per row even for a scan with hundreds of candidates.
-  const path = sql`rtrim(split_part(split_part(regexp_replace(${jobOffers.url}, '^https?://(www[.])?', ''), '?', 1), '#', 1), '/')`;
+  const path = sql`rtrim(split_part(split_part(regexp_replace(${jobOffers.url}, '^https?://(www[.])?', '', 'i'), '?', 1), '#', 1), '/')`;
   const conditions = [
     inArray(path, Array.from(paths)),
     // Imported/manual rows may predate canonical ATS identities or use a different localized slug.
@@ -88,7 +88,9 @@ export async function existingOfferKeys(userId: string, offers: { url: string }[
     amazon.size ? inArray(sql`substring(${path} from '^amazon[.]jobs/(?:[A-Za-z-]+/)?jobs/([0-9]{6,12})(?:/[^/]+)?$')`, Array.from(amazon)) : undefined,
     discovered.size ? and(eq(jobOffers.externalSource, 'offer_discovery'), inArray(jobOffers.externalId, Array.from(discovered))) : undefined,
     linkedin.size ? and(eq(jobOffers.externalSource, 'linkedin'), inArray(jobOffers.externalId, Array.from(linkedin))) : undefined,
-    linkedin.size ? sql`${jobOffers.url} ~* ${`^https?://([^/]+[.])?linkedin[.]com/jobs/view/([^/]*-)?(${Array.from(linkedin).join('|')})([/?#]|$)`}` : undefined,
+    // Keep the pattern constant. An alternation of thousands of IDs can exceed PostgreSQL's regex limit.
+    linkedin.size ? inArray(sql`substring(lower(${path}) from '^(?:[^/]+[.])?linkedin[.]com/(?:[^/]+/)*jobs/view/(?:[^/]*-)?([0-9]+)$')`,
+      Array.from(linkedin)) : undefined,
   ];
   const existing = await executor.select({ id: jobOffers.id, url: jobOffers.url, externalSource: jobOffers.externalSource, externalId: jobOffers.externalId })
     .from(jobOffers).where(and(eq(jobOffers.userId, userId), or(...conditions)));
