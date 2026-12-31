@@ -155,6 +155,47 @@ test('public job search, checks and admission are durable and private', { skip: 
       assert.doesNotMatch(JSON.stringify((await radarHistory(owner)).recent), /orders|description|private notes/);
     });
 
+    await t.test('CRM verification refreshes the linked search without changing application data or trusting a late reply', async () => {
+      const { checkBeforeOptimization } = await import('@/lib/offer-radar/application-checks');
+      const itemId = ids.get(first.url)!;
+      const current = async () => (await db.select({ status: radarItems.checkStatus, labels: radarItems.publicSkills,
+        card: radarItems.card, checkedAt: radarItems.checkedAt }).from(radarItems).where(eq(radarItems.id, itemId)))[0];
+      const verify = (fetch: typeof inspect) => run(task('checkApplications', { ids: [savedId] }), scan, fetch);
+      const initial = await current();
+      const closed = await verify(async () => inspect(gone.url));
+      assert.equal(closed.checks?.[0].reason, 'http404');
+      assert.equal((await current()).status, 'expired');
+      assert.equal((await current()).labels, null);
+      const stale = await verify(async url => {
+        const answer = await inspect(url);
+        answer.check.checkedAt = initial.checkedAt!.toISOString();
+        return answer;
+      });
+      assert.equal(stale.skipped, 1);
+      assert.equal((await current()).status, 'expired');
+      const open = await verify(async url => {
+        const answer = await inspect(url);
+        answer.detail!.description = description + ' Python';
+        answer.detail!.validThrough = new Date(Date.now() + 60_000).toISOString();
+        return answer;
+      });
+      assert.equal(open.checks?.[0].status, 'active');
+      assert.doesNotMatch(JSON.stringify(open), /Python|customer orders|publicSkills|linked/);
+      const refreshed = await current();
+      assert.ok(refreshed.labels?.includes('Python'));
+      assert.ok(refreshed.card.closingAt);
+      const [application] = await db.select({ description: jobOffers.description, status: jobOffers.status })
+        .from(jobOffers).where(eq(jobOffers.id, savedId));
+      assert.deepEqual(application, { description, status: 'interested' });
+      const passed = new Date(Date.now() - 10_000).toISOString();
+      await db.update(radarItems).set({ card: { ...refreshed.card, closingAt: passed, closingDate: passed.slice(0, 10) } })
+        .where(eq(radarItems.id, itemId));
+      await assert.rejects(checkBeforeOptimization(owner, { jobOfferId: savedId, url: first.url },
+        async () => assert.fail('known deadline must win over the 15 minute cache')), { code: 'OFFER_EXPIRED' });
+      assert.equal((await verify(inspect)).checks?.[0].reason, 'deadline');
+      assert.equal((await getUsageAllowance(owner, 'general')).used, 0);
+    });
+
     await t.test('a changed URL loses its previous check and identity, stale responses cannot modify it', async () => {
       const input = { title: first.title, url: gone.url, company, description, platform: 'other' as const };
       await editCapturedOffer(owner, savedId, input);
@@ -162,6 +203,8 @@ test('public job search, checks and admission are durable and private', { skip: 
       assert.equal(item.offerId, null);
       const stale = await publishChecks(db, owner, [{ id: savedId, url: first.url, check: (await inspect(first.url)).check }]);
       assert.equal(stale.size, 0);
+      const [unlinked] = await db.select({ status: radarItems.checkStatus }).from(radarItems).where(eq(radarItems.id, ids.get(first.url)!));
+      assert.equal(unlinked.status, 'expired');
       const [changed] = await db.select().from(jobOffers).where(eq(jobOffers.id, savedId));
       assert.equal(changed.livenessStatus, 'unknown'); assert.equal(changed.livenessCheckedAt, null);
       const result = await run(task('checkApplications', { ids: [savedId] }));
@@ -194,13 +237,15 @@ test('public job search, checks and admission are durable and private', { skip: 
     });
 
     await t.test('imports only confirmed postings, charges no quota when at the limit', async () => {
-      const request = task('import', { links: [first.url, first.url + '?utm_source=test', gone.url, unknown.url] });
+      const available = card('quota-available');
+      const request = task('import', { links: [available.url, available.url + '?utm_source=test', gone.url, unknown.url] });
       const receipt = await run(request);
       assert.equal(receipt.results, 1); assert.equal(receipt.skipped, 2);
       const { limit } = await getUsageAllowance(owner, 'discovery');
       await db.update(usagePeriods).set({ used: limit }).where(and(eq(usagePeriods.userId, owner),
         eq(usagePeriods.bucket, 'discovery'), eq(usagePeriods.periodStart, utcUsageMonth())));
       const page = await radarPage(owner, (await enqueueRadar(owner, request)).id, new URLSearchParams('view=all'));
+      assert.equal(page.items[0].check?.status, 'active');
       assert.deepEqual(page.importIssues?.map(item => [item.position, item.check.status]), [[2, 'expired'], [3, 'unknown']]);
       assert.doesNotMatch(JSON.stringify(page.importIssues), /https?:/);
       assert.doesNotMatch(JSON.stringify(await radarHistory(owner)), /importIssues/);

@@ -117,6 +117,11 @@ test('MCP checks public links, ranks by base skills and records one unsent oppor
     assert.equal((await call<RadarJobView>('save_job_results', args)).id, job.id);
     const check = await complete(await call<RadarJobView>('check_job_links', { target: 'applications', ids: [id] }));
     assert.equal(check.checks?.[0].status, 'active');
+    const refreshed = await call<RadarPage>('get_job_search', { searchId: search.id, view: 'saved', sort: 'skills' });
+    assert.equal(refreshed.total, 1);
+    assert.equal(refreshed.items[0].offerId, id);
+    assert.equal(refreshed.items[0].check?.checkedAt, check.checks[0].checkedAt);
+    assert.ok(refreshed.items[0].sharedSkills?.length);
     const crm = await call<{ status: string; title: string; livenessStatus: string }>('get_application', { id });
     assert.equal(crm.status, 'interested');
     assert.equal(crm.title, first.title);

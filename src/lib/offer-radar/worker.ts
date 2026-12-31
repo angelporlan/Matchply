@@ -1,10 +1,10 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { aiJobs, jobOffers, radarItems, radarResults, type AiJob } from '@/db/schema';
+import { aiJobs, radarItems, radarResults, type AiJob } from '@/db/schema';
 import { saveAiJobProgress } from '@/lib/ai-jobs/queue';
 import { requireUserFeature } from '@/lib/permissions';
 import { usageInputHash } from '@/lib/usage';
-import { publishChecks } from './application-checks';
+import { applicationLinks, publishChecks } from './application-checks';
 import { parseCriteria, parseTask } from './criteria';
 import { listingKey, terms } from './filter';
 import { inspectOffer, respectDeadline, type Inspection } from './liveness';
@@ -194,10 +194,9 @@ export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
     }
 
     if (task.action === 'checkApplications') {
-      const offers = await db.select({ id: jobOffers.id, url: jobOffers.url }).from(jobOffers)
-        .where(and(eq(jobOffers.userId, userId), inArray(jobOffers.id, task.ids)));
-      const inspections = await check(offers);
-      const links = offers.map((offer, i) => ({ ...offer, check: inspections[i].check }));
+      const offers = await applicationLinks(userId, task.ids);
+      const inspections = await check(offers.map(({ url, linked }) => ({ url, card: linked?.card })));
+      const links = offers.map(({ id, url, linked }, i) => ({ id, url, linked, ...inspections[i] }));
       return await db.transaction(tx => publishRadar(tx, job, result, async () => {
         signal.throwIfAborted();
         const published = await publishChecks(tx, userId, links);

@@ -90,7 +90,7 @@ export function verifiedDates({ check, detail }: Inspection) {
 }
 
 /** All items belong to the same user. Stale results never replace a newer check. */
-export async function publishItemChecks(tx: Tx, userId: string, rows: InspectedItem[]) {
+export async function publishItemChecks(tx: Pick<Tx, 'execute'>, userId: string, rows: InspectedItem[]) {
   if (!rows.length) return new Set<string>();
   const checks = rows.map(({ id, inspection }) => ({ id, ...inspection.check, dates: verifiedDates(inspection), skills: publicSkills(inspection) }));
   const updated = await tx.execute(sql`
