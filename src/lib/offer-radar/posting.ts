@@ -18,7 +18,7 @@ export function clean(value: unknown, max = 500) {
 export function join(values: unknown[], separator = ' · ') {
   return Array.from(new Set(values.map(value => clean(value)).filter(Boolean))).join(separator);
 }
-export function asDate(raw: unknown): string | null {
+export function postingDate(raw: unknown): Date | null {
   if (typeof raw !== 'string' && typeof raw !== 'number') return null;
   let value = raw;
   // SuccessFactors also publishes validThrough using Java's UTC date format.
@@ -37,7 +37,10 @@ export function asDate(raw: unknown): string | null {
   }
   const date = new Date(value);
   return Number.isFinite(date.getTime()) && date.getUTCFullYear() > 1990 && date.getUTCFullYear() < 2200
-    ? date.toISOString().slice(0, 10) : null;
+    ? date : null;
+}
+export function asDate(raw: unknown): string | null {
+  return postingDate(raw)?.toISOString().slice(0, 10) ?? null;
 }
 const months = [
   'jan january ene enero', 'feb february febrero', 'mar march marzo', 'apr april abr abril',

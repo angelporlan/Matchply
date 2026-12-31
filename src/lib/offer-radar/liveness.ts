@@ -9,7 +9,7 @@ import { detailEndpoint, type PostingDetail } from './detail-api';
 import { adpDetail, adpOrganization, avatureDetail, hiBobDetail, zohoDetail } from './career-feeds';
 import { infoJobsDetail, infoJobsId } from './infojobs';
 import { paced } from './net';
-import { asDate, clean, join, namedMonthDate, record, type Fields } from './posting';
+import { clean, join, namedMonthDate, postingDate, record, type Fields } from './posting';
 import type { LiveCheck, LiveReason, LiveStatus } from './types';
 
 export type Inspection = { check: LiveCheck; detail?: PostingDetail };
@@ -27,19 +27,43 @@ function result(status: LiveStatus, reason: LiveReason, now: Date, detail?: Post
 }
 
 export function deadlinePassed(value: unknown, now: Date) {
-  if (!asDate(value) || typeof value !== 'string') return false;
-  return value.length === 10 ? value < now.toISOString().slice(0, 10) : Date.parse(value) < now.getTime();
+  const end = postingDate(value);
+  if (!end) return false;
+  // A date without a time includes that entire UTC day.
+  return typeof value === 'string' && value.length === 10
+    ? value < now.toISOString().slice(0, 10) : end.getTime() <= now.getTime();
 }
 
 function fromDetail(data: PostingDetail, reason: 'api' | 'posting' | 'apply', now: Date): Inspection {
-  if (data.closed) return result('expired', 'closed', now);
+  if (data.closed || closedNotice(clean(data.description, 300), true)) return result('expired', 'closed', now);
   if (deadlinePassed(data.validThrough, now)) return result('expired', 'deadline', now);
-  if (!data.title || !usableOfferDescription(data.description)) return result('unknown', 'ambiguous', now);
-  return result('active', reason, now, { ...data, title: clean(data.title, 240),
-    description: data.description.replace(/\0/g, '').trim().slice(0, 60000) });
+  const start = postingDate(data.datePosted);
+  const malformedEnd = data.validThrough != null && data.validThrough !== '' && !postingDate(data.validThrough);
+  const title = clean(data.title, 240);
+  const description = data.description.replace(/\0/g, '').trim();
+  if (malformedEnd || (start && start > now) || !title || !usableOfferDescription(description)) {
+    return result('unknown', 'ambiguous', now);
+  }
+  return result('active', reason, now, { ...data, title, description: description.slice(0, 60000) });
 }
 
-const CLOSED = /(?:\b(?:this (?:job|position|posting|role|vacancy|opportunity)(?: posting| opening| listing)? (?:is (?:now )?(?:closed|expired|unavailable|no longer (?:available|active|accepting applications|open))|has (?:expired|closed|been (?:closed|filled|removed)))|(?:we are |we're )?no longer accepting applications|job (?:not found|has expired|is no longer available)|position (?:has been filled|is no longer available)|applications (?:have closed|are now closed))\b|(?:esta |la )?(?:oferta|vacante|posici[oó]n)(?: de (?:empleo|trabajo))? (?:ya no (?:est[aá] (?:disponible|activa)|admite (?:solicitudes|candidaturas)|existe)|(?:ha |est[aá] |ha sido )?(?:caducad[ao]|expirad[ao]|cerrad[ao]|cubiert[ao]|eliminad[ao]|finalizad[ao])|no (?:encontrada|disponible))|(?:ya )?no se (?:aceptan|admiten) (?:m[aá]s |nuevas )?(?:solicitudes|candidaturas)|(?:proceso de selecci[oó]n|plazo de inscripci[oó]n) (?:ha )?(?:finalizado|cerrado)|(?:cette offre n.est plus disponible|cette annonce a expiré|diese stelle ist nicht mehr verfügbar|esta vaga (?:foi encerrada|não está mais disponível)))/i;
+const CLOSED = [
+  /\bthis (?:job|position|posting|role|vacancy|opportunity)(?: posting| opening| listing)? (?:is (?:now )?(?:closed|expired|unavailable|no longer (?:available|active|open))|has (?:expired|closed|been (?:closed|filled|removed)))\b/i,
+  /\b(?:this (?:job|position|role|vacancy) is |we are |we're )?(?:no longer|not) (?:accepting|taking) applications\b(?! (?:by|via|through|from) )/i,
+  /\b(?:job (?:not found|has expired|is no longer available)|position (?:has been filled|is no longer available)|applications (?:have closed|are (?:now )?closed))\b/i,
+  /\b(?:esta |la )?(?:oferta|vacante|posici[oó]n)(?: de (?:empleo|trabajo))? (?:ya no (?:est[aá] (?:disponible|activa)|(?:admite|acepta) (?:m[aá]s |nuevas )?(?:solicitudes|candidaturas|inscripciones)|existe)|(?:ha |est[aá] |ha sido )?(?:caducad[ao]|expirad[ao]|cerrad[ao]|cubiert[ao]|eliminad[ao]|finalizad[ao]|retirad[ao]|inactiv[ao])|no (?:encontrada|disponible))\b/i,
+  /\b(?:ya )?no se (?:aceptan|admiten) (?:m[aá]s |nuevas )?(?:solicitudes|candidaturas|inscripciones)\b(?! (?:por|v[ií]a|de) )/i,
+  /\b(?:proceso de selecci[oó]n|plazo de inscripci[oó]n) (?:ha )?(?:finalizado|cerrado)\b/i,
+  /cette offre n.est plus disponible|cette annonce a expiré|diese stelle ist nicht mehr verfügbar|esta vaga (?:foi encerrada|não está mais disponível)/i,
+];
+function closedNotice(text: string, leading = false) {
+  return CLOSED.some(pattern => {
+    const match = pattern.exec(text);
+    if (!match) return false;
+    if (leading) return match.index === 0;
+    return !/\b(?:if|when|once|si|cuando)\s*$/i.test(text.slice(0, match.index));
+  });
+}
 const APPLY = /^(?:apply(?: now| for (?:this )?(?:position|role|job)| with (?:linkedin|indeed))?|submit application|inscribirme(?: (?:a|en) (?:esta|la) oferta)?|solicitar(?: ahora| empleo| puesto)?|aplicar(?: ahora)?|postular(?:me)?|enviar (?:mi )?candidatura|bewerben|jetzt bewerben|postuler)$/i;
 const GENERIC = /^\/(?:(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:jobs|careers|job-search|buscar|search|ofertas(?:-empleo)?|empleo|vacancies|open-positions|positions)(?:\/search)?)?\/?$/i;
 const WALL = /access denied|403 forbidden|just a moment|attention required|verify (?:you are|you're|that you are) human|verifica que eres humano|acceso denegado|sign in to (?:view|continue)|captcha/i;
@@ -64,7 +88,7 @@ function structuredDetail(post: Fields, $: CheerioAPI, target: URL): PostingDeta
   }
   return { title: clean(post.title), description, company: clean(org.name),
     location: join([location.addressLocality, location.addressCountry]), validThrough: post.validThrough,
-    datePosted: post.datePosted, workplace: post.jobLocationType, closed: post.jobPostingStatus === 'Closed' };
+    datePosted: post.datePosted, workplace: post.jobLocationType };
 }
 
 export function inspectPage(page: PublicPage, requested: string, now = new Date()): Inspection {
@@ -95,9 +119,10 @@ export function inspectPage(page: PublicPage, requested: string, now = new Date(
       return result('expired', 'closed', now);
     }
   }
-  const notices = $('h1,h2,[role="alert"],.alert,.job-closed,.jobs-details-top-card__apply-error,.jobs-unified-top-card__closed-job').slice(0, 16).text();
+  const notices = $('h1,h2,[role="alert"],.alert,.job-closed,.jobs-details-top-card__apply-error,.jobs-unified-top-card__closed-job')
+    .slice(0, 16).map((_, el) => $(el).text()).get().join(' ');
   const beginning = clean($('body').text(), 1800);
-  if (CLOSED.test(header) || CLOSED.test(clean(notices, 1500)) || CLOSED.test(beginning)) return result('expired', 'closed', now);
+  if (closedNotice(header) || closedNotice(clean(notices, 1500)) || closedNotice(beginning)) return result('expired', 'closed', now);
   if (GENERIC.test(target.pathname) && !target.search) return result('unknown', 'ambiguous', now);
   const route = atsRoute(new URL(discoveryUrl(target.href)));
   if (postings.length) {
@@ -113,7 +138,14 @@ export function inspectPage(page: PublicPage, requested: string, now = new Date(
         return result('unknown', 'redirect', now);
       }
     }
-    return fromDetail(structuredDetail(matching[0], $, target), 'posting', now);
+    const post = matching[0];
+    const status = clean(post.jobPostingStatus).toLowerCase();
+    if (post.active === false || post.isActive === false || post.acceptingApplications === false ||
+      /^(?:closed|expired|filled|inactive|archived|withdrawn|removed|cancelled|canceled)$/.test(status)) {
+      return result('expired', 'closed', now);
+    }
+    if (post.jobPostingStatus != null && !/^(?:active|open|published)$/.test(status)) return result('unknown', 'ambiguous', now);
+    return fromDetail(structuredDetail(post, $, target), 'posting', now);
   }
   if (route && target.hostname.includes('.zohorecruit.')) {
     const detail = zohoDetail(page.html, route.id);
@@ -242,7 +274,7 @@ export async function inspectOffer(raw: string | null, options: CheckOptions = {
       // stale HTML. Missing endpoints still fall back to the public page.
       const verdict = detail && fromDetail(detail, 'api', now);
       if (id || data.jobPostingInfo) return verdict ?? result('unknown', 'ambiguous', now);
-      return verdict?.check.status === 'unknown' ? null : verdict;
+      return verdict;
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof PublicHttpError && [401, 403, 429].includes(error.status)) throw error;

@@ -839,6 +839,31 @@ test('a closure beats stale JobPosting data, but login, unrelated or ambiguous p
   assert.equal(status(jobHtml(), base + '?jobId=456789').reason, 'redirect');
 });
 
+test('stale JobPosting data does not override explicit closure, invalid dates or a future publication', () => {
+  const check = (html: string) => inspectPage(page(html), base, date).check;
+  for (const notice of ['Esta oferta ya no acepta inscripciones', 'La vacante ha sido retirada', 'Oferta inactiva',
+    'No se admiten más inscripciones', 'Applications are closed', 'This job is no longer taking applications']) {
+    assert.equal(check('<h2>' + notice + '</h2>' + jobHtml()).reason, 'closed', notice);
+  }
+  for (const jobPostingStatus of ['closed', 'EXPIRED', 'Filled', 'Inactive', 'Archived', 'Withdrawn']) {
+    assert.equal(check(jobHtml({ jobPostingStatus })).status, 'expired');
+  }
+  assert.equal(check(jobHtml({ isActive: false })).status, 'expired');
+  assert.equal(check(jobHtml({ jobPostingStatus: 'Open', directApply: false })).status, 'active');
+  for (const fields of [{ jobPostingStatus: 'draft' }, { validThrough: '2026-02-31' }, { validThrough: 'ayer' },
+    { datePosted: '2026-04-16' }, { datePosted: '2026-04-15T12:01:00Z' }]) {
+    assert.equal(check(jobHtml(fields)).status, 'unknown');
+  }
+  assert.equal(check(jobHtml({ validThrough: date.toISOString() })).status, 'expired');
+  assert.equal(check(jobHtml({ validThrough: date.getTime() - 1 })).status, 'expired');
+  assert.equal(check(jobHtml({ validThrough: '2026-04-15' })).status, 'active');
+  assert.equal(check(jobHtml({ description: 'Esta oferta ha caducado. ' + desc })).status, 'expired');
+  assert.equal(check(jobHtml({ description: desc + ' We will notify you if this position has been filled.' })).status, 'active');
+  for (const warning of ['No se aceptan candidaturas por correo', 'We are not accepting applications via email']) {
+    assert.equal(check('<p>' + warning + '</p>' + jobHtml()).status, 'active');
+  }
+});
+
 test('a 404 after redirect, rate limit, unsafe URL or timeout cannot become an expired listing', async () => {
   for (const [status, redirected, reason] of [[404, false, 'http404'], [410, false, 'http410'], [404, true, 'redirect'], [429, false, 'blocked'],
     [500, false, 'unavailable']] as const) {
