@@ -240,6 +240,63 @@ test('Tecnoempleo selects a known province code and never guesses a currency or 
   assert.equal(tecnoPosting(feed, title, base, '', text), null);
 });
 
+test('Amazon Spain keeps verified country, dates and job identity across pages and both official domains', async () => {
+  const source = board('https://www.amazon.jobs/es/search');
+  const job = { title, company_name: 'Amazon Spain', id_icims: '12345678', job_path: '/en/jobs/12345678/engineer',
+    posted_date: 'April  4, 2026', job_schedule_type: 'full-time', description: '<p>' + desc + '</p>',
+    basic_qualifications: '<ul><li>Python</li></ul>', url_next_step: 'https://other.example.test',
+    locations: ['malformed', JSON.stringify({ city: 'Madrid', countryIso2a: 'ES', type: 'VIRTUAL' })] };
+  const second = { ...job, id_icims: 12345679, job_path: '/en/jobs/12345679/manager', posted_date: 'February 31, 2026',
+    locations: [...job.locations, { city: 'Paris', countryIso2a: 'FR', type: 'ONSITE' }] };
+  const offsets: string[] = [];
+  const result = await readBoard(source, signal, async raw => {
+    const url = new URL(raw);
+    assert.equal(url.origin, 'https://www.amazon.jobs');
+    assert.equal(url.searchParams.get('normalized_country_code[]'), 'ESP');
+    offsets.push(url.searchParams.get('offset')!);
+    return page(JSON.stringify({ hits: 101, jobs: offsets.length === 1 ? [job] : [second] }));
+  });
+  assert.deepEqual(offsets, ['0', '100']);
+  const [first, mixed] = result.items;
+  assert.equal(first.publishedAt, '2026-04-04');
+  assert.equal(first.contract, 'full_time');
+  assert.equal(first.workplace, 'remote');
+  assert.equal(mixed.publishedAt, null);
+  assert.equal(mixed.workplace, null);
+  assert.deepEqual(mixed.countries, ['ES', 'FR']);
+  assert.equal(first.url, 'https://atoz.amazon/en-us/jobs/job/12345678');
+  assert.doesNotMatch(JSON.stringify(first), /other.example|Python|qualifications/);
+  assert.equal(discoveryIdentity(first.url), discoveryIdentity('https://www.amazon.jobs' + job.job_path));
+  assert.notEqual(discoveryIdentity(first.url), discoveryIdentity('https://amazon.jobs.example.test' + job.job_path));
+  const api = detailEndpoint(new URL(first.url))!;
+  assert.equal(new URL(api.url).searchParams.get('base_query'), job.id_icims);
+  assert.equal(api.parse({ jobs: [second, { ...job, job_path: second.job_path }] }), null);
+  assert.match(api.parse({ jobs: [second, job] })!.description, /Python/);
+  assert.equal(parseFeed(source, JSON.stringify({ jobs: [
+    { ...job, locations: [], country_code: 'USA' }, { ...job, job_path: '//elsewhere.test/jobs/12345678' },
+  ] })).items.length, 0);
+  assert.throws(() => parseFeed(source, '{"jobs":[],"error":"Invalid request"}'), /RADAR_FEED_FORMAT/);
+});
+
+test('SuccessFactors matches the requisition on a Spanish application button and parses localized listing dates', () => {
+  const source = board('https://jobs.telefonica.com/search/');
+  const html = '<table><tr class="data-row"><td><a href="/job/Madrid-Engineer/123456/" class="jobTitle-link">Engineer</a>' +
+    '<span class="jobLocation">Madrid, ES</span><span class="jobDate">3 abr 2026</span></td></tr></table>';
+  const [item] = parseFeed(source, html).items;
+  assert.deepEqual(item.countries, ['ES']);
+  assert.equal(item.publishedAt, '2026-04-03');
+  const detail = '<div class="jobDisplayShell" itemtype="http://schema.org/JobPosting">' +
+    '<h1 itemprop="title">Engineer</h1><meta itemprop="hiringOrganization" content="Telefónica">' +
+    '<a class="dialogApplyBtn" href="/talentcommunity/apply/123456/?locale=es_ES">Enviar candidatura ahora »</a>' +
+    '<span itemprop="description">' + desc + '</span></div>';
+  const check = (text: string) => inspectPage(page(text, item.url), item.url, date);
+  assert.equal(check(detail).check.status, 'active');
+  assert.equal(check(detail).detail?.company, 'Telefónica');
+  assert.equal(check(detail.replace('123456', '123457')).check.status, 'unknown');
+  assert.equal(check(detail.replace('/talentcommunity', 'https://elsewhere.test/talentcommunity')).check.status, 'unknown');
+  assert.equal(check(detail.replace('class="dialogApplyBtn"', 'aria-disabled="true" class="dialogApplyBtn"')).check.status, 'unknown');
+});
+
 test('Joppy accepts only public job URLs, groups employers and keeps private posting fields out of cards', () => {
   const id = randomUUID();
   const portal = 'https://www.joppy.me/es/companies/';

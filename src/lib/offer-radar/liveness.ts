@@ -8,7 +8,7 @@ import { detailEndpoint, type PostingDetail } from './detail-api';
 import { adpDetail, adpOrganization, avatureDetail, zohoDetail } from './career-feeds';
 import { infoJobsDetail, infoJobsId } from './infojobs';
 import { paced } from './net';
-import { asDate, clean, join, record, type Fields } from './posting';
+import { asDate, clean, join, namedMonthDate, record, type Fields } from './posting';
 import type { LiveCheck, LiveReason, LiveStatus } from './types';
 
 export type Inspection = { check: LiveCheck; detail?: PostingDetail };
@@ -134,6 +134,21 @@ export function inspectPage(page: PublicPage, requested: string, now = new Date(
     if (id && action && /[?&]lJobID=\d+(?:&|$)/i.test(action) && action.match(/[?&]lJobID=(\d+)/i)?.[1] === id) {
       return fromDetail({ title: clean($('#job-content h2').first().text()), description: htmlText($('#job-details').html() || '') }, 'apply', now);
     }
+  }
+  const requisition = target.pathname.match(/\/job\/[^/]+\/(\d{5,})\/?$/)?.[1];
+  if (requisition && $('.jobDisplayShell[itemtype$="/JobPosting"]').length === 1 && $('a.dialogApplyBtn').length) {
+    const apply = $('a.dialogApplyBtn[href]:not([disabled]):not([aria-disabled="true"])').toArray().some(node => {
+      try {
+        const href = new URL($(node).attr('href')!, target);
+        return href.origin === target.origin && href.pathname.replace(/\/$/, '') === '/talentcommunity/apply/' + requisition;
+      } catch { return false; }
+    });
+    if (!apply) return result('unknown', 'ambiguous', now);
+    return fromDetail({ title: heading, company: clean($('meta[itemprop="hiringOrganization"]').attr('content')),
+      location: clean($('#job-location .jobGeoLocation').first().text()),
+      datePosted: namedMonthDate($('#job-date').text().replace(/^[^:]*:/, '')),
+      validThrough: $('meta[itemprop="validThrough"]').attr('content'),
+      description: htmlText($('.jobDisplayShell [itemprop="description"]').first().html() || '') }, 'apply', now);
   }
   const action = $('a[href],button,input[type="submit"],[role="button"]').toArray().some(el => {
     const button = $(el);

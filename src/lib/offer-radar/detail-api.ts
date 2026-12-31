@@ -2,6 +2,7 @@ import { atsRoute } from '@/lib/offer-import/ats-route';
 import { discoveryUrl } from '@/lib/offer-import/identity';
 import { htmlText } from '@/lib/offer-import/extract';
 import { clean, join, record, rows, type Fields } from './posting';
+import { amazonJobQuery, amazonPosting } from './amazon';
 
 type Endpoint = {
   url: string;
@@ -28,6 +29,20 @@ export function detailEndpoint(url: URL): Endpoint | null {
   const { hostname, pathname, origin } = url;
   let match: RegExpMatchArray | null;
   const route = atsRoute(new URL(discoveryUrl(url.href)));
+  if (route?.key.startsWith('atoz.amazon/jobs/job/')) {
+    return {
+      url: amazonJobQuery(route.id),
+      parse: data => {
+        if (data.error) return null;
+        for (const job of rows(data.jobs)) {
+          const item = amazonPosting(job, route.id);
+          if (item) return { title: item.title, company: item.company, location: item.location, workplace: item.workplace,
+            datePosted: item.publishedAt, description: parts(job.description, job.basic_qualifications, job.preferred_qualifications) };
+        }
+        return null;
+      },
+    };
+  }
   if (route?.oracleSite && url.protocol === 'https:') {
     const { oracleSite, id } = route;
     return {

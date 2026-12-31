@@ -12,6 +12,12 @@ export function atsRoute(url: URL): PostingRoute | null {
   const gh = (region: string, board: string, id: string): PostingRoute =>
     ({ key: 'job-boards' + region + '.greenhouse.io/' + board + '/jobs/' + id, id, greenhouse: board });
   let m: RegExpMatchArray | null;
+  if (only() && (host === 'www.amazon.jobs' || host === 'amazon.jobs' || host === 'atoz.amazon')) {
+    const id = host === 'atoz.amazon'
+      ? path.match(/^\/[a-z]{2}-[a-z]{2}\/jobs\/job\/(\d{6,12})$/i)?.[1]
+      : path.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?jobs\/(\d{6,12})(?:\/[\w.%-]+)?$/i)?.[1];
+    if (id) return { key: 'atoz.amazon/jobs/job/' + id, id };
+  }
   const ghHost = host.match(/^(?:job-)?boards(\.eu)?\.greenhouse\.io$/);
   if (ghHost && only('gh_jid') && (m = path.match(/^\/([\w-]+(?:\.[\w-]+)*)\/jobs\/(\d+)$/)) &&
     (!ghIds.length || ghId === m[2])) return gh(ghHost[1] ?? '', m[1], m[2]);

@@ -3,12 +3,13 @@ import { normalizeCompanyName } from '@/lib/company-name';
 import { RadarError, type BoardInput } from './types';
 import { TECNO_RSS, tecnoFeed } from './tecnoempleo';
 import { joppyBoard } from './joppy';
+import { AMAZON_ES_FEED } from './amazon';
 
 export type Provider = 'Greenhouse' | 'Ashby' | 'Lever' | 'Personio' | 'Workable' | 'SmartRecruiters'
   | 'Recruitee' | 'Teamtailor' | 'BambooHR' | 'Trakstar' | 'Workday' | 'Manfred' | 'LaraJobs'
   | 'Paylocity' | 'Breezy' | 'ApplicantPro' | 'ClearCompany' | 'PageUp' | 'Taleez' | 'Varbi'
   | 'OracleCloud' | 'ADP-MyJobs' | 'Zoho-Recruit' | 'Keka' | 'Homerun' | 'Avature' | 'Joppy'
-  | 'Factorial' | 'Viterbit' | 'Bizneo' | 'Tecnoempleo' | 'Jobvite' | 'JazzHR' | 'JOIN' | 'SuccessFactors' | 'Pinpoint' | 'HTML';
+  | 'Factorial' | 'Viterbit' | 'Bizneo' | 'Tecnoempleo' | 'Jobvite' | 'JazzHR' | 'JOIN' | 'SuccessFactors' | 'Pinpoint' | 'Amazon Jobs' | 'HTML';
 export type Board = BoardInput & { provider: Provider; endpoint: string };
 
 /** No credentials, account IDs, URL templates or API methods are accepted from the browser. */
@@ -25,6 +26,7 @@ export function parseBoard(input: BoardInput): Board {
   const slug = parts[0];
   const board = (provider: Provider, endpoint: string): Board => ({ name, url: url.href, provider, endpoint });
   if (host === 'www.getmanfred.com' && !parts.length) return board('Manfred', origin + '/api/v2/public/offers?lang=ES');
+  if (host === 'www.amazon.jobs' && /^\/es\/search\/?$/.test(pathname)) return board('Amazon Jobs', AMAZON_ES_FEED);
   if (host === 'www.joppy.me' || host === 'joppy.me') {
     const source = joppyBoard(pathname);
     if (!source) throw new RadarError('RADAR_SOURCE');
@@ -100,6 +102,8 @@ export const STARTER_SOURCES: BoardInput[] = [
   ['Manfred', 'www.getmanfred.com'],
   ['Tecnoempleo', 'www.tecnoempleo.com'],
   ['Joppy', 'www.joppy.me/es/companies'],
+  ['Amazon España', 'www.amazon.jobs/es/search'],
+  ['Telefónica', 'jobs.telefonica.com/search/'],
   ['Factorial', 'careers.factorial.com'],
   ['Prosegur', 'careers.prosegur.com'],
   ['Cabify', 'job-boards.greenhouse.io/cabify'],

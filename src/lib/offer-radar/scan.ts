@@ -35,6 +35,7 @@ export async function readBoard(board: Board, signal: AbortSignal, read = downlo
     for (let page = 0; page < maxPages; page++) {
       const offset = pageSize * page;
       const target = provider === 'SmartRecruiters' ? `${endpoint}?limit=100&offset=${offset}&status=PUBLIC`
+        : provider === 'Amazon Jobs' ? `${endpoint}&offset=${offset}`
         : provider === 'OracleCloud' ? oracleFeed(new URL(endpoint).origin, new URL(endpoint).pathname.split('/')[5], offset)
         : provider === 'Avature' && startRow ? `${endpoint}?jobOffset=${startRow}`
         : startRow ? `${endpoint}?startrow=${startRow}` : page ? `${endpoint}?page=${page + 1}` : endpoint;
@@ -56,7 +57,7 @@ export async function readBoard(board: Board, signal: AbortSignal, read = downlo
       // Some Workday tenants only report the real total for offset zero.
       if (feed.total !== undefined) report.total = Math.max(report.total ?? 0, feed.total);
       items.push(...feed.items);
-      const apiPages = ['SmartRecruiters', 'Workday', 'ADP-MyJobs', 'OracleCloud'].includes(provider) && (report.total ?? 0) > offset + pageSize;
+      const apiPages = ['SmartRecruiters', 'Workday', 'ADP-MyJobs', 'OracleCloud', 'Amazon Jobs'].includes(provider) && (report.total ?? 0) > offset + pageSize;
       const nextRow = feed.offsets?.filter(n => n > startRow && n <= startRow + 500).sort((a, b) => a - b)[0];
       const htmlPages = (feed.provider === 'Bizneo' && feed.next && new URL(endpoint).pathname === '/jobs') || !!nextRow;
       if (nextRow) startRow = nextRow;

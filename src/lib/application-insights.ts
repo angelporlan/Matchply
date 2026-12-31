@@ -63,6 +63,8 @@ export async function applicationInsights(userId: string, days = 0): Promise<App
                when host ~ '(^|[.])infojobs[.]net$' then 'InfoJobs'
                when host ~ '(^|[.])indeed[.](com|es)$' then 'Indeed'
                when host ~ '(^|[.])tecnoempleo[.]com$' then 'Tecnoempleo'
+               when host in ('atoz.amazon', 'www.amazon.jobs', 'amazon.jobs') then 'Amazon Jobs'
+               when host = 'jobs.telefonica.com' then 'SuccessFactors'
                when host ~ '(^|[.])greenhouse[.]io$' then 'Greenhouse'
                when host ~ '(^|[.])ashbyhq[.]com$' then 'Ashby'
                when host ~ '(^|[.])lever[.]co$' then 'Lever'

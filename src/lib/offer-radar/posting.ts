@@ -28,6 +28,24 @@ export function asDate(value: unknown): string | null {
   return Number.isFinite(date.getTime()) && date.getUTCFullYear() > 1990 && date.getUTCFullYear() < 2200
     ? date.toISOString().slice(0, 10) : null;
 }
+const months = [
+  'jan january ene enero', 'feb february febrero', 'mar march marzo', 'apr april abr abril',
+  'may mayo', 'jun june junio', 'jul july julio', 'aug august ago agosto',
+  'sep sept september septiembre', 'oct october octubre', 'nov november noviembre', 'dec december dic diciembre',
+].map(names => names.split(' '));
+
+/** Match explicit English/Spanish month names without guessing the order of numeric dates. */
+export function namedMonthDate(raw: unknown) {
+  const value = clean(raw, 50).toLowerCase();
+  const first = value.match(/^(\d{1,2}) ([a-z]+)\.? (\d{4})$/);
+  const second = value.match(/^([a-z]+)\.? (\d{1,2}),? (\d{4})$/);
+  const name = first?.[2] ?? second?.[1];
+  if (!name) return asDate(raw);
+  const month = months.findIndex(group => group.includes(name)) + 1;
+  const day = first?.[1] ?? second?.[2];
+  return month && day ? asDate([first?.[3] ?? second?.[3], String(month).padStart(2, '0'), day.padStart(2, '0')].join('-')) : null;
+}
+
 export function normalizeMode(raw: unknown): Workplace | null {
   const value = clean(raw).replace(/_/g, ' ');
   if (/^(telecommute|fully remote|fully remote work|remote work|teletrabajo\/remoto)$/i.test(value)) return 'remote';
@@ -65,6 +83,7 @@ export function inferProvider(raw: string): string {
     ['myjobs.adp.com', 'ADP-MyJobs'], ['keka.com', 'Keka'], ['avature.net', 'Avature'], ['homerun.co', 'Homerun'],
     ['indeed.com', 'Indeed'], ['join.com', 'JOIN'], ['jobvite.com', 'Jobvite'], ['breezy.hr', 'Breezy'],
     ['applytojob.com', 'JazzHR'], ['joppy.me', 'Joppy'], ['welcometothejungle.com', 'Welcome to the Jungle'],
+    ['amazon.jobs', 'Amazon Jobs'], ['atoz.amazon', 'Amazon Jobs'],
     ['paylocity.com', 'Paylocity'], ['applicantpro.com', 'ApplicantPro'], ['clearcompany.com', 'ClearCompany'],
     ['varbi.com', 'Varbi'], ['taleez.com', 'Taleez'], ['pageuppeople.com', 'PageUp'], ['pinpointhq.com', 'Pinpoint'],
   ]) if (host === domain || host.endsWith('.' + domain)) return name;

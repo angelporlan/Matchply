@@ -2,7 +2,8 @@ import { load } from 'cheerio';
 import { structuredPostings } from '@/lib/offer-import/extract';
 import type { Board } from './boards';
 import { parseCareerFeed } from './career-feeds';
-import { clean, join, posting, record, rows, salaryRange, type Fields, type RawPosting } from './posting';
+import { clean, join, namedMonthDate, posting, record, rows, salaryRange, type Fields, type RawPosting } from './posting';
+import { amazonPosting } from './amazon';
 import type { RadarCard } from './types';
 import { tecnoPosting } from './tecnoempleo';
 
@@ -14,6 +15,10 @@ function jsonPosting(board: Board, root: Fields, row: Fields): RawPosting | null
   const { provider, name: company, url } = board;
   const place = record(row.location);
   switch (provider) {
+    case 'Amazon Jobs': {
+      const card = amazonPosting(row);
+      return card?.countries.includes('ES') ? card : null;
+    }
     case 'Paylocity': {
       if (row.IsInternal !== false || !/^\d+$/.test(id(row.JobId))) return null;
       const location = record(row.JobLocation);
@@ -128,6 +133,7 @@ function jsonPosting(board: Board, root: Fields, row: Fields): RawPosting | null
 
 function parseJson(board: Board, data: unknown): Feed {
   const root = record(data);
+  if (board.provider === 'Amazon Jobs' && root.error) throw new Error('RADAR_FEED_FORMAT');
   const collection = ['Manfred', 'Lever', 'Breezy'].includes(board.provider) ? data
     : board.provider === 'Paylocity' ? root.Jobs : board.provider === 'ClearCompany' ? root.results
     : board.provider === 'ApplicantPro' ? (root.success === true ? record(root.data).jobs : null)
@@ -140,7 +146,7 @@ function parseJson(board: Board, data: unknown): Feed {
     const card = raw && posting({ ...raw, provider: board.provider });
     return card ? [card] : [];
   });
-  const total = root.totalFound ?? root.total ?? record(root.meta).total ?? record(root.data).jobCount;
+  const total = board.provider === 'Amazon Jobs' ? root.hits : root.totalFound ?? root.total ?? record(root.meta).total ?? record(root.data).jobCount;
   return { provider: board.provider, items, ...(typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? { total } : {}) };
 }
 
@@ -220,7 +226,9 @@ function parseHtml(board: Board, html: string, pageNumber: number): Feed {
   });
   if (board.provider === 'SuccessFactors') $('tr.data-row').each((_, node) => {
     const link = $(node).find('a.jobTitle-link[href*="/job/"]').first();
-    add('SuccessFactors', { title: link.text(), url: link.attr('href'), location: $(node).find('.jobLocation').first().text() });
+    const location = clean($(node).find('.jobLocation').first().text());
+    add('SuccessFactors', { title: link.text(), url: link.attr('href'), location,
+      countries: [location.match(/,\s*([A-Z]{2})$/)?.[1]], publishedAt: namedMonthDate($(node).find('.jobDate').first().text()) });
   });
   if (board.provider === 'JOIN') $('a[href*="/companies/"]').each((_, node) => {
     const link = $(node);

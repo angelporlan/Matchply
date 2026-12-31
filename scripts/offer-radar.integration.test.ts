@@ -317,6 +317,10 @@ test('public job search, checks and admission are durable and private', { skip: 
       const keys = await existingOfferKeys(owner, [{ url: link }, { url: otherTenant }]);
       assert.equal(keys.get(discoveryIdentity(link)), archive.id);
       assert.equal(keys.has(discoveryIdentity(otherTenant)), false);
+      const [legacy] = await db.insert(jobOffers).values({ userId: owner, title: 'Amazon', company,
+        url: 'https://www.amazon.jobs/en/jobs/12345678/developer?utm_source=example', status: 'interested' }).returning();
+      const permalink = 'https://atoz.amazon/en-us/jobs/job/12345678';
+      assert.equal((await existingOfferKeys(owner, [{ url: permalink }])).get(discoveryIdentity(permalink)), legacy.id);
     });
 
     await t.test('a worker that loses the lease never publishes or consumes quota', async () => {
