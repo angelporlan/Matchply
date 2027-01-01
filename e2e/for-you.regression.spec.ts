@@ -46,11 +46,14 @@ for (const es of [true, false]) test('For you · opt in, rank, compare, save, ta
     await expect(page.getByText(/Añade un CV base|Add a base resume/)).toBeVisible();
     await expect(page.getByText(/Al confirmar un envío|When you confirm/)).toBeVisible();
     if (es) await evidence('para-ti-inicio');
-    const pdf = randomUUID(), due = randomUUID();
-    await client.query('insert into cv ("userId",title,content,"isBase","isPrincipal") values ($1,$2,$3,true,true)',
+    const due = randomUUID();
+    const base = await client.query('insert into cv ("userId",title,content,"isBase","isPrincipal") values ($1,$2,$3,true,true) returning id',
       [user, 'Base', '# PRIVATE_BASE\nTypeScript, React, Docker']);
-    await client.query(`insert into cv_export (id,"userId",hash,filename,"byteSize",pages)
-      values ($1,$2,'test','Frontend.pdf',456,1)`, [pdf, user]);
+    const download = await context.request.get('/api/pdf?cvId=' + base.rows[0].id + '&download=true');
+    expect(download.ok()).toBe(true);
+    const pdf = download.headers()['x-matchply-export-id'];
+    expect(pdf).toBeTruthy();
+    expect((await download.body()).subarray(0, 5).toString()).toBe('%PDF-');
     await client.query(`insert into job_offer (id,"userId",title,company,status,source,"nextFollowupDate") values
       ($1,$2,'Frontend Engineer','Estudio Solar','applied','linkedin_extension',now() - interval '1 day')`, [due, user]);
     await client.query(`insert into application_event ("userId","offerId","exportId","commandId","inputHash",kind)
@@ -64,10 +67,15 @@ for (const es of [true, false]) test('For you · opt in, rank, compare, save, ta
     await page.getByRole('combobox', { name: /Máximo de inglés|Highest acceptable/ }).selectOption('b2');
     await page.getByRole('button', { name: /Guardar filtros|Save filters/ }).click();
     await expect(page.getByText(/Filtros guardados|Filters saved/)).toBeVisible();
+    if (es) await evidence('para-ti-filtros');
+    await page.getByRole('button', { name: /Ajustar filtros|Adjust filters/ }).click();
     await page.getByRole('button', { name: /Activar Frontend|Enable Frontend/ }).click();
     await expect(page.getByRole('button', { name: /Pausar Frontend|Pause Frontend/ })).toBeVisible();
+    await expect(page.getByText(/Pendiente de inicio|Waiting to start/)).toBeVisible();
     await worker('daily');
-    await page.goto(entry);
+    // Cover the automatic update in one locale and reopening the page in the other.
+    if (!es) await page.goto(entry);
+    await expect(page.getByText(/Próxima revisión desde|Next check from/)).toBeVisible({ timeout: 30_000 });
     await page.evaluate(() => window.scrollTo(0, 0));
     const stats = page.getByRole('navigation', { name: /Resumen personal|Personal summary/ });
     const jobs = page.getByRole('article');
@@ -79,7 +87,11 @@ for (const es of [true, false]) test('For you · opt in, rank, compare, save, ta
     await expect(jobs.first().getByRole('link', { name: /original/i })).toHaveAttribute('href', 'https://jobs.example.test/' + user + '/0');
     await expect(page.locator('aside').getByText('Kubernetes', { exact: true })).toBeVisible();
     await expect(page.locator('aside').getByText('AWS', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Frontend.pdf/ })).toHaveAttribute('href', '/api/cv/exports/' + pdf);
+    const exportLink = page.getByRole('link', { name: /\.pdf/i });
+    await expect(exportLink).toHaveAttribute('href', '/api/cv/exports/' + pdf);
+    const linked = await context.request.get((await exportLink.getAttribute('href'))!);
+    expect(linked.ok()).toBe(true);
+    expect(await linked.body()).toEqual(await download.body());
     await expect(page.getByRole('link', { name: /Estudio Solar/ })).toHaveAttribute('href', '/dashboard/applications/offer/' + due);
     expect(await page.content()).not.toMatch(/PRIVATE_BASE|PRIVATE_PROFILE|Expired job|English school|Analista Java|Senior Engineer/);
     expect(await page.locator('html').evaluate(node => node.classList.contains('dark'))).toBe(!es);

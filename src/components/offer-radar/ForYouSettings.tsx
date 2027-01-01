@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition, type FormEvent } from 'react';
+import { useEffect, useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { CalendarClock, SlidersHorizontal } from 'lucide-react';
 import NavigationLink from '@/components/navigation/NavigationLink';
@@ -96,8 +96,20 @@ export function Preferences({ data }: { data: ForYouPage }) {
 
 export function DailySearches({ searches, guest }: { searches: ForYouPage['searches']; guest: boolean }) {
   const es = useLanguage().language === 'es';
+  const router = useRouter();
   const { saving, busy, edit, feedback } = useEdit();
   const total = searches.filter(row => row.enabled).length;
+  const waiting = searches.some(row => row.enabled && (row.status === 'due' || row.status === 'queued' || row.status === 'running'));
+  // Follow a just-enabled search while this page is visible. Do not poll all day or start a job on a GET.
+  useEffect(() => {
+    if (!waiting) return;
+    const deadline = Date.now() + 6 * 60_000;
+    const interval = window.setInterval(() => {
+      if (Date.now() >= deadline) window.clearInterval(interval);
+      else if (!document.hidden) router.refresh();
+    }, 15_000);
+    return () => window.clearInterval(interval);
+  }, [router, waiting]);
   return <section className={panel} id="daily-searches">
     <h2 className={title + ' flex items-center gap-2'}><CalendarClock className={icon} aria-hidden="true" />
       {es ? 'Búsquedas diarias' : 'Daily searches'}</h2>
@@ -119,8 +131,14 @@ export function DailySearches({ searches, guest }: { searches: ForYouPage['searc
             </Button>
           </div>
           {sources && <p className={muted}>{(es ? 'Se compartirán los filtros con ' : 'Filters will be shared with ') + sources}.</p>}
-          {row.enabled && <p className={muted}>{row.last ? (es ? 'Última revisión · ' : 'Last checked · ') + radarTime(row.last, es)
-            : es ? 'Primera revisión pendiente' : 'First check pending'}</p>}
+          {row.enabled && row.last && <p className={muted}>{es ? 'Última revisión · ' : 'Last checked · '}{radarTime(row.last, es)}</p>}
+          {row.enabled && <p className={row.status === 'retry' ? 'text-sm leading-6 text-warning-text' : muted}>
+            {row.status === 'running' ? es ? 'Comprobando ofertas…' : 'Checking jobs…' :
+              row.status === 'queued' ? es ? 'En cola' : 'Queued' :
+              row.status === 'due' ? es ? 'Pendiente de inicio' : 'Waiting to start' :
+              row.next && (row.status === 'retry' ? es ? 'Revisión fallida. Reintento desde ' : 'Check failed. Retrying from ' :
+                es ? 'Próxima revisión desde ' : 'Next check from ') + radarTime(row.next, es)}
+          </p>}
         </li>;
       })}
     </ul>}

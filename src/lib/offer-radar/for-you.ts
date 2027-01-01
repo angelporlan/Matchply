@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { jobOffers, radarItems, radarSearches, users } from '@/db/schema';
+import { aiJobs, jobOffers, radarItems, radarSearches, users } from '@/db/schema';
 import { versionPerformance } from '@/lib/application-insights';
 import { CEFR_LEVELS, type CefrLevel } from '@/lib/curation-constraints';
 import { requireUserFeature } from '@/lib/permissions';
@@ -9,7 +9,7 @@ import { onlyKeys } from './criteria';
 import { assessFit, fitCandidate, fitOrder, frequentGaps, type FitResult } from './fit';
 import { recentPublication } from './posting';
 import type { PublicRequirements } from './requirements';
-import { RadarError, type LiveCheck, type RadarRow } from './types';
+import { RADAR_JOB, RadarError, type LiveCheck, type RadarRow } from './types';
 
 const WINDOW_MS = 24 * 60 * 60_000;
 const LIMIT = 500;
@@ -114,10 +114,12 @@ export async function forYouPage(userId: string, view?: string, requestedPage = 
   const [{ ranked, ...data }, searches, pending] = await Promise.all([
     snapshot(userId, now),
     db.select({ id: radarSearches.id, name: radarSearches.name, enabledAt: radarSearches.enabledAt,
-      scheduled: radarSearches.nextRunAt, completed: radarSearches.lastCompletedAt,
+      scheduled: radarSearches.nextRunAt, completed: radarSearches.lastCompletedAt, attempt: aiJobs.status,
       map: sql<boolean>`${radarSearches.criteria}->>'useMap' = 'true'`,
       infoJobs: sql<boolean>`${radarSearches.criteria}->>'useInfoJobs' = 'true'`,
-    }).from(radarSearches).where(eq(radarSearches.userId, userId)).orderBy(desc(radarSearches.createdAt)).limit(30),
+    }).from(radarSearches).leftJoin(aiJobs, and(eq(aiJobs.id, radarSearches.pendingJobId),
+      eq(aiJobs.userId, userId), eq(aiJobs.kind, RADAR_JOB)))
+      .where(eq(radarSearches.userId, userId)).orderBy(desc(radarSearches.createdAt)).limit(30),
     db.select({ id: jobOffers.id, title: jobOffers.title, company: jobOffers.company, due: jobOffers.nextFollowupDate })
       .from(jobOffers).where(pendingFollowUps(userId, now)).orderBy(asc(jobOffers.nextFollowupDate), asc(jobOffers.id)).limit(3),
   ]);
@@ -140,6 +142,9 @@ export async function forYouPage(userId: string, view?: string, requestedPage = 
   });
   return { ...data, page, pages, total: results.length, filter, items,
     searches: searches.map(row => ({ id: row.id, name: row.name, enabled: !!row.enabledAt, map: row.map, infoJobs: row.infoJobs,
+      // pendingJobId points at an attempt, not the last successful run. Never expose its payload or error.
+      status: row.attempt === 'running' || row.attempt === 'queued' ? row.attempt :
+        row.attempt === 'failed' ? 'retry' : row.scheduled && row.scheduled <= now ? 'due' : null,
       next: row.scheduled?.toISOString() ?? null, last: row.completed?.toISOString() ?? null })),
     pending: pending.map(row => ({ ...row, due: row.due!.toISOString() })) };
 }

@@ -14,7 +14,7 @@ test('daily saved searches publish distinct, verified notices only with their ow
   const { and, eq, inArray, sql } = await import('drizzle-orm');
   const { aiJobs, cvs, radarItems, radarResults, radarSearches, users, jobOffers, planConfigs } = await import('@/db/schema');
   const { defaultPlanConfig } = await import('@/lib/plan-config');
-  const { forYouSummary } = await import('@/lib/offer-radar/for-you');
+  const { forYouPage, forYouSummary } = await import('@/lib/offer-radar/for-you');
   const { enqueueDueSearch, setSchedule } = await import('@/lib/offer-radar/schedule');
   const { enqueueRadar, writeRadar } = await import('@/lib/offer-radar/store');
   const { requestRadar } = await import('@/lib/offer-radar/http');
@@ -73,12 +73,15 @@ test('daily saved searches publish distinct, verified notices only with their ow
       await assert.rejects(enqueueRadar(owner, { action: 'search', requestId: randomUUID(), criteria: {}, scheduleId: id }), /RADAR_INVALID/);
       await Promise.all([setSchedule(owner, enable), setSchedule(owner, enable)]);
       assert.ok((await state()).enabledAt);
+      assert.equal((await forYouPage(owner)).searches[0].status, 'due');
     });
 
     await t.test('concurrent ticks enqueue once and an overlap never announces old, saved, reposted or uncertain items', async () => {
       const queued = (await Promise.all([enqueueDueSearch(), enqueueDueSearch(), enqueueDueSearch()])).filter(Boolean);
       assert.equal(queued.length, 1);
+      assert.equal((await forYouPage(owner)).searches[0].status, 'queued');
       const job = await claim(queued[0]);
+      assert.equal((await forYouPage(owner)).searches[0].status, 'running');
       const items = ['old', 'fresh', 'saved', 'gone', 'unknown'].map(name => card(name))
         .concat(card('second', 'Frontend copy'), card('third', 'Frontend copy'), card('old-copy', 'Frontend old'));
       await processRadar(job, signal, { scan: scan(items), inspect });
@@ -112,6 +115,66 @@ test('daily saved searches publish distinct, verified notices only with their ow
       assert.deepEqual(await notices(), ['Frontend fresh', 'Frontend later', 'Frontend unknown']);
       assert.equal((await state()).lastJobId, next.id);
       assert.equal((await forYouSummary(owner)).newCompatible, 2);
+    });
+
+    await t.test('all link checks timing out preserve the previous results and schedule a retry', async () => {
+      const before = await state();
+      await due();
+      const job = await claim();
+      const run = processRadar(job, signal, { scan: scan([card('retry')]), inspect: async () => ({
+        check: { status: 'unknown', reason: 'timeout', checkedAt: new Date().toISOString() },
+      }) });
+      await assert.rejects(run, /RADAR_UNAVAILABLE/);
+      await failAiJob(job, new Error('test timeout'));
+      const current = await state();
+      assert.equal(current.lastJobId, before.lastJobId);
+      assert.deepEqual(current.lastCompletedAt, before.lastCompletedAt);
+      assert.ok(current.nextRunAt && current.nextRunAt.getTime() > Date.now());
+      const { searches } = await forYouPage(owner);
+      assert.equal(searches[0].status, 'retry');
+      assert.doesNotMatch(JSON.stringify(searches), /test timeout|requestId|pendingJobId/);
+      assert.equal(await enqueueDueSearch(), null);
+      assert.equal((await forYouSummary(owner)).newCompatible, 2);
+      assert.equal((await db.select({ id: radarResults.itemId }).from(radarResults).where(eq(radarResults.seriesId, job.id))).length, 0);
+    });
+
+    await t.test('an expired attempt cannot publish after another worker has reclaimed the same scheduled job', async () => {
+      const before = await state();
+      await due();
+      const lost = await claim();
+      await due();
+      assert.equal(await enqueueDueSearch(), null, 'a due tick must not compete with the queue lease');
+      await db.update(aiJobs).set({ leaseUntil: new Date(0) }).where(eq(aiJobs.id, lost.id));
+      const recovered = await claim(lost.id);
+      assert.equal(recovered.attempt, lost.attempt + 1);
+      const inputs = { scan: scan([card('retry')]), inspect };
+      await assert.rejects(processRadar(lost, signal, inputs), /RADAR_LEASE_LOST/);
+      assert.equal((await state()).lastJobId, before.lastJobId);
+      await failAiJob(lost, new Error('obsolete attempt'));
+      await processRadar(recovered, signal, inputs);
+      assert.equal((await state()).lastJobId, recovered.id);
+      assert.equal((await forYouPage(owner)).searches[0].status, null);
+      assert.equal((await forYouSummary(owner)).newCompatible, 1);
+      assert.equal((await notices()).filter(name => name === 'Frontend retry').length, 1);
+    });
+
+    await t.test('overlapping saved searches share an announcement and preserve independent cursors', async () => {
+      const second = randomUUID();
+      const first = await state();
+      await pin(second);
+      await setSchedule(owner, { ...enable, id: second });
+      const secondJob = await claim();
+      await processRadar(secondJob, signal, { scan: scan([card('shared')]), inspect });
+      assert.equal((await state()).lastJobId, first.lastJobId);
+      assert.equal((await forYouSummary(owner)).newCompatible, 2);
+      await due();
+      await processRadar(await claim(), signal, { scan: scan([card('shared'), card('retry')]), inspect });
+      const page = await forYouPage(owner, 'new');
+      assert.deepEqual(page.items.map(row => row.title), ['Frontend shared']);
+      assert.equal((await notices()).filter(name => name === 'Frontend shared').length, 1);
+      assert.equal(page.searches.find(row => row.id === second)?.enabled, true);
+      await setSchedule(owner, { ...enable, id: second, enabled: false });
+      assert.equal((await forYouSummary(owner)).newCompatible, 0);
     });
 
     await t.test('a pause during a scan invalidates publication with no orphan results', async () => {
