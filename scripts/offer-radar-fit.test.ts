@@ -61,8 +61,29 @@ test('English limits apply only to required English, never the advert language o
   assert.deepEqual(assessFit(candidate('SQL', { curationCriteria: 'Descarta inglés B2 obligatorio' }), job('English B2')).excluded, ['english']);
 });
 
+test('requirements survive adjacent preferences in either order and shared language levels', () => {
+  for (const sentence of [
+    'Fluent in English is a must, German a nice-to-have.', 'Inglés: nivel C1 imprescindible y alemán opcional',
+    'English and Spanish fluent', 'Inglés y español nivel C1', 'English, written and spoken, C1',
+    'English C1 required and Python is a plus', 'Se valorará francés, inglés C1 obligatorio',
+    'A plus: Java, but English C1 is a must.', 'Inglés hablado y escrito C1', 'Fluent in English, native in Spanish',
+  ]) assert.equal(job(sentence).requirements.english, 'c1', sentence);
+  for (const sentence of ['Fluent German and English B2', 'English B2 and Spanish C1',
+    'Se valorará inglés C1, francés B2 obligatorio', 'English or Spanish fluent', 'English B2 and optionally German C2',
+    'Nice-to-haves:\nEnglish C1\nGo', 'Requisitos\n- Docker\nDeseable:\n- Inglés C1\n- Java',
+    'Requisitos valorables\nPython\nInglés nativo', 'English B2, C1 preferred', 'Nice to have: Python and 4 years of experience',
+    'Deseable: Java, inglés C1 y Docker', 'Valorable conocimiento de Go y experiencia de 5 años']) {
+    assert.deepEqual(fit(sentence).excluded, [], sentence);
+  }
+  assert.deepEqual(fit('Go is a plus, Python is required.').excluded, ['stack']);
+  assert.deepEqual(fit('Experiencia de 5+ años en Java y Spring Boot, JavaScript opcional').excluded, ['experience', 'stack']);
+  assert.deepEqual(fit('Requisitos deseables:\nJava\nRequisitos mínimos:\nCOBOL').excluded, ['stack']);
+  assert.deepEqual(job('Java is a bonus, Python is mandatory').requirements.primary, ['Python']);
+  assert.deepEqual(job('El candidato debe dominar Python').requirements.primary, ['Python']);
+});
+
 test('dominant stacks differ from incidental mentions, alternatives and similar words', () => {
-  for (const title of ['Java / Spring Boot', 'Backend Engineer Go', 'Golang developer', 'Senior ASP.NET', 'COBOL', 'Python']) {
+  for (const title of ['Java / Spring Boot', 'Programador/a Java/Spring Boot (H/M)', 'Backend Engineer Go', 'Golang developer', 'Senior ASP.NET', 'COBOL', 'Python']) {
     assert.deepEqual(fit('', title).excluded, ['stack'], title);
   }
   for (const clause of ['Imprescindible Spring Boot', 'Python es obligatorio', 'You must have Go experience', 'Se requiere Python como lenguaje principal',
@@ -94,6 +115,25 @@ test('only explicit minimum experience counts, zero is different from unknown', 
     const result = assessFit(candidate('', { experienceYears: years }), job('1 año de experiencia'));
     assert.deepEqual(result.excluded, years === 0 ? ['experience'] : []);
   }
+});
+
+test('company history, upper bounds and perks are not minimum candidate experience', () => {
+  const examples = [
+    ['We are looking for a candidate with 5+ years of experience.', 5],
+    ['We have an opening for someone with at least 4 years of engineering experience.', 4],
+    ['Con más de 20 años de experiencia, buscamos una persona con mínimo 2 años como desarrollador.', 2],
+    ['Empresa con 30 años en el mercado busca perfil con 4 años de experiencia.', 4],
+    ['An international company with 25 years of experience.', null],
+    ['Our team has 15 years of experience in the industry.', null],
+    ['We have been developing software for over 25 years.', null],
+    ['5+ years with Python', 5],
+    ['2 years in Python required', 2],
+    ['No more than 5 years of professional experience.', null],
+    ['Máximo de 5 años de experiencia.', null],
+    ['Up to 5 years of experience, minimum 2 years of experience.', 2],
+    ['3+ years of experience, plus an extra holiday after 5 years.', 3],
+  ] as const;
+  for (const [sentence, expected] of examples) assert.equal(job(sentence).requirements.minYears, expected, sentence);
 });
 
 test('coverage and exact city bonus keep non-favorites, missing evidence gives no percentage or gaps', () => {
