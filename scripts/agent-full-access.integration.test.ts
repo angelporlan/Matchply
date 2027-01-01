@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -187,9 +188,15 @@ test('Agent API exports owned PDFs, guards CV deletion and records application c
     const retained = await request(downloadExport, 'GET', downloadPath, exportId, readToken);
     assert.deepEqual(Buffer.from(await retained.arrayBuffer()), buffer);
 
-    const audited = await db.select({ action: auditLogs.action }).from(auditLogs).where(eq(auditLogs.userId, owner));
-    for (const action of ['agent_cv_exported', 'agent_cv_deleted', 'agent_application_command']) {
-      assert.ok(audited.some(entry => entry.action === action), action);
+    // Audit inserts run in the background and can commit on a different pool connection.
+    const expected = ['agent_cv_exported', 'agent_cv_deleted', 'agent_application_command'];
+    const deadline = Date.now() + 3000;
+    for (;;) {
+      const audited = await db.select({ action: auditLogs.action }).from(auditLogs).where(eq(auditLogs.userId, owner));
+      const missing = expected.filter(action => !audited.some(entry => entry.action === action));
+      if (!missing.length) break;
+      if (Date.now() >= deadline) assert.fail('Missing audit events: ' + missing.join(', '));
+      await delay(25);
     }
   } finally {
     await db.delete(auditLogs).where(inArray(auditLogs.userId, [owner, other]));
