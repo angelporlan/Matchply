@@ -12,7 +12,7 @@ import { radarBaseText } from './base';
 import { RadarError, type RadarPreview } from './types';
 import { workAuthorizationQuotes } from './work-authorization';
 
-/** Only liveness, public dates and recognized public skills persist. Never send the employer a CV. */
+/** Only liveness, dates, recognized public skills and structured job requirements persist. Never send the employer a CV. */
 export async function previewResult(userId: string, input: unknown, signal: AbortSignal, inspect = inspectOffer): Promise<RadarPreview> {
   onlyKeys(input, ['id', 'action']);
   const id = parseId(input.id);

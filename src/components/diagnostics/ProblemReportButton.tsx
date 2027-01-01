@@ -59,7 +59,9 @@ export default function ProblemReportButton() {
   };
   const title = en ? 'Did something go wrong?' : '¿Algo falló?';
   return <>
-    <Button ref={trigger} variant="secondary" className="fixed right-4 z-40 bg-surface shadow-sm" style={{ bottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+    <Button ref={trigger} variant="secondary"
+      className={path === '/dashboard/for-you' ? 'mb-5 ml-auto mr-4 !flex w-fit' : 'fixed right-4 z-40 bg-surface shadow-sm'}
+      style={{ bottom: 'max(1rem, env(safe-area-inset-bottom))' }}
       onClick={() => {
         if (!context || sent || (!comment.trim() && !pending.current)) { setContext(problemReportContext(path)); setComment(''); setSent(null); pending.current = null; }
         setError(''); setOpen(true);

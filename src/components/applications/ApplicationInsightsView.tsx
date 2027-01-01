@@ -6,14 +6,8 @@ import type { ApplicationInsights, Outcomes } from '@/lib/application-insights';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import NavigationLink from '@/components/navigation/NavigationLink';
 import { ButtonLink } from '@/components/ui/Button';
+import { sources } from './outcome-sources';
 
-const sources: Record<string, [string, string]> = {
-  unrated: ['Sin evaluación vigente', 'No current score'],
-  direct: ['Buscador directo', 'Direct search'], file: ['Enlaces importados', 'Imported links'],
-  map: ['career-ops Map', 'career-ops Map'], discovery: ['Candidaturas para ti', 'Jobs for you'],
-  extension: ['Extensión de LinkedIn', 'LinkedIn extension'], agent: ['Agente o MCP', 'Agent or MCP'],
-  manual: ['Registro manual', 'Manual entry'], other: ['Otros', 'Other'], no_link: ['Sin enlace', 'No link'],
-};
 const metrics = {
   saved: ['Guardadas', 'Saved'], sent: ['Enviadas', 'Sent'], advanced: ['Entrevista u oferta', 'Interview or offer'],
   offers: ['Ofertas recibidas', 'Offers received'], rejected: ['Rechazos tras enviar', 'Rejected after sending'],

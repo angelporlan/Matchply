@@ -42,6 +42,19 @@ export function postingDate(raw: unknown): Date | null {
 export function asDate(raw: unknown): string | null {
   return postingDate(raw)?.toISOString().slice(0, 10) ?? null;
 }
+/** A calendar day or a local time with no zone cannot prove "published in the last 24h". */
+export function publicationTime(raw: unknown) {
+  if (typeof raw !== 'number' && (typeof raw !== 'string' ||
+    !/\d{2}:\d{2}.*(?:Z|GMT|[+-]\d{2}:?\d{2})$/i.test(raw))) return null;
+  return postingDate(raw)?.toISOString() ?? null;
+}
+
+export function recentPublication(instant: string | null | undefined, now: Date) {
+  if (!instant) return false;
+  const age = now.getTime() - Date.parse(instant);
+  return age >= 0 && age < 86_400_000;
+}
+
 export function closingDates(raw: unknown) {
   const end = postingDate(raw);
   if (!end) return null;
@@ -152,8 +165,11 @@ export function posting(raw: RawPosting): RadarCard | null {
   const countries = Array.from(new Set((raw.countries ?? []).map(country => clean(country).toUpperCase())
     .filter(code => /^[A-Z]{2}$/.test(code)))).slice(0, 30);
   const workplace = clean(raw.workplace) ? normalizeMode(raw.workplace) : inferredWorkplace(title, location);
+  const publishedTime = publicationTime(raw.publishedAt);
   return { title, company, url: url.href, location: location || null, countries, workplace,
-    contract: normalizeContract(raw.contract), publishedAt: asDate(raw.publishedAt), ...(closingDates(raw.closingDate) ?? { closingDate: null }),
+    contract: normalizeContract(raw.contract), publishedAt: asDate(raw.publishedAt),
+    ...(publishedTime && { publishedTime }),
+    ...(closingDates(raw.closingDate) ?? { closingDate: null }),
     salary: clean(raw.salary, 180) || null, annualMaxEur: raw.annualMaxEur ?? null,
     provider: raw.provider || inferProvider(url.href), source: raw.source ?? 'direct' };
 }

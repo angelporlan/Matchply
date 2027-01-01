@@ -8,7 +8,8 @@ import { offerPlatform, usableOfferDescription } from '@/lib/offer-import/types'
 import { consumeUsageItem, getUsageAllowance, releaseUsage, reserveUsage } from '@/lib/usage';
 import { listingKey, signature } from './filter';
 import { respectDeadline, type Inspection } from './liveness';
-import { asDate, closingDates } from './posting';
+import { asDate, closingDates, publicationTime } from './posting';
+import { publicRequirements } from './requirements';
 import { publicSkills } from './skills';
 import { RADAR_JOB, RadarError, type RadarCard, type RadarPayload, type StoredProgress } from './types';
 
@@ -66,6 +67,7 @@ export async function publishResults(tx: Tx, job: AiJob, cards: RadarCard[], res
       // List feeds often omit dates visible only on the employer's detail page.
       set: { card: sql`excluded.card || jsonb_build_object(
           'publishedAt', coalesce(excluded.card->>'publishedAt', ${radarItems.card}->>'publishedAt'),
+          'publishedTime', coalesce(excluded.card->>'publishedTime', ${radarItems.card}->>'publishedTime'),
           'closingDate', least(excluded.card->>'closingDate', ${radarItems.card}->>'closingDate'),
           'closingAt', least(excluded.card->>'closingAt', ${radarItems.card}->>'closingAt'))`,
         signature: sql`excluded.signature`, lastSeenAt: new Date(), offerId: sql`excluded."offerId"` },
@@ -86,17 +88,20 @@ export async function publishResults(tx: Tx, job: AiJob, cards: RadarCard[], res
 export function verifiedDates({ check, detail }: Inspection) {
   if (check.status !== 'active' || !detail) return {};
   const publishedAt = asDate(detail.datePosted);
-  return { ...(publishedAt && { publishedAt }), ...closingDates(detail.validThrough) };
+  const publishedTime = publicationTime(detail.datePosted);
+  return { ...(publishedAt && { publishedAt }), ...(publishedTime && { publishedTime }), ...closingDates(detail.validThrough) };
 }
 
 /** All items belong to the same user. Stale results never replace a newer check. */
 export async function publishItemChecks(tx: Pick<Tx, 'execute'>, userId: string, rows: InspectedItem[]) {
   if (!rows.length) return new Set<string>();
-  const checks = rows.map(({ id, inspection }) => ({ id, ...inspection.check, dates: verifiedDates(inspection), skills: publicSkills(inspection) }));
+  const checks = rows.map(({ id, inspection }) => ({ id, ...inspection.check, dates: verifiedDates(inspection),
+    skills: publicSkills(inspection), requirements: publicRequirements(inspection) }));
   const updated = await tx.execute(sql`
     update radar_item as r set "checkStatus" = c.status, "checkedAt" = c."checkedAt", "checkReason" = c.reason,
-      card = r.card || c.dates, "publicSkills" = c.skills
-    from jsonb_to_recordset(${JSON.stringify(checks)}::jsonb) as c(id uuid, status text, reason text, "checkedAt" timestamp, dates jsonb, skills text[])
+      card = r.card || c.dates, "publicSkills" = c.skills, requirements = c.requirements,
+      "firstActiveAt" = coalesce(r."firstActiveAt", case when c.status = 'active' then c."checkedAt" end)
+    from jsonb_to_recordset(${JSON.stringify(checks)}::jsonb) as c(id uuid, status text, reason text, "checkedAt" timestamp, dates jsonb, skills text[], requirements jsonb)
     where r.id = c.id and r."userId" = ${userId}::uuid and (r."checkedAt" is null or r."checkedAt" <= c."checkedAt")
       and (r."checkStatus" <> 'expired' or c.status = 'expired'
         or (c.status = 'active' and c."checkedAt" > r."checkedAt"))

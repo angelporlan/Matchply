@@ -52,6 +52,7 @@ export type RadarCard = {
   workplace: Workplace | null;
   contract: Contract | null;
   publishedAt: string | null;
+  publishedTime?: string | null;
   closingDate: string | null;
   /** Exclusive UTC cutoff. Older cards may only contain a calendar date. */
   closingAt?: string | null;

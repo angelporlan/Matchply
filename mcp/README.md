@@ -18,6 +18,7 @@ MATCHPLY_API_TOKEN=... node mcp/dist/index.js
 
 ### Currículums y seguimiento
 
+- `matchply_for_you` acepta `{}` y resume [Para ti](../docs/para-ti.md). Requiere `applications:read`, `cv:read` y `profile:read`. Devuelve recuentos, hasta tres competencias por revisar y hasta cinco combinaciones de versión y canal. Un recuento nulo indica que falta evidencia. La consulta es de solo lectura y no pone búsquedas en cola.
 - `matchply_export_cv_pdf` usa `cv:read`. Devuelve el identificador de exportación, el tamaño, el recuento de páginas y los saltos. Con `{"id":"<cv-id>","savePath":"~/Downloads/CV.pdf"}` guarda el PDF en el equipo que ejecuta MCP. La carpeta debe existir y el archivo se crea de forma exclusiva.
 - `matchply_create_cv` y `matchply_update_cv` aceptan `includeLayout: true` para incluir la paginación en la respuesta.
 - `matchply_delete_cv` usa `cv:write`. El borrado protege el CV base y los CVs que se están generando.
