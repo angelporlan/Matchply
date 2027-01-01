@@ -5,6 +5,15 @@ import { currentMatchScore } from '@/lib/job-offer-queries';
 import { requireUserFeature } from '@/lib/permissions';
 import { RadarError } from '@/lib/offer-radar/types';
 
+// Keep both reports on the same acquisition channels. Queries project source and method first.
+const sourceChannel = sql`case when source = 'offer_radar' and method = 'map' then 'map'
+  when source = 'offer_radar' and method = 'file' then 'file'
+  when source = 'offer_radar' then 'direct'
+  when source = 'openai_web_search' then 'discovery'
+  when source = 'linkedin_extension' then 'extension'
+  when source = 'agent_api' then 'agent'
+  when source is null or source = 'manual' then 'manual' else 'other' end`;
+
 export type Outcomes = {
   source: string;
   saved: number;
@@ -51,13 +60,7 @@ export async function applicationInsights(userId: string, days = 0): Promise<App
         group by a."offerId"
       ), flags as (
         select
-          case when source = 'offer_radar' and method = 'map' then 'map'
-               when source = 'offer_radar' and method = 'file' then 'file'
-               when source = 'offer_radar' then 'direct'
-               when source = 'openai_web_search' then 'discovery'
-               when source = 'linkedin_extension' then 'extension'
-               when source = 'agent_api' then 'agent'
-               when source is null or source = 'manual' then 'manual' else 'other' end as channel,
+          ${sourceChannel} as channel,
           case when source = 'offer_radar' and provider ~ '^[A-Za-z][A-Za-z0-9 ._-]{0,40}$' and provider <> 'Web' then provider
                when host ~ '(^|[.])linkedin[.]com$' then 'LinkedIn'
                when host ~ '(^|[.])infojobs[.]net$' then 'InfoJobs'
@@ -123,4 +126,38 @@ export async function applicationInsights(userId: string, days = 0): Promise<App
   const sequence = ['70–100', '40–69', '0–39', 'unrated'];
   const bands = group('band').sort((a, b) => sequence.indexOf(a.source) - sequence.indexOf(b.source));
   return { days, total: group('total')[0], channels: group('channel'), portals: group('portal'), bands, gaps: gaps.rows as RequirementGap[] };
+}
+
+export type VersionPerformance = {
+  exportId: string; filename: string; channel: string; sent: number; responses: number; advanced: number;
+};
+
+/** First confirmed send per application. Later edits, resends and previous phases cannot inflate attribution. */
+export async function versionPerformance(userId: string) {
+  const result = await db.execute(sql`
+    with first_send as (
+      select distinct on (e."offerId") e."offerId", e."exportId", e."createdAt" as sent_at,
+        j.source, j."sourceMetadata"->>'method' as method
+      from application_event e
+      join job_offer j on j.id = e."offerId" and j."userId" = e."userId"
+      where e."userId" = ${userId}::uuid and e.kind = 'sent'
+      order by e."offerId", e."createdAt", e.id
+    ), outcomes as (
+      select s."offerId", v.id as version, v.filename, s.sent_at,
+        case when source is null then 'unknown' else ${sourceChannel} end as channel,
+        bool_or(a.kind = 'response') as answered,
+        bool_or(a.payload->>'to' in ('interview', 'offer')
+          and a.payload->>'from' is distinct from a.payload->>'to') as advanced
+      from first_send s
+      join cv_export v on v.id = s."exportId" and v."userId" = ${userId}::uuid
+      left join application_event a on a."userId" = ${userId}::uuid and a."offerId" = s."offerId"
+        and a."createdAt" > s.sent_at and a.kind in ('response', 'status_changed')
+      group by s."offerId", v.id, s.sent_at, s.source, s.method
+    )
+    select version as "exportId", filename, channel, count(*)::int as sent,
+      count(*) filter (where answered)::int as responses, count(*) filter (where advanced)::int as advanced
+    from outcomes group by version, filename, channel
+    order by sent desc, max(sent_at) desc, version, channel limit 5
+  `);
+  return result.rows as VersionPerformance[];
 }

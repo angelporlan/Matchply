@@ -12,8 +12,9 @@ test('daily saved searches publish distinct, verified notices only with their ow
   process.env.DATABASE_URL = target;
   const { db, pool } = await import('@/db');
   const { and, eq, inArray, sql } = await import('drizzle-orm');
-  const { aiJobs, radarItems, radarResults, radarSearches, users, jobOffers, planConfigs } = await import('@/db/schema');
+  const { aiJobs, cvs, radarItems, radarResults, radarSearches, users, jobOffers, planConfigs } = await import('@/db/schema');
   const { defaultPlanConfig } = await import('@/lib/plan-config');
+  const { forYouSummary } = await import('@/lib/offer-radar/for-you');
   const { enqueueDueSearch, setSchedule } = await import('@/lib/offer-radar/schedule');
   const { enqueueRadar, writeRadar } = await import('@/lib/offer-radar/store');
   const { requestRadar } = await import('@/lib/offer-radar/http');
@@ -54,6 +55,7 @@ test('daily saved searches publish distinct, verified notices only with their ow
     .where(and(eq(radarItems.userId, owner), eq(radarResults.announced, true)))).map(row => row.title).sort();
   const signal = new AbortController().signal;
   try {
+    await db.insert(cvs).values({ userId: owner, title: 'Base', isBase: true, isPrincipal: true, content: 'TypeScript Docker' });
     await pin(id);
     assert.equal(await enqueueDueSearch(), null);
     const manual = await enqueueRadar(owner, { action: 'search', requestId: randomUUID(), criteria: { role: 'frontend' } });
@@ -82,6 +84,7 @@ test('daily saved searches publish distinct, verified notices only with their ow
       await processRadar(job, signal, { scan: scan(items), inspect });
       assert.deepEqual(await notices(), ['Frontend fresh']);
       assert.equal((await state()).lastJobId, job.id);
+      assert.equal((await forYouSummary(owner)).newCompatible, 1);
       assert.equal((await state()).pendingJobId, null);
       assert.equal(await enqueueDueSearch(), null);
       await assert.rejects(processRadar(job, signal, { scan: scan(items), inspect }), /RADAR_CONFLICT/);
@@ -108,6 +111,7 @@ test('daily saved searches publish distinct, verified notices only with their ow
       await processRadar(next, signal, { scan: scan([card('fresh'), card('unknown'), card('later')]), inspect: () => inspect('now-open') });
       assert.deepEqual(await notices(), ['Frontend fresh', 'Frontend later', 'Frontend unknown']);
       assert.equal((await state()).lastJobId, next.id);
+      assert.equal((await forYouSummary(owner)).newCompatible, 2);
     });
 
     await t.test('a pause during a scan invalidates publication with no orphan results', async () => {
