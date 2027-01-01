@@ -25,10 +25,10 @@ export function stacksFor(labels: ReadonlySet<string>) {
   return (Object.keys(families) as Stack[]).filter(stack => families[stack].some(term => labels.has(term)));
 }
 
-const optional = /\b(?:nice[ -]to[ -]haves?|bonus|good to have|a plus|preferred|preferably|desirable|optional(?:ly)?|not (?:strictly )?(?:required|necessary|essential|a must)|no (?:es |se )?(?:necesita|obligatori[oa]|imprescindible|necesari[oa]|requerid[oa]|un requisito|requiere|exige)|deseables?|opcional(?:es)?|valorables?|se valora(?:ra)?n?|preferible(?:mente)?|un plus|sin experiencia)\b/;
+const optional = /\b(?:nice[ -]to[ -]haves?|bonus|good to have|a plus|preferred|preferably|ideally|idealmente|desirable|optional(?:ly)?|not (?:strictly )?(?:required|require|necessary|essential|a must|a requirement)|no (?:es |se )?(?:necesita|obligatori[oa]|imprescindible|necesari[oa]|requerid[oa]|un requisito|requiere|exige)|deseables?|opcional(?:es)?|valorables?|se valora(?:ra)?n?|preferible(?:mente)?|un plus|sin experiencia)\b/;
 const optionalHeading = /^(?:nice[ -]to[ -]haves?|preferred (?:qualifications|skills)|bonus(?: points)?|desirable|optional|(?:requisitos )?(?:deseables?|valorables?|opcional(?:es)?)|valoramos|se valorara|un plus)\s*[:?]?\s*$/;
 const requiredHeading = /^(?:minimum qualifications|required qualifications|requirements|qualifications|must[ -]haves?|requisitos(?: minimos| obligatorios)?|imprescindible|que (?:buscamos|pedimos|necesitas))\b/;
-const mandatory = /\b(?:mandatory|required|must(?:[ -]have)?|essential|primary|main (?:language|stack)|obligatori[oa]|imprescindible|indispensable|principal|requerid[oa]|requerimos|se requiere|requisito|debes? (?:tener|dominar|conocer|saber))\b/;
+const mandatory = /\b(?:mandatory|require[ds]?|must(?:[ -]have)?|essential|primary|main (?:language|stack)|obligatori[oa]|imprescindible|indispensable|principal|requerid[oa]|requerimos|requiere|exige|es necesari[oa]|requisito|debes? (?:tener|dominar|conocer|saber))\b/;
 const alternatives = /\b(?:or|o|either|uno de|one of|such as|por ejemplo|e\.g|como(?! (?:lenguaje|tecnologia|stack) principal)|alternativ[ea]s?)\b/;
 const experience = /\b(?:experience|experiencia|desarrollo|trabajando|desarrollando|programando|working|building|developing|programming|professional|hands.on|trayectoria)\b/;
 const yearPattern = /(?<![\d.,])(\d{1,2})\s*\+?(?:\s*(?:-|–|—|to|a|y|and)\s*\d{1,2}\+?)?\s*(?:anos?|years?|yrs?)\b/g;
@@ -42,7 +42,7 @@ function clauses(text: string) {
   const sentences = text.split(/[\n;•]+|(?<=[.!?])\s+|\s+-\s+(?=[A-ZÁÉÍÓÚ])/i);
   return sentences.flatMap(raw => {
     if (!optional.test(normalize(raw))) return [raw];
-    const split = raw.split(/,\s+|\s+(?:and|but|y|pero)\s+/i);
+    const split = raw.split(/,\s+|\s+(?:and|but|y|pero|\/)\s+/i);
     if (split.length < 2) return [raw];
     // “English C1, preferred” and “Python, Java or Go optional” remain optional lists.
     const parts = split.map(normalize);
@@ -56,6 +56,8 @@ function clauses(text: string) {
 function languageRequirements(line: string) {
   const text = line.replace(/\b(?:react|cloud|mobile)[ -]native\b/g, '')
     .replace(/\b(?:written and spoken|spoken and written|hablado y escrito|escrito y hablado)\b/g, '')
+    // Distinguish “written English C1” from “CV must be written in English”.
+    .replace(/\b(?:written(?!\s+in\b)|escrit[oa]s?(?!\s+en\b))\b/g, '')
     // A shared level belongs to both languages in “English and Spanish C1”.
     .replace(/\b([a-z]+)\s+(?:and|y|e|&)\s+([a-z]+)\b/g, (pair, first, second) =>
       normalizeLanguage(first) && normalizeLanguage(second) && [first, second].some(word => normalizeLanguage(word) === 'en')
@@ -81,7 +83,7 @@ function minimumYears(line: string, required: boolean) {
     if (/\b(?:after|up to|at most|no more than|maximum(?: of)?|hasta|maximo(?: de)?|antiguedad|desde hace)\s*$/.test(before)) continue;
     if (/\b(?:company with|(?:our team|our company) has|we (?:have|are)|llevamos|empresa con|nuestra empresa tiene|fundada hace)\s*(?:(?:over|more than|mas de|casi|nearly)\s*)?$/.test(before)) continue;
     if (/\bwe have been [^,]*\bfor (?:over |more than )?$/.test(before)) continue;
-    if (/^con (?:mas de )?\d+ anos? de experiencia[^,]*,\s*(?:buscamos|somos)/.test(line) && !before.includes(',')) continue;
+    if (!before.includes(',') && /^(?:con |with )?(?:mas de |over |more than )?\d+\+? (?:anos? de experiencia|years? of experience)[^,]*,\s*(?:buscamos|somos|we are|we seek)\b/.test(line)) continue;
     if (!experience.test(before + ' ' + after) && !/^\s+(?:as|como)\s+/.test(after) &&
       !/\b(?:at least|minimum of|minimo(?: de)?|al menos|more than|mas de)\s*$/.test(before) &&
       !(/^\s+(?:in|with|en|con)\s+/.test(after) && (mandatory.test(line) || stackIn(after).length)) &&

@@ -82,6 +82,28 @@ test('requirements survive adjacent preferences in either order and shared langu
   assert.deepEqual(job('El candidato debe dominar Python').requirements.primary, ['Python']);
 });
 
+test('written proficiency is a language requirement, the language of a document is not', () => {
+  for (const text of ['Good written English (C1)', 'English C1 (written and verbal)', 'Fluent verbal and written English',
+    'Inglés escrito C1', 'Nivel de inglés C1 a nivel oral y escrito', 'Inglés escrito fluido']) {
+    assert.equal(job(text).requirements.english, 'c1', text);
+  }
+  for (const text of ['This job posting is written in English', 'CV must be written in English',
+    'Anuncio escrito en inglés', 'Inglés escrito C1 deseable', 'Written English C1 is a plus']) {
+    assert.equal(job(text).requirements.englishRequired, false, text);
+  }
+});
+
+test('mandatory stacks survive an adjacent preference but negation is respected', () => {
+  for (const text of ['El puesto requiere Python', 'Esta vacante exige Python', 'Es necesario dominar Python',
+    'This role requires Python', 'We require Python', 'Python is a must, ideally Go', 'Python required / Java nice to have']) {
+    assert.deepEqual(job(text).requirements.primary, ['Python'], text);
+  }
+  for (const text of ['This role does not require Python', 'Python is not a requirement', 'We do not require Java',
+    'El puesto no exige Python', 'No es necesario saber Python', 'Idealmente Python', 'Ideally, you have Python experience']) {
+    assert.deepEqual(job(text).requirements.primary, [], text);
+  }
+});
+
 test('dominant stacks differ from incidental mentions, alternatives and similar words', () => {
   for (const title of ['Java / Spring Boot', 'Programador/a Java/Spring Boot (H/M)', 'Backend Engineer Go', 'Golang developer', 'Senior ASP.NET', 'COBOL', 'Python']) {
     assert.deepEqual(fit('', title).excluded, ['stack'], title);
@@ -125,6 +147,8 @@ test('company history, upper bounds and perks are not minimum candidate experien
     ['Empresa con 30 años en el mercado busca perfil con 4 años de experiencia.', 4],
     ['An international company with 25 years of experience.', null],
     ['Our team has 15 years of experience in the industry.', null],
+    ['Más de 10 años de experiencia en el sector, somos líderes del mercado.', null],
+    ['With 20 years of experience in the industry, we are looking for a candidate with 3 years of experience.', 3],
     ['We have been developing software for over 25 years.', null],
     ['5+ years with Python', 5],
     ['2 years in Python required', 2],
