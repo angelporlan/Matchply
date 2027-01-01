@@ -117,7 +117,11 @@ for (const es of [true, false]) test('For you · opt in, rank, compare, save, ta
       const req = route.request();
       if (req.method() !== 'POST' || req.postDataJSON().action !== 'preview') return route.continue();
       // The local handler calls the real preview service with only employer IO stubbed.
-      await route.fulfill({ json: JSON.parse(await worker('preview', req.postDataJSON().id)) });
+      // Pool diagnostics may also write JSON lines to stdout on slower CI workers.
+      const output = await worker('preview', req.postDataJSON().id);
+      const payload = output.match(/^RADAR_PREVIEW (.+)$/m);
+      if (!payload) throw new Error('Missing radar preview from test worker');
+      await route.fulfill({ json: JSON.parse(payload[1]) });
     });
     await jobs.first().getByRole('button', { name: /Ver con mi CV|View with resume/ }).click();
     const modal = page.getByRole('dialog');

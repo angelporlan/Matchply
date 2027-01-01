@@ -44,7 +44,7 @@ async function main() {
     };
     if (operation === 'preview') {
       const result = await previewResult(userId, { action: 'preview', id }, new AbortController().signal, inspect);
-      process.stdout.write(JSON.stringify(result));
+      process.stdout.write('\nRADAR_PREVIEW ' + JSON.stringify(result) + '\n');
       return;
     }
     const jobId = operation === 'daily' ? await enqueueDueSearch() : id;
