@@ -41,10 +41,16 @@ function Job({ item, selected, disabled, busy, saving, canSave, toggle, preview,
           <button type="button" className="rounded text-left hover:underline focus-visible:outline-focus" onClick={preview}>{item.title}</button>
         </h3>
       </div>
-      {fit.score !== null && <span className={'rounded-lg px-3 py-1.5 font-display text-xl font-bold tabular-nums ' +
-        (fit.score >= 70 ? 'bg-success-surface text-success-text' : fit.score >= 40 ? 'bg-warning-surface text-warning-text' : 'bg-surface-muted text-text')}>
-        <span className="sr-only">{es ? 'Afinidad ' : 'Match '}</span>{fit.score}%
-      </span>}
+      {fit.score !== null && <div className="text-right tabular-nums">
+        <span className={'inline-block rounded-lg px-3 py-1.5 font-display text-xl font-bold ' +
+          (fit.score >= 70 ? 'bg-success-surface text-success-text' : fit.score >= 40 ? 'bg-warning-surface text-warning-text' : 'bg-surface-muted text-text')}>
+          <span className="sr-only">{es ? 'Afinidad ' : 'Match '}</span>{fit.score}%
+        </span>
+        <p className="mt-1 text-xs leading-5 text-text-muted">
+          <span className="sr-only">{es ? 'Competencias detectadas · ' : 'Detected skills · '}</span>
+          {fit.shared.length}/{fit.shared.length + fit.missing.length}{es ? ' en CV' : ' on resume'}
+        </p>
+      </div>}
     </div>
     {!!conditions.length && <p className={muted + ' mt-2'}>{conditions.join(' · ')}</p>}
     <div className="mt-3 flex flex-wrap gap-1.5">

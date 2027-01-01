@@ -84,6 +84,8 @@ for (const es of [true, false]) test('For you · opt in, rank, compare, save, ta
     for (const [index, value] of Array.from([5, 2, 3, 1].entries())) await expect(stats.getByRole('link').nth(index)).toContainText(String(value));
     await expect(jobs.first()).toContainText('Limonero Labs');
     await expect(jobs.first()).toContainText('100%');
+    await expect(jobs.first()).toContainText(es ? '3/3 en CV' : '3/3 on resume');
+    await expect(jobs.filter({ hasText: 'Papel Studio' })).toContainText(es ? '3/4 en CV' : '3/4 on resume');
     await expect(jobs.first().getByRole('link', { name: /original/i })).toHaveAttribute('href', 'https://jobs.example.test/' + user + '/0');
     await expect(page.locator('aside').getByText('Kubernetes', { exact: true })).toBeVisible();
     await expect(page.locator('aside').getByText('AWS', { exact: true })).toBeVisible();
