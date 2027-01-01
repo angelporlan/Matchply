@@ -33,3 +33,26 @@ test('0053 preserves overlapping results and 0052 skills, never opts in an old s
     await db.end();
   }
 });
+
+test('0054 leaves the career profile intact and keeps opt-in English limits on reapplication', { skip: !database }, async () => {
+  const url = new URL(database!);
+  assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && url.pathname.includes('test'));
+  const migration = await readFile('drizzle/0054_radar_preferences.sql', 'utf8');
+  const db = new pg.Client({ connectionString: database });
+  await db.connect();
+  try {
+    await db.query(`begin;
+      set local search_path = pg_temp;
+      create temp table "user" (id integer primary key, "careerProfile" jsonb);
+      insert into "user" values (1, '{"experienceYears": 0}')`);
+    await db.query(migration);
+    assert.equal((await db.query('select "radarPreferences" from "user"')).rows[0].radarPreferences, null);
+    await db.query(`update "user" set "radarPreferences" = '{"maxEnglish":"b2"}'`);
+    await db.query(migration);
+    assert.deepEqual((await db.query('select * from "user"')).rows,
+      [{ id: 1, careerProfile: { experienceYears: 0 }, radarPreferences: { maxEnglish: 'b2' } }]);
+  } finally {
+    await db.query('rollback');
+    await db.end();
+  }
+});

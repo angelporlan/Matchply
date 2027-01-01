@@ -27,17 +27,16 @@ export async function saveFitPreferences(userId: string, input: unknown) {
   if ((maxEnglish !== null && !CEFR_LEVELS.includes(maxEnglish as CefrLevel)) ||
     typeof strictStack !== 'boolean' || typeof strictYears !== 'boolean') throw new RadarError('RADAR_INVALID');
   await requireUserFeature(userId, 'applications');
-  const settings = { maxEnglish, strictStack, strictYears };
-  // Only update our key. A simultaneous profile edit must keep its other fields.
-  await db.update(users).set({ careerProfile: sql`coalesce(${users.careerProfile}, '{}'::jsonb)
-    || jsonb_build_object('radarPreferences', ${JSON.stringify(settings)}::jsonb)` }).where(eq(users.id, userId));
+  // careerProfile has a trigger that invalidates all paid matches on a profile change.
+  await db.update(users).set({ radarPreferences: { maxEnglish: maxEnglish as CefrLevel | null, strictStack, strictYears } })
+    .where(eq(users.id, userId));
   return { ok: true };
 }
 
 async function currentCandidate(userId: string) {
   const profile = users.careerProfile;
   const [base, [row]] = await Promise.all([radarBaseSkills(userId), db.select({
-    radarPreferences: sql`${profile}->'radarPreferences'`, experienceYears: sql`${profile}->'experienceYears'`,
+    radarPreferences: users.radarPreferences, experienceYears: sql`${profile}->'experienceYears'`,
     preferredLocations: sql`${profile}->>'preferredLocations'`, scoringPreferences: sql`${profile}->'scoringPreferences'`,
     curationCriteria: sql`${profile}->>'curationCriteria'`,
   }).from(users).where(eq(users.id, userId)).limit(1)]);

@@ -1,5 +1,6 @@
 import { pgTable, text, timestamp, boolean, uuid, doublePrecision, numeric, index, uniqueIndex, jsonb, integer, primaryKey, foreignKey } from 'drizzle-orm/pg-core';
 import type { NetworkingAdvice, ProposedMessage } from '@/lib/people/types';
+import type { FitPreferences } from '@/lib/offer-radar/fit';
 import type { PublicRequirements } from '@/lib/offer-radar/requirements';
 import type { RadarCard, RadarCriteria, RadarOrigin } from '@/lib/offer-radar/types';
 import type { InterviewPractice } from '@/lib/application-prep';
@@ -38,6 +39,8 @@ export const users = pgTable('user', {
   guestTokenHash: text('guestTokenHash').unique(),
   guestExpiresAt: timestamp('guestExpiresAt', { mode: 'date' }),
   careerProfile: jsonb('careerProfile'),
+  // Radar-only exclusions must never invalidate cached CV evaluations.
+  radarPreferences: jsonb('radarPreferences').$type<FitPreferences>(),
   createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow().notNull(),
 }, (table) => ({
   createdIdIdx: index('user_created_id_idx').on(table.createdAt, table.id),

@@ -59,7 +59,11 @@ test('For you uses fresh public evidence and first sends from this account only'
       const settings = { action: 'fitPreferences', maxEnglish: 'b2', strictStack: true, strictYears: true };
       await assert.rejects(saveFitPreferences(userId, { ...settings, maxEnglish: 'bad' }), /RADAR_INVALID/);
       await assert.rejects(requestRadar(new Request('http://localhost', { method: 'POST', body: JSON.stringify(settings) }), userId), /RADAR_INVALID/);
+      const [rated] = await db.insert(jobOffers).values({ userId, title: 'Reviewed', company: 'Test',
+        matchInputHash: 'still-valid' }).returning({ id: jobOffers.id });
       await saveFitPreferences(userId, settings);
+      const [after] = await db.select({ hash: jobOffers.matchInputHash }).from(jobOffers).where(eq(jobOffers.id, rated.id));
+      assert.equal(after.hash, 'still-valid', 'radar settings must not invalidate prior paid evaluations');
       const [base] = await db.insert(cvs).values({ userId, title: 'Base', isBase: true, isPrincipal: true,
         content: '# PRIVATE_CV\nTypeScript Docker' }).returning({ id: cvs.id });
       const data = await forYouPage(userId);
