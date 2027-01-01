@@ -12,8 +12,12 @@ test('last 24 hours need a zoned instant, never a guessed local day, future date
   assert.equal(recentPublication(publicationTime('2026-12-28T12:00:01+01:00'), now), true);
 });
 
-// Short excerpts from public Spanish vacancies captured in December 2026. Never fetch during CI.
+// Short excerpts from public jobs in Spain, checked in December 2026 and January 2027. Never fetch during CI.
 const examples = [
+  { url: 'https://www.tecnoempleo.com/desarrollador-full-stack-java-angular-michael-page/typescript-spring-boot/rf-e2bd1930e21e731cb442',
+    title: 'Desarrollador/a Full Stack', excerpt: 'Nivel de inglés mínimo C1.', years: null, english: 'c1' },
+  { url: 'https://www.tecnoempleo.com/java-developer-spring-boot-3-webflux-cas-training/springboot-reactiva/rf-48901002c2f9d31a6642',
+    title: 'Java Developer', excerpt: 'Java: mínimo 6 años de experiencia, preferiblemente con Java 17 o superior.', years: 6, english: null },
   { url: 'https://www.joppy.me/es/companies/seidor/e100bbe7-be09-46e0-96b6-d0f7e84e78f2',
     title: 'Arquitecto/a .NET', excerpt: '4 años de desarrollo y al menos 2 años en tareas de arquitectura. Inglés mínimo B2.', years: 4, english: 'b2' },
   { url: 'https://www.tecnoempleo.com/partnerships-channel-sales-manager-hays/saas-cloud/rf-ce0311d182f2c3b7034a',
@@ -43,12 +47,13 @@ const fit = (text: string, title?: string) => assessFit(candidate(), job(text, t
 
 test('English limits apply only to required English, never the advert language or another language', () => {
   for (const text of ['English C1', 'C2 en inglés', 'Fluent in English', 'Fluidez en inglés', 'English native speaker',
-    'Inglés bilingüe', 'English bilingual', 'Inglés fluido, alemán B2', 'German B2, English C1']) {
+    'Inglés bilingüe', 'English bilingual', 'Inglés fluido, alemán B2', 'German B2, English C1', 'English C1 required, German C2 preferred', 'English C1, Python is a plus']) {
     assert.deepEqual(fit(text).excluded, ['english'], text);
   }
   for (const text of ['English B2, Spanish C2', 'English C1 preferred', 'English classes C1', 'English or German C2',
     'Inglés fluido valorable', 'English B2/C1', 'Fluent English (B2)', 'Nice to have:\nEnglish C1', 'React Native. English B2.',
-    'We use English every day', 'C1 de alemán e inglés B2']) assert.deepEqual(fit(text).excluded, [], text);
+    'We use English every day', 'C1 de alemán e inglés B2', 'Inglés C1 no requerido', 'Native English not necessary',
+    'React Native, English B2', 'Go-To-Market and Native apps', 'English B2 required, C1 preferred']) assert.deepEqual(fit(text).excluded, [], text);
   const c1 = candidate('Vue', { radarPreferences: { maxEnglish: 'c1' } });
   assert.deepEqual(assessFit(c1, job('English C1')).excluded, []);
   assert.deepEqual(assessFit(c1, job('English C2')).excluded, ['english']);
@@ -60,10 +65,12 @@ test('dominant stacks differ from incidental mentions, alternatives and similar 
   for (const title of ['Java / Spring Boot', 'Backend Engineer Go', 'Golang developer', 'Senior ASP.NET', 'COBOL', 'Python']) {
     assert.deepEqual(fit('', title).excluded, ['stack'], title);
   }
-  for (const clause of ['Imprescindible Spring Boot', 'Python es obligatorio', 'You must have Go experience', '5 años de experiencia en Python']) {
+  for (const clause of ['Imprescindible Spring Boot', 'Python es obligatorio', 'You must have Go experience', 'Se requiere Python como lenguaje principal',
+    'Lenguaje principal: COBOL', 'Experiencia obligatoria en SpringBoot', 'Required: Python, Java optional', '5 años de experiencia en Python']) {
     assert.ok(fit(clause).excluded.includes('stack'), clause);
   }
-  for (const text of ['Preferiblemente Python', 'Python is a plus', 'Python is not required', 'Go-to-Market',
+  for (const text of ['Preferiblemente Python', 'Python is a plus', 'Python is not required', 'Go-to-Market', 'Go-To-Market', 'Go-Live', 'Se valora Java',
+    'Python no es un requisito', 'Python is a bonus', 'Python no requerido',
     'Must have JavaScript', 'Experience with Java or TypeScript is required', 'Go live', 'example.net', 'Requisitos deseables\nJava']) {
     assert.deepEqual(fit(text).excluded, [], text);
   }
@@ -75,10 +82,14 @@ test('dominant stacks differ from incidental mentions, alternatives and similar 
 
 test('only explicit minimum experience counts, zero is different from unknown', () => {
   assert.deepEqual(fit('4+ years of experience').excluded, ['experience']);
+  assert.deepEqual(fit('4+ years as a backend engineer').excluded, ['experience']);
+  assert.deepEqual(fit('Experiencia mínima de 4 años').excluded, ['experience']);
+  assert.deepEqual(fit('Al menos 5 años como desarrollador').excluded, ['experience']);
+  assert.deepEqual(fit('5 years of experience or 2 years with a graduate degree').excluded, []);
   assert.deepEqual(fit('Entre 3 y 5 años de experiencia').excluded, []);
   assert.deepEqual(fit('Más de 3 años de experiencia').excluded, ['experience']);
   for (const text of ['5 years of experience preferred', 'Empresa con 30 años de experiencia', 'Llevamos 20 años en el mercado',
-    'Up to 5 years of experience', 'Benefits: extra holidays after 5 years']) assert.equal(job(text).requirements.minYears, null, text);
+    'Up to 5 years of experience', 'Up to 5 years', '0-5 years of experience', 'We have 10 years of experience', 'Benefits: extra holidays after 5 years']) assert.equal(job(text).requirements.minYears, null, text);
   for (const years of [0, undefined]) {
     const result = assessFit(candidate('', { experienceYears: years }), job('1 año de experiencia'));
     assert.deepEqual(result.excluded, years === 0 ? ['experience'] : []);

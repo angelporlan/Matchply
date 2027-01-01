@@ -25,11 +25,11 @@ export function stacksFor(labels: ReadonlySet<string>) {
   return (Object.keys(families) as Stack[]).filter(stack => families[stack].some(term => labels.has(term)));
 }
 
-const optional = /\b(?:nice[ -]to[ -]have|bonus|good to have|a plus|preferred|preferably|desirable|optional|not (?:strictly )?(?:required|necessary|essential)|no (?:es |se )?(?:necesita|obligatori[oa]|imprescindible|necesari[oa]|requiere|exige)|deseable|opcional|valorable|se valorara|preferible|seria un plus|sin experiencia)\b/;
+const optional = /\b(?:nice[ -]to[ -]have|bonus|good to have|a plus|preferred|preferably|desirable|optional|not (?:strictly )?(?:required|necessary|essential|a must)|no (?:es |se )?(?:necesita|obligatori[oa]|imprescindible|necesari[oa]|requerid[oa]|un requisito|requiere|exige)|deseable|opcional|valorable|se valora(?:ra)?|preferible(?:mente)?|seria un plus|sin experiencia)\b/;
 const optionalHeading = /^(?:nice[ -]to[ -]haves?|preferred qualifications|bonus(?: points)?|desirable|optional|requisitos (?:deseables|valorables)|valoramos|se valorara|un plus)\s*[:?]?\s*$/;
 const requiredHeading = /^(?:minimum qualifications|required qualifications|requirements|qualifications|must[ -]haves?|requisitos(?: minimos| obligatorios)?|imprescindible|que (?:buscamos|pedimos|necesitas))\b/;
 const mandatory = /\b(?:mandatory|required|must(?:[ -]have)?|essential|primary|main (?:language|stack)|obligatori[oa]|imprescindible|indispensable|principal|requerid[oa]|requerimos|se requiere|requisito)\b/;
-const alternatives = /\b(?:or|o|either|uno de|one of|such as|por ejemplo|e\.g|como|alternativ[ea]s?)\b/;
+const alternatives = /\b(?:or|o|either|uno de|one of|such as|por ejemplo|e\.g|como(?! (?:lenguaje|tecnologia|stack) principal)|alternativ[ea]s?)\b/;
 const experience = /\b(?:experience|experiencia|desarrollo|trabajando|desarrollando|programando|working|building|developing|programming|professional|hands.on|trayectoria)\b/;
 const yearPattern = /(?<![\d.,])(\d{1,2})\s*\+?(?:\s*(?:-|–|—|to|a|y|and)\s*\d{1,2}\+?)?\s*(?:anos?|years?|yrs?)\b/g;
 
@@ -41,11 +41,11 @@ function minimumYears(line: string, required: boolean) {
     const before = line.slice(Math.max(0, match.index! - 48), match.index);
     const after = line.slice(match.index! + match[0].length, match.index! + match[0].length + 60);
     if (!years || years > 50 || /\b(?:old|edad|history|historia|ago|fundada|operating)\b/.test(after)) continue;
-    if (!experience.test(before + ' ' + after) &&
+    if (!experience.test(before + ' ' + after) && !/^\s+(?:as|como)\s+/.test(after) &&
       !/\b(?:at least|minimum of|minimo(?: de)?|al menos|more than|mas de)\s*$/.test(before) &&
       !(required && /\b(?:in|en|with|con|of|de)\b/.test(after))) continue;
     const value = years + (/\b(?:more than|mas de|over)\s*$/.test(before) ? 1 : 0);
-    min = Math.max(min ?? 0, value);
+    min = min !== null && /\b(?:or|o)\b/.test(before) ? Math.min(min, value) : Math.max(min ?? 0, value);
   }
   return min;
 }
@@ -61,7 +61,7 @@ export function detectRequirements(title: string, description: string): PublicRe
   const titleStacks = stackIn(title);
   const primary = new Set<Stack>();
   const lines = (title + '\n' + extractRequirementsSection(description).text)
-    .split(/[\n;•]+|(?<=[.!?])\s+|\s+-\s+(?=[A-ZÁÉÍÓÚ])|,\s*(?=(?:but |pero )?(?:nice to have|optional|valorable|deseable|se valorar))/i);
+    .split(/[\n;•]+|(?<=[.!?])\s+|\s+-\s+(?=[A-ZÁÉÍÓÚ])|,\s*(?=[^,\n.]{0,42}\b(?:nice to have|optional|valorable|deseable|se valora|preferred|preferible|a plus|a bonus))/i);
   for (const raw of lines) {
     const line = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^[\s#*¿:-]+/, '').trim();
     if (!line) continue;
@@ -89,9 +89,10 @@ export function detectRequirements(title: string, description: string): PublicRe
       if (stacks.length === 1) primary.add(stacks[0]);
     }
   }
-  return { english, englishRequired, minYears,
-    primary: titleStacks.length === 1 && !alternatives.test(title.toLowerCase()) && !/[\/|]/.test(title.replace(/(?:[oa]\/[oa]|java\s*\/\s*spring)/gi, ''))
-      ? titleStacks : Array.from(primary) };
+  const role = title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const dominant = titleStacks.length === 1 && !optional.test(role) && !alternatives.test(role)
+    && !/[\/|]/.test(role.replace(/(?:[oa]\/[oa]|java\s*\/\s*spring)/g, ''));
+  return { english, englishRequired, minYears, primary: dominant ? titleStacks : Array.from(primary) };
 }
 
 export function publicRequirements({ check, detail }: Inspection) {
