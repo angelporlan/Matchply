@@ -30,6 +30,10 @@ const examples = [
     excerpt: '7+ years experience with Python.', years: 7, english: null },
   { url: 'https://personio.jobs.personio.de/job/2928129', title: 'Sales',
     excerpt: 'our growing Go-to-Market — Sales department. After 2 and 4 years', years: null, english: null },
+  { url: 'https://ravenpack.teamtailor.com/jobs/8483717-senior-backend-engineer-structured-data', title: 'Senior Backend Engineer',
+    excerpt: 'With 20 years of experience … for financial services, we empower our clients …\n5+ years of experience in software engineering.', years: 5, english: null },
+  { url: 'https://jobs.telefonica.com/job/MADRID-TDS_T%C3%A9cnico-de-Soporte-de-Software/1459277333/', title: 'Soporte de software',
+    excerpt: 'Entre 2 y 5 años de experiencia en soporte técnico de aplicaciones.', years: 2, english: null },
 ];
 for (const example of examples) test('public job requirements · ' + new URL(example.url).hostname, () => {
   const result = detectRequirements(example.title, example.excerpt);
@@ -149,6 +153,8 @@ test('company history, upper bounds and perks are not minimum candidate experien
     ['Our team has 15 years of experience in the industry.', null],
     ['Más de 10 años de experiencia en el sector, somos líderes del mercado.', null],
     ['With 20 years of experience in the industry, we are looking for a candidate with 3 years of experience.', 3],
+    ['With 8 years of experience, you are ready for a leadership role.', 8],
+    ['Con 25 años de experiencia, ofrecemos servicios financieros. Se requieren 3 años de experiencia.', 3],
     ['We have been developing software for over 25 years.', null],
     ['5+ years with Python', 5],
     ['2 years in Python required', 2],

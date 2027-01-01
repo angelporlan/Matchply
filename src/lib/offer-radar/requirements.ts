@@ -83,7 +83,7 @@ function minimumYears(line: string, required: boolean) {
     if (/\b(?:after|up to|at most|no more than|maximum(?: of)?|hasta|maximo(?: de)?|antiguedad|desde hace)\s*$/.test(before)) continue;
     if (/\b(?:company with|(?:our team|our company) has|we (?:have|are)|llevamos|empresa con|nuestra empresa tiene|fundada hace)\s*(?:(?:over|more than|mas de|casi|nearly)\s*)?$/.test(before)) continue;
     if (/\bwe have been [^,]*\bfor (?:over |more than )?$/.test(before)) continue;
-    if (!before.includes(',') && /^(?:con |with )?(?:mas de |over |more than )?\d+\+? (?:anos? de experiencia|years? of experience)[^,]*,\s*(?:buscamos|somos|we are|we seek)\b/.test(line)) continue;
+    if (!before.includes(',') && /^(?:con |with )?(?:mas de |over |more than )?\d+\+? (?:anos? de experiencia|years? of experience)[^,]*,\s*(?:buscamos|somos|ofrecemos|ayudamos|we|our)\b/.test(line)) continue;
     if (!experience.test(before + ' ' + after) && !/^\s+(?:as|como)\s+/.test(after) &&
       !/\b(?:at least|minimum of|minimo(?: de)?|al menos|more than|mas de)\s*$/.test(before) &&
       !(/^\s+(?:in|with|en|con)\s+/.test(after) && (mandatory.test(line) || stackIn(after).length)) &&

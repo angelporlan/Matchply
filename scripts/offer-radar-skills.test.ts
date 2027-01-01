@@ -17,6 +17,20 @@ test('public posting skills contain only recognized labels, with each alias coun
   assert.deepEqual(jobTermLabels('example.net, reactivate, system, javascripted, HTML, SAFE_SENTINEL'), []);
 });
 
+test('public support and infrastructure jobs can be compared without confusing Office 365 or time windows', () => {
+  // https://atoz.amazon/en-us/jobs/job/10613986
+  const support = 'Experiencia relevante en el manejo de hardware y software, incluido Microsoft Office o Windows, en un puesto de TI.';
+  // https://jobs.smartrecruiters.com/T-SystemsIberia/744000156259799
+  const infrastructure = '6 years of professional experience in IT and securing Linux OS with a focus on modern cloud technologies.';
+  const labels = (description: string) => publicSkills({ ...active, detail: { title: 'Engineer', description } });
+  assert.deepEqual(labels(support)?.sort(), ['Microsoft Office', 'Windows']);
+  assert.deepEqual(labels(infrastructure), ['Linux']);
+  assert.deepEqual(compareJobTerms(support, 'MS Office, Windows 11').shared.sort(), ['Microsoft Office', 'Windows']);
+  assert.deepEqual(jobTermLabels('Linux, GNU/Linux, linux, Windows Server, Windows 10').sort(), ['Linux', 'Windows']);
+  assert.deepEqual(jobTermLabels('MS Office 365, Microsoft Office 365, maintenance windows').sort(), ['Microsoft 365']);
+  assert.deepEqual(jobTermLabels('office hours, office space, time windows, service windows, contact@windows.example'), []);
+});
+
 test('an expired or uncertain check clears public skills even if the portal also sent a listing', () => {
   for (const status of ['unknown', 'expired'] as const) {
     assert.equal(publicSkills({ ...active, check: { ...active.check, status } }), null);
