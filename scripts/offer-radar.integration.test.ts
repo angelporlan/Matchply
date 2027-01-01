@@ -411,7 +411,11 @@ test('public job search, checks and admission are durable and private', { skip: 
       assert.equal(closed.keywords, undefined);
       assert.equal(closed.description, undefined);
       assert.equal((await getUsageAllowance(owner, 'discovery')).remaining, before.remaining);
-      const [stored] = await db.select({ card: radarItems.card, labels: radarItems.publicSkills }).from(radarItems).where(eq(radarItems.id, args.id));
+      const [stored] = await db.select({ card: radarItems.card, labels: radarItems.publicSkills,
+        requirements: radarItems.requirements, firstActiveAt: radarItems.firstActiveAt }).from(radarItems).where(eq(radarItems.id, args.id));
+      assert.equal(stored.requirements?.english, 'b2');
+      assert.ok(stored.firstActiveAt);
+      assert.equal(stored.card.publishedTime, '2026-04-04T16:30:00.000Z');
       assert.equal(stored.card.closingDate, result.closingDate);
       assert.equal(stored.card.publishedAt, result.publishedAt);
       assert.deepEqual(stored.labels, ['Python', 'Kubernetes', 'TypeScript', 'PostgreSQL']);
@@ -421,6 +425,7 @@ test('public job search, checks and admission are durable and private', { skip: 
       await run(again, makeScan([card('check-me')]));
       const repeated = await radarPage(owner, (await enqueueRadar(owner, again)).id, new URLSearchParams());
       assert.equal(repeated.items[0].publishedAt, result.publishedAt);
+      assert.equal(repeated.items[0].publishedTime, stored.card.publishedTime);
       assert.equal(repeated.items[0].closingDate, result.closingDate);
     });
 
@@ -525,7 +530,9 @@ test('public job search, checks and admission are durable and private', { skip: 
       const latest = await read();
       assert.equal(latest.skillRanking?.comparable, 2);
       assert.equal(latest.items.find(row => row.id === item.id)?.sharedSkills, undefined);
-      const [expired] = await db.select({ labels: radarItems.publicSkills }).from(radarItems).where(eq(radarItems.id, item.id));
+      const [expired] = await db.select({ labels: radarItems.publicSkills, requirements: radarItems.requirements })
+        .from(radarItems).where(eq(radarItems.id, item.id));
+      assert.equal(expired.requirements, null);
       assert.equal(expired.labels, null);
       await db.update(cvs).set({ content: 'No recognized terms' }).where(eq(cvs.id, base.id));
       assert.deepEqual((await read()).skillRanking, { hasBase: true, hasSkills: false, comparable: 0 });

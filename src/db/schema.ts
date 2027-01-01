@@ -1,8 +1,9 @@
 import { pgTable, text, timestamp, boolean, uuid, doublePrecision, numeric, index, uniqueIndex, jsonb, integer, primaryKey, foreignKey } from 'drizzle-orm/pg-core';
 import type { NetworkingAdvice, ProposedMessage } from '@/lib/people/types';
+import type { PublicRequirements } from '@/lib/offer-radar/requirements';
 import type { RadarCard, RadarCriteria, RadarOrigin } from '@/lib/offer-radar/types';
 import type { InterviewPractice } from '@/lib/application-prep';
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 
 // Tabla de Usuarios (Compatible con NextAuth)
 export const users = pgTable('user', {
@@ -240,6 +241,8 @@ export const radarItems = pgTable('radar_item', {
   card: jsonb('card').$type<RadarCard>().notNull(),
   // Canonical terms observed in an active public posting, never terms from a user's CV.
   publicSkills: text('publicSkills').array(),
+  requirements: jsonb('requirements').$type<PublicRequirements>(),
+  firstActiveAt: timestamp('firstActiveAt', { mode: 'date' }),
   firstSeenAt: timestamp('firstSeenAt', { mode: 'date' }).notNull().defaultNow(),
   lastSeenAt: timestamp('lastSeenAt', { mode: 'date' }).notNull().defaultNow(),
   checkedAt: timestamp('checkedAt', { mode: 'date' }),
@@ -250,6 +253,8 @@ export const radarItems = pgTable('radar_item', {
 }, t => ({
   identityIdx: uniqueIndex('radar_item_user_identity_idx').on(t.userId, t.identity),
   repeatIdx: index('radar_item_user_signature_idx').on(t.userId, t.signature, t.firstSeenAt),
+  verifiedIdx: index('radar_item_user_verified_idx').on(t.userId, t.checkedAt, t.id)
+    .where(sql`"checkStatus" = 'active' AND "dismissedAt" IS NULL`),
   recentIdx: index('radar_item_user_recent_idx').on(t.userId, t.lastSeenAt),
   offerIdx: index('radar_item_offer_idx').on(t.offerId),
 }));
@@ -259,8 +264,18 @@ export const radarSearches = pgTable('radar_search', {
   userId: uuid('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   criteria: jsonb('criteria').$type<RadarCriteria>().notNull(),
+  // Opt in explicitly. The cursor moves only when results and checks commit together.
+  enabledAt: timestamp('enabledAt', { mode: 'date' }),
+  nextRunAt: timestamp('nextRunAt', { mode: 'date' }),
+  pendingJobId: uuid('pendingJobId'),
+  lastJobId: uuid('lastJobId'),
+  lastCompletedAt: timestamp('lastCompletedAt', { mode: 'date' }),
   createdAt: timestamp('createdAt', { mode: 'date' }).notNull().defaultNow(),
-}, t => ({ recentIdx: index('radar_search_user_recent_idx').on(t.userId, t.createdAt) }));
+}, t => ({
+  recentIdx: index('radar_search_user_recent_idx').on(t.userId, t.createdAt),
+  dueIdx: index('radar_search_due_idx').on(t.nextRunAt).where(sql`"nextRunAt" IS NOT NULL`),
+  pendingIdx: uniqueIndex('radar_search_pending_idx').on(t.pendingJobId).where(sql`"pendingJobId" IS NOT NULL`),
+}));
 
 // Exact exports are independent of editable CV limits; bytes never appear in lists.
 export const cvExports = pgTable('cv_export', {
@@ -764,12 +779,15 @@ export const radarResults = pgTable('radar_result', {
   position: integer('position').notNull(),
   fresh: boolean('fresh').notNull(),
   repost: boolean('repost').notNull(),
+  // Items already belong to a user. One announcement even across overlapping searches.
+  announced: boolean('announced').notNull().default(false),
   origin: text('origin').$type<RadarOrigin>(),
   provider: text('provider'),
 }, table => ({
   pk: primaryKey({ columns: [table.seriesId, table.itemId] }),
   orderIdx: uniqueIndex('radar_result_position_idx').on(table.seriesId, table.position),
   itemIdx: index('radar_result_item_idx').on(table.itemId),
+  announcementIdx: uniqueIndex('radar_result_announcement_idx').on(table.itemId).where(sql`announced`),
 }));
 
 // Definición de Relaciones para Drizzle
