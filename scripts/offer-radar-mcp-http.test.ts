@@ -76,6 +76,11 @@ test('MCP checks public links, ranks by base skills and records one unsent oppor
       content: '# ' + sentinel + '\n\n## Skills\nTypeScript, Java, Kotlin, Swift, Python, SQL, AWS, Docker, Kubernetes, Excel, Figma' });
     await db.insert(userApiTokens).values({ userId, tokenHash, lastChars, name: 'MCP test', scopes: ['applications:read', 'applications:write', 'cv:read'] });
     await client.connect(transport);
+    await assert.rejects(call('for_you'), /insufficient_scope/);
+    await db.update(userApiTokens).set({ scopes: ['applications:read', 'profile:read'] }).where(eq(userApiTokens.userId, userId));
+    await assert.rejects(call('for_you'), /insufficient_scope/);
+    await db.update(userApiTokens).set({ scopes: ['applications:read', 'applications:write', 'cv:read', 'profile:read'] })
+      .where(eq(userApiTokens.userId, userId));
     const directory = await call<BoardLookup>('find_employer_boards', { name: 'Wallapop' });
     const board = directory.boards.find(b => b.name === 'Wallapop' && b.provider === 'Greenhouse');
     assert.ok(board);
@@ -131,6 +136,10 @@ test('MCP checks public links, ranks by base skills and records one unsent oppor
     assert.equal(result.total.sent, 0);
     assert.equal(result.channels[0].source, 'direct');
     assert.equal(result.portals[0].source, first.provider);
+    const summary = await call<{ compatible: number; newCompatible: number; highAffinity: number; performance: unknown[] }>('for_you');
+    assert.doesNotMatch(JSON.stringify(summary), /filename|publicSkills|careerProfile|preferences|https:/);
+    assert.deepEqual(summary.performance, []);
+    if (!live) assert.deepEqual([summary.compatible, summary.newCompatible, summary.highAffinity], [1, 0, 1]);
     const jobs = await db.select({ payload: aiJobs.payload, result: aiJobs.result, ai: aiJobs.resolvedAiConfig })
       .from(aiJobs).where(eq(aiJobs.userId, userId));
     assert.ok(jobs.length >= 4 && jobs.every(job => !job.ai));

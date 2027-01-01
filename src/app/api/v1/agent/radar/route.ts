@@ -4,6 +4,7 @@ import { handleAgent } from '@/lib/agent-api/http';
 import { requireAgentScope } from '@/lib/api-key-auth';
 import { applicationInsights } from '@/lib/application-insights';
 import { InputSafetyError } from '@/lib/input-safety';
+import { forYouSummary } from '@/lib/offer-radar/for-you';
 import { requestRadar } from '@/lib/offer-radar/http';
 import { readRadar } from '@/lib/offer-radar/store';
 import { RadarError } from '@/lib/offer-radar/types';
@@ -24,6 +25,11 @@ async function radarResponse(run: () => Promise<unknown>) {
 export function GET(req: NextRequest) {
   return handleAgent(req, 'applications:read', auth => {
     const params = req.nextUrl.searchParams;
+    if (params.has('forYou')) {
+      requireAgentScope(auth, 'cv:read');
+      requireAgentScope(auth, 'profile:read');
+      return radarResponse(() => forYouSummary(auth.userId));
+    }
     if (params.get('sort') === 'skills') requireAgentScope(auth, 'cv:read');
     return radarResponse(() => params.has('insights')
       ? applicationInsights(auth.userId, Number(params.get('insights')))

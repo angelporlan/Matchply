@@ -104,6 +104,12 @@ const radarPath = '/api/v1/agent/radar';
 const uuid = { type: 'string', format: 'uuid' };
 const radarTools: ToolSpec[] = [
   {
+    name: 'matchply_for_you', readOnly: true,
+    description: 'Resumen personal de Para ti. Requiere applications:read, cv:read y profile:read. Incluye novedades de búsquedas diarias, afinidad superior al 85 %, publicaciones de menos de 24 h, seguimientos vencidos, competencias sin mención y recuentos por versión y canal. Un valor nulo indica evidencia insuficiente. No ejecuta búsquedas ni usa IA.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+    call: (_, options) => matchplyFetch('GET', radarPath, { query: { forYou: 1 } }, options),
+  },
+  {
     name: 'matchply_find_employer_boards', readOnly: true,
     description: 'Busca por nombre en el directorio local de páginas de empleo. Devuelve 12 por página. No consulta al empleador ni a Map. Para buscar ofertas selecciona name y url en criteria.boards de matchply_search_jobs. Es una lista de portales, no una confirmación de vacantes.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['name'], properties: {

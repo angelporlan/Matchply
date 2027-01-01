@@ -213,6 +213,7 @@ test('radar tools isolate reads from worker jobs and require a recognized check 
     ['matchply_save_job_results', { ids: [cvId] }],
     ['matchply_application_insights', { days: 30 }],
     ['matchply_find_employer_boards', { name: 'Telefónica', page: 1 }],
+    ['matchply_for_you', {}],
   ] as const) {
     assert.equal((await runMatchplyTool(tool, input, options)).isError, undefined);
     const definition = matchplyToolDefinitions().find(row => row.name === tool);
@@ -221,7 +222,7 @@ test('radar tools isolate reads from worker jobs and require a recognized check 
   }
   assert.equal((await runMatchplyTool('matchply_check_job_links', { target: 'other', ids: [cvId] }, options)).isError, true);
   assert.ok(calls.every(call => call.url.pathname === '/api/v1/agent/radar'));
-  assert.deepEqual(calls.map(call => call.body.action ?? call.method), ['search', 'GET', 'import', 'verify', 'checkApplications', 'save', 'GET', 'GET']);
+  assert.deepEqual(calls.map(call => call.body.action ?? call.method), ['search', 'GET', 'import', 'verify', 'checkApplications', 'save', 'GET', 'GET', 'GET']);
   assert.deepEqual(calls[0].body, { action: 'search', requestId: cvId, criteria: { role: 'C++', defaults: true } });
   assert.equal(calls[1].url.searchParams.get('view'), 'unchecked');
   assert.equal(calls[1].url.searchParams.get('sort'), 'salary');
@@ -229,5 +230,6 @@ test('radar tools isolate reads from worker jobs and require a recognized check 
   assert.equal(calls[1].url.searchParams.get('page'), '2');
   assert.equal(calls[6].url.searchParams.get('insights'), '30');
   assert.equal(calls[7].url.searchParams.get('directory'), 'Telefónica');
+  assert.equal(calls[8].url.searchParams.get('forYou'), '1');
   assert.ok(calls.filter(call => call.method === 'POST').every(call => typeof call.body.requestId === 'string'));
 });
