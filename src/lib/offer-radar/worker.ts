@@ -5,7 +5,8 @@ import { saveAiJobProgress } from '@/lib/ai-jobs/queue';
 import { requireUserFeature } from '@/lib/permissions';
 import { usageInputHash } from '@/lib/usage';
 import { applicationLinks, publishChecks } from './application-checks';
-import { parseCriteria, parseTask } from './criteria';
+import { assertScheduled, completeSchedule } from './schedule';
+import { parseCriteria, parseId, parseTask } from './criteria';
 import { listingKey, terms } from './filter';
 import { inspectOffer, respectDeadline, type Inspection } from './liveness';
 import { parallel } from './net';
@@ -84,17 +85,26 @@ async function toCheck(userId: string, items: RadarCard[]) {
     dismissedAt: radarItems.dismissedAt, offerId: radarItems.offerId })
     .from(radarItems).where(and(eq(radarItems.userId, userId), inArray(radarItems.identity, items.map(item => listingKey(item.url)))));
   const byKey = new Map(previous.map(row => [row.identity, row]));
-  return items.filter(item => {
+  // Do not spend the daily check budget on the same first page indefinitely.
+  const cutoff = Date.now() - 15 * 60_000;
+  return items.flatMap(item => {
     const row = byKey.get(listingKey(item.url));
-    return !row || !row.dismissedAt && !row.offerId && (!row.checkedAt || Date.now() - row.checkedAt.getTime() > 15 * 60_000);
-  }).slice(0, AUTO_CHECK);
+    if (row?.dismissedAt || row?.offerId || (row?.checkedAt && row.checkedAt.getTime() >= cutoff)) return [];
+    return [{ item, priority: row?.checkedAt?.getTime() ?? (row ? 0 : -1) }];
+  }).sort((a, b) => a.priority - b.priority).slice(0, AUTO_CHECK).map(row => row.item);
 }
 
 export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
   scan?: typeof scanOffers; inspect?: typeof inspectOffer;
 } = {}) {
   if (job.kind !== RADAR_JOB) throw new RadarError('RADAR_INVALID');
-  const task = parseTask(job.payload);
+  const { scheduleId: internal, ...raw } = job.payload as Record<string, unknown>;
+  const task = parseTask(raw);
+  const scheduleId = internal === undefined ? null : parseId(internal);
+  if (scheduleId) {
+    if (task.action !== 'search' || task.continueFrom) throw new RadarError('RADAR_INVALID');
+    await assertScheduled(job, scheduleId);
+  }
   const { userId } = job;
   await requireUserFeature(userId, 'applications');
   const controller = new AbortController();
@@ -146,6 +156,9 @@ export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
         const scan = await (deps.scan ?? scanOffers)(task.criteria, {
           ...position, signal, onProgress: (done, total) => progress('searching', done, total),
         });
+        if (scheduleId && !scan.sources.some(source => ['ok', 'more', 'partial'].includes(source.state))) {
+          throw new RadarError('RADAR_UNAVAILABLE', 503);
+        }
         Object.assign(result, { found: scan.found, filtered: scan.filtered, held: scan.held, duplicates: scan.duplicates,
           sources: scan.sources, cursors: scan.cursors, hasMore: Boolean(Object.keys(scan.cursors ?? {}).length),
           searchDate: position.date.toISOString() });
@@ -158,6 +171,9 @@ export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
         }
         const pending = await toCheck(userId, items);
         const inspections = await check(pending.map(card => ({ url: card.url, card })));
+        if (scheduleId && inspections.length && inspections.every(row => row.check.reason === 'timeout')) {
+          throw new RadarError('RADAR_UNAVAILABLE', 503);
+        }
         pending.forEach((card, i) => byKey.set(listingKey(card.url), inspections[i]));
       } else {
         const inspections = await check(task.links.map(url => ({ url })));
@@ -190,6 +206,8 @@ export async function processRadar(job: AiJob, parent: AbortSignal, deps: {
           if (inspection) checked.push({ id: ids.get(key)!, card, inspection });
         }
         await publishItemChecks(tx, userId, checked);
+        if (scheduleId) await completeSchedule(tx, job, scheduleId);
+        signal.throwIfAborted();
       }));
     }
 

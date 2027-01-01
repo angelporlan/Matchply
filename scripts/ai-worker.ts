@@ -3,6 +3,7 @@ import { cleanupProblemReports } from '@/lib/problem-reports';
 import { cleanupOperationalErrors } from '@/lib/error-events';
 import { processAiJob } from '@/lib/ai-jobs/process';
 import { claimNextAiJob, failAiJob } from '@/lib/ai-jobs/queue';
+import { enqueueDueSearch } from '@/lib/offer-radar/schedule';
 import { reconcileUsage } from '@/lib/usage';
 import { log } from '@/lib/logger';
 import { createIdleBackoff, createWorkerShutdown } from '@/lib/worker-idle';
@@ -27,6 +28,7 @@ async function processRun() {
 
 const shutdown = createWorkerShutdown();
 
+let nextRadarAt = 0;
 let nextReconcileAt = 0;
 let nextExportCleanupAt = Date.now() + 60_000;
 async function workerLoop(slot: number) {
@@ -36,6 +38,10 @@ async function workerLoop(slot: number) {
       if (Date.now() >= nextReconcileAt) { nextReconcileAt = Date.now() + 60_000; await reconcileUsage(); }
       if (Date.now() >= nextExportCleanupAt) { nextExportCleanupAt = Date.now() + 3600_000; await cleanupPdfExports(); await cleanupOperationalErrors(); await cleanupProblemReports(); }
       const worked = await processRun();
+      if (!worked && Date.now() >= nextRadarAt) {
+        nextRadarAt = Date.now() + 10_000;
+        if (await enqueueDueSearch()) { idle.reset(); continue; }
+      }
       if (worked) {
         idle.reset();
         continue;
