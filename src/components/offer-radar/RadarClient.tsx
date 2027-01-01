@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Briefcase, CheckCircle2, FileInput, Loader2, Search, X } from 'lucide-react';
+import { ArrowRight, Briefcase, CheckCircle2, FileInput, Loader2, Search, Target, X } from 'lucide-react';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { refreshPlanUsage } from '@/lib/plan-presentation';
@@ -204,7 +204,10 @@ export default function RadarClient({ initial, sources, infoJobs }: { initial: R
             'Search and check job postings without spending AI credits. Choose what to add to your board.'}
         </p>
       </div>
-      <ButtonLink variant="secondary" href="/dashboard/applications"><Briefcase className={icon} aria-hidden="true" />{es ? 'Mis candidaturas' : 'My applications'}</ButtonLink>
+      <div className="flex flex-wrap gap-2">
+        <ButtonLink variant="secondary" href="/dashboard/for-you"><Target className={icon} aria-hidden="true" />{es ? 'Para ti' : 'For you'}</ButtonLink>
+        <ButtonLink variant="secondary" href="/dashboard/applications"><Briefcase className={icon} aria-hidden="true" />{es ? 'Mis candidaturas' : 'My applications'}</ButtonLink>
+      </div>
     </header>
     <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_19rem] xl:gap-6">
       <div ref={form} className="min-w-0 scroll-mt-4 rounded-xl border border-subtle bg-surface p-4 shadow-sm sm:p-6">

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BarChart3, Building2, Users, ChevronDown, Briefcase, FileText, Menu, Search, UserPlus, X } from 'lucide-react';
+import { BarChart3, Building2, Users, ChevronDown, Briefcase, FileText, Menu, Search, Target, UserPlus, X } from 'lucide-react';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import LanguageToggle from '@/components/ui/LanguageToggle';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
@@ -83,6 +83,10 @@ export default function Sidebar({ user, isPremium, isGuest = false, supportMode 
       icon: FileText,
     },
     ...(supportMode ? [] : [{
+      name: language === 'es' ? 'Para ti' : 'For you',
+      href: '/dashboard/for-you',
+      icon: Target,
+    }, {
       name: language === 'es' ? 'Buscar ofertas' : 'Find jobs',
       href: '/dashboard/discover',
       icon: Search,
